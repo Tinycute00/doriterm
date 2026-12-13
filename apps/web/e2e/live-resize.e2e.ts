@@ -205,6 +205,7 @@ test("through a live drag a terminal at its end stays at its end, and one scroll
   await page.mouse.up();
   await atRest(page);
   const pinned = await fitsOf(terminal);
+  expect(pinned.length).toBeGreaterThan(1);
   expect(pinned.filter((fit) => !fit.atBottom)).toEqual([]);
 
   // 150 rows back in history: a numbered line at the top, the wrapped lines above it reflowing as the pane narrows.
