@@ -268,6 +268,13 @@ test("a Markdown file opens rendered by Pierre's Words and safe, with Pierre's h
   await frame.getByRole("button", { name: "Show every pane" }).click();
   await viewer.getByRole("button", { name: "Split" }).click();
   await expect(fullWidth).toHaveAttribute("aria-pressed", "true");
+  // The choice lives in the pane's props, so a reload brings the page back as wide as it was left.
+  await page.reload();
+  await expect(preview.getByRole("heading", { level: 1, name: "Release notes" })).toBeVisible({ timeout: 15_000 });
+  await expect(fullWidth).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(async () => (await measure())[0]).toBe("none");
+  // The view mode is the open viewer's alone, so the reloaded pane opens on its default again.
+  await viewer.getByRole("button", { name: "Split" }).click();
   await fullWidth.click();
   await expect(fullWidth).toHaveAttribute("aria-pressed", "false");
   await expect.poll(async () => (await measure())[0]).not.toBe("none");
