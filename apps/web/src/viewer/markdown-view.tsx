@@ -80,10 +80,13 @@ export default function MarkdownView({
   path,
   text,
   readImage,
+  fullWidth = false,
 }: {
   readonly path: string;
   readonly text: string;
   readonly readImage: ReadImage;
+  /** Across the pane instead of the reading measure. */
+  readonly fullWidth?: boolean;
 }) {
   const [html, setHtml] = useState<string | null>(null);
   useEffect(() => {
@@ -116,7 +119,13 @@ export default function MarkdownView({
   return (
     <div className="min-h-0 flex-1 overflow-auto bg-card" tabIndex={0}>
       {/* oxlint-disable-next-line react/no-danger -- Words' output: raw HTML dropped, unsafe URL schemes rejected */}
-      <div ref={ref} className="dt-markdown" onClick={onLink} dangerouslySetInnerHTML={{ __html: html }} />
+      <div
+        ref={ref}
+        className="dt-markdown"
+        data-full-width={fullWidth ? "" : undefined}
+        onClick={onLink}
+        dangerouslySetInnerHTML={{ __html: html }}
+      />
     </div>
   );
 }

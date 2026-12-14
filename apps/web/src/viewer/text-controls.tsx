@@ -1,5 +1,5 @@
 import { Button, IconButton, Menu, MenuRadioGroup, MenuRadioItem } from "@doriface/ui";
-import { Check, Copy, Ellipsis, WrapText } from "lucide-react";
+import { Check, Copy, Ellipsis, MoveHorizontal, WrapText } from "lucide-react";
 import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
 
 const COPIED_MS = 1500;
@@ -29,6 +29,31 @@ export function WrapToggle({ wrap, onWrap }: { readonly wrap: boolean; readonly 
       icon={<WrapText aria-hidden />}
       pressed={wrap}
       onClick={() => onWrap(!wrap)}
+    />
+  );
+}
+
+/**
+ * Lay the Markdown page across the pane instead of its reading measure (#1529), pressed while it does; the choice
+ * lives in the pane's props, as Wrap's does. The phone's file screen, whose header already folds the views into a menu,
+ * leaves it out.
+ */
+export function FullWidthToggle({
+  fullWidth,
+  onFullWidth,
+}: {
+  readonly fullWidth: boolean;
+  readonly onFullWidth: (fullWidth: boolean) => void;
+}) {
+  if (useContext(ViewerModesInMenu)) return null;
+  return (
+    <IconButton
+      size="sm"
+      variant="ghost"
+      label="Full width"
+      icon={<MoveHorizontal aria-hidden />}
+      pressed={fullWidth}
+      onClick={() => onFullWidth(!fullWidth)}
     />
   );
 }

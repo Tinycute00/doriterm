@@ -47,7 +47,15 @@ describe("panel state readers", () => {
 
   test("a mistyped optional field reads as absent and the rest is kept", () => {
     expect(
-      readViewerState({ path: "~/a.pdf", on: "build-box", page: 0, zoom: "huge", wrap: "yes", rotate: 45 }),
+      readViewerState({
+        path: "~/a.pdf",
+        on: "build-box",
+        page: 0,
+        zoom: "huge",
+        wrap: "yes",
+        fullWidth: "yes",
+        rotate: 45,
+      }),
     ).toEqual({ path: "~/a.pdf", on: "build-box" });
     expect(readFilesState({ folder: "~/w", expanded: ["src", 4], filter: "dep" })).toEqual({
       folder: "~/w",
@@ -69,6 +77,7 @@ describe("panel state readers", () => {
       find: "deploy",
     });
     expect(readViewerState({ path: "/a.ts", find: "" })).toEqual({ path: "/a.ts" });
+    expect(readViewerState({ path: "/a.md", fullWidth: true })).toEqual({ path: "/a.md", fullWidth: true });
     expect(readChangesState({ folder: "~/w", mode: "split", draft: "" })).toEqual({
       folder: "~/w",
       mode: "split",

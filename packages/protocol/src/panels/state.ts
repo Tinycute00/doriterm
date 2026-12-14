@@ -78,6 +78,8 @@ export type ViewerState = Target & {
   /** A PDF's page, from 1. */
   readonly page?: number;
   readonly wrap?: boolean;
+  /** A Markdown page across the pane's width instead of its reading measure (#1529). */
+  readonly fullWidth?: boolean;
   /** Text to find in a text file: its matches are marked and the first is brought into view. */
   readonly find?: string;
   readonly rotate?: 0 | 90 | 180 | 270;
@@ -220,6 +222,7 @@ export function readViewerState(props: JsonValue | null | undefined): ViewerStat
       scroll: scrollOf(props),
       page: count(props, "page", 1),
       wrap: flag(props, "wrap"),
+      fullWidth: flag(props, "fullWidth"),
       find: text(props, "find"),
       rotate: rotateOf(props),
       root: text(props, "root"),

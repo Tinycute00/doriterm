@@ -247,12 +247,35 @@ test("a Markdown file opens rendered by Pierre's Words and safe, with Pierre's h
     ["Markdown", "1 heading", "1 table", "2 code blocks"].map((fact) => expect(footer).toContainText(fact)),
   );
   await page.screenshot({ path: info.outputPath("viewer-markdown-1440.png") });
+  // The page keeps its reading measure (#1529) until the person asks for the pane's width, and the choice is the pane's.
+  // Zoomed, the pane is wider than the measure, so the difference shows.
+  const frame = viewer.locator("xpath=ancestor::*[.//button[@aria-label='Zoom pane']][1]");
+  await frame.getByRole("button", { name: "Zoom pane" }).click();
+  await viewer.getByRole("button", { name: "Preview" }).click();
+  const prose = preview.locator(".dt-markdown");
+  const fullWidth = viewer.getByRole("button", { name: "Full width" });
+  const measure = () => prose.evaluate((element) => [getComputedStyle(element).maxWidth, element.clientWidth] as const);
+  await expect(fullWidth).toHaveAttribute("aria-pressed", "false");
+  const [narrowMax, narrow] = await measure();
+  expect(narrowMax).not.toBe("none");
+  expect(narrow).toBeLessThan(560);
+  await page.screenshot({ path: info.outputPath("viewer-markdown-measure-1440.png") });
+  await fullWidth.click();
+  await expect(fullWidth).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(async () => (await measure())[0]).toBe("none");
+  expect((await measure())[1]).toBeGreaterThan(narrow * 1.5);
+  await page.screenshot({ path: info.outputPath("viewer-markdown-full-width-1440.png") });
+  await frame.getByRole("button", { name: "Show every pane" }).click();
   await viewer.getByRole("button", { name: "Split" }).click();
+  await expect(fullWidth).toHaveAttribute("aria-pressed", "true");
+  await fullWidth.click();
+  await expect(fullWidth).toHaveAttribute("aria-pressed", "false");
+  await expect.poll(async () => (await measure())[0]).not.toBe("none");
   await expect(viewer.locator('[data-slot="viewer-text"]')).toContainText("# Release notes");
   await expect(preview.getByRole("heading", { level: 1, name: "Release notes" })).toBeVisible();
   const header = viewer.locator('[data-slot="viewer-header"]');
   const edge = await header.evaluate((element) => element.getBoundingClientRect().right);
-  const controls = ["Preview", "Wrap lines", "Copy file"];
+  const controls = ["Preview", "Full width", "Wrap lines", "Copy file"];
   const boxes = await Promise.all(
     controls.map((name) => viewer.getByRole("button", { name, exact: true }).boundingBox()),
   );

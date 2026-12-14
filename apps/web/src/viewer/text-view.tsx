@@ -3,7 +3,14 @@ import { Spinner } from "@doriface/ui";
 import { type ReactNode, Suspense, lazy, useEffect, useMemo, useState } from "react";
 import { LazyCodeFile } from "../code/lazy.tsx";
 import { isMarkdown, type ReadImage } from "./markdown-links.ts";
-import { CopyButton, MarkdownModes, type MarkdownMode, ViewerFooter, WrapToggle } from "./text-controls.tsx";
+import {
+  CopyButton,
+  FullWidthToggle,
+  MarkdownModes,
+  type MarkdownMode,
+  ViewerFooter,
+  WrapToggle,
+} from "./text-controls.tsx";
 import { languageOf, lineCount, lineEnding, markdownFacts } from "./text-facts.ts";
 import { useBoxValue } from "./use-box-size.ts";
 import type { ViewerControl } from "./viewer-control.ts";
@@ -73,7 +80,7 @@ function MarkdownFooter({ text }: { readonly text: string }) {
  * the header, and a footer naming the language, encoding, line ending and line count. A Markdown file offers Source,
  * Split and Preview (Split when the pane is wide enough). Both load with the viewer, never at app start. The pane's
  * props steer it after it opens (#3195): `scroll.line` brings a line into view and marks it, `wrap` wraps long lines,
- * `find` marks matches; a Markdown page shows its source for a line or a find, since the page has no lines.
+ * `find` marks matches, `fullWidth` lays the Markdown page across the pane; a Markdown page shows its source for a line or a find, since the page has no lines.
  */
 export function TextView({
   path,
@@ -98,6 +105,7 @@ export function TextView({
   const line = lineOf(state);
   const find = state?.find;
   const wrap = state?.wrap ?? false;
+  const fullWidth = state?.fullWidth ?? false;
   const [box, wide] = useBoxValue(({ width }) => width >= SPLIT_MIN_PX, false);
   const [chosen, setChosen] = useState<MarkdownMode | null>(null);
   const mode: MarkdownMode = chosen ?? (wide ? "split" : "preview");
@@ -114,13 +122,16 @@ export function TextView({
       {...(find === undefined ? {} : { find })}
     />
   );
-  const page = <LazyMarkdownView path={path} text={text} readImage={readImage} />;
+  const page = <LazyMarkdownView path={path} text={text} readImage={readImage} fullWidth={fullWidth} />;
   const showsSource = !markdown || mode !== "preview";
   return (
     <>
       {header(
         <span className="flex shrink-0 items-center gap-1">
           {markdown ? <MarkdownModes mode={mode} onMode={setChosen} /> : null}
+          {markdown && mode !== "source" ? (
+            <FullWidthToggle fullWidth={fullWidth} onFullWidth={(next) => control.onChange({ fullWidth: next })} />
+          ) : null}
           {showsSource ? <WrapToggle wrap={wrap} onWrap={(next) => control.onChange({ wrap: next })} /> : null}
           <CopyButton text={text} />
         </span>,

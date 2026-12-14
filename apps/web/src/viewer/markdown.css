@@ -6,6 +6,9 @@
   color: var(--card-foreground);
   overflow-wrap: anywhere;
 }
+.dt-markdown[data-full-width] {
+  max-width: none;
+}
 .dt-markdown > :first-child {
   margin-top: 0;
 }
