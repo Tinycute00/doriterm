@@ -48,7 +48,11 @@ export async function readHome(connection: FolderConnection, on: string | null):
 }
 
 /** When the file at `path` was last written (ms since the epoch), or null when it cannot be read (gone, refused). */
-export async function readModified(connection: FolderConnection, path: string, on: string | null): Promise<number | null> {
+export async function readModified(
+  connection: FolderConnection,
+  path: string,
+  on: string | null,
+): Promise<number | null> {
   const reply = await exec(connection, ["sh", "-c", `${STAT_FN}; st -L "$1"`, "sh", path], on);
   if (reply.code !== 0) return null;
   const { type, mtime } = statLine(new TextDecoder().decode(decode(reply.stdout)).trim());
@@ -56,7 +60,11 @@ export async function readModified(connection: FolderConnection, path: string, o
 }
 
 /** The git marks of the repository holding `folder`, or null when it is in none (the tree then shows no letters). */
-export async function readMarks(connection: FolderConnection, folder: string, on: string | null): Promise<GitMarks | null> {
+export async function readMarks(
+  connection: FolderConnection,
+  folder: string,
+  on: string | null,
+): Promise<GitMarks | null> {
   const reply = await exec(connection, gitMarksArgv(folder), on);
   if (reply.code !== 0) return null;
   return parseGitMarks(decode(reply.stdout));
