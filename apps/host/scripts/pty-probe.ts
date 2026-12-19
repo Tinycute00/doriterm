@@ -70,8 +70,10 @@ const floodLine = (file: string | undefined, n: number): { line: string; end: st
   const end = `FLOOD-${n}-END`;
   // The control subtracts the same writer startup and file read. A failed writer never prints the end marker.
   const shellCommand = file === undefined ? "" : `${WINDOWS ? "type" : "cat"} ${file} && `;
+  // The core may start a shell without the runner's PATH. Use the probe's own runtime on both platforms.
+  const runtime = WINDOWS ? '"%DORI_PTY_BUN%"' : '"$DORI_PTY_BUN"';
   const command =
-    writeBytes === undefined ? shellCommand : `bun pty-writer.ts ${file === undefined ? 0 : writeBytes} && `;
+    writeBytes === undefined ? shellCommand : `${runtime} pty-writer.ts ${file === undefined ? 0 : writeBytes} && `;
   const marker = WINDOWS ? `FLOOD^-${n}-END\r` : `FLOOD-''${n}-END\r`;
   return { line: `${command}echo ${marker}`, end };
 };
@@ -174,9 +176,11 @@ const SHELL = WINDOWS ? ["cmd.exe", "/d", "/k", "prompt", "$G"] : ["/bin/sh"];
 
 /** A bare shell attached at 120x40, past its first prompt. */
 async function shell(): Promise<{ address: string; stream: TerminalStream }> {
+  const shellEnv: Record<string, string> = WINDOWS ? {} : { PS1: "$ ", HOME: scratch };
+  if (writeBytes !== undefined) shellEnv["DORI_PTY_BUN"] = process.execPath;
   const run = await connection.call(
     "terminal.run",
-    { argv: SHELL, cwd: scratch, env: WINDOWS ? {} : { PS1: "$ ", HOME: scratch } },
+    { argv: SHELL, cwd: scratch, env: shellEnv },
     { timeoutMs: STEP_MS },
   );
   const stream = await connection.attach({ terminal: run.address, cols: 120, rows: 40 });
