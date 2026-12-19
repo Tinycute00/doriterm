@@ -179,14 +179,14 @@ test("refresh while a switch suspends reads only the folders open in the visible
     return null;
   }
 
-  await act(() =>
+  await act(async () =>
     root.render(
       <Suspense fallback={null}>
         <Tree next={false} />
       </Suspense>,
     ),
   );
-  await act(() =>
+  await act(async () =>
     startTransition(() =>
       root.render(
         <Suspense fallback={null}>
