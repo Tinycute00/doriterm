@@ -171,7 +171,12 @@ export async function seed(label: Label, scale: number, forceScale: boolean): Pr
     });
     await page.waitForSelector("#root > *", { timeout: 60_000 });
     const use = page.getByRole("button", { name: "Use this computer" });
-    if (await use.isVisible({ timeout: 30_000 }).catch(() => false)) await use.click();
+    // The first render can still be a loading screen. Wait until either the
+    // start screen or the restored workspace can accept the first action.
+    const ready = page.locator(":root[data-ready]");
+    await use.or(ready).first().waitFor({ state: "visible", timeout: 60_000 });
+    if (await use.isVisible()) await use.click();
+    await ready.waitFor({ state: "visible", timeout: 60_000 });
     await pressNewTab(page);
     const terminal = page.locator("[data-focused='true'] [data-terminal]");
     await terminal.getByRole("textbox").focus({ timeout: 60_000 });
