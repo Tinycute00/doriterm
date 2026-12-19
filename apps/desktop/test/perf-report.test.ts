@@ -15,7 +15,7 @@ const bench = (build: string, panes: number, round: number) => ({
   unpaced: { drawnBytesPerSec: 1024 * 1024 },
 });
 
-function runReport(benchErrors: readonly unknown[]): { code: number; summary: Record<string, unknown> } {
+function runReport(benchErrors: readonly unknown[]): { code: number; summary: unknown } {
   const dir = mkdtempSync(join(tmpdir(), "perf-report-"));
   try {
     mkdirSync(join(dir, "results/linux-x64"), { recursive: true });
@@ -33,7 +33,7 @@ function runReport(benchErrors: readonly unknown[]): { code: number; summary: Re
       }),
     );
     const run = Bun.spawnSync([process.execPath, REPORT, "results", "--out", "table"], { cwd: dir });
-    const summary = JSON.parse(readFileSync(join(dir, "table.json"), "utf8")) as Record<string, unknown>;
+    const summary: unknown = JSON.parse(readFileSync(join(dir, "table.json"), "utf8"));
     if (run.exitCode === null) throw new Error(`Child process terminated by ${run.signalCode}`);
     return { code: run.exitCode, summary };
   } finally {
