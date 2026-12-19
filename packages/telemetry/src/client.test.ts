@@ -274,8 +274,7 @@ test("a record queued while a flush is in flight goes out in one more flush afte
     preferences: { consent: "accepted", analyticsEnabled: true, crashReportingEnabled: false },
     featureEnabled: true,
     fetch: async (url, init) => {
-      if (new URL(url).pathname === "/v1/register")
-        return new Response(JSON.stringify({ key: "k" }), { status: 200 });
+      if (new URL(url).pathname === "/v1/register") return new Response(JSON.stringify({ key: "k" }), { status: 200 });
       posted.push((await new Response(init.body).text()).split('"logRecords"').length - 1);
       return new Promise<Response>((resolve) => answers.push(resolve));
     },
