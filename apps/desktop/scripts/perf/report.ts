@@ -139,8 +139,12 @@ for (const runner of readdirSync(root).toSorted()) {
   const runnerSummary: Json = { info };
   summary[runner] = runnerSummary;
   lines.push(`## ${runner}`, "", "```", JSON.stringify(info, null, 1).slice(0, 1500), "```", "");
-  const pty = join(dir, "pty-probe.json");
-  if (existsSync(pty)) {
+  for (const file of readdirSync(dir)
+    .filter((name) => /^pty-(probe|write-\d+)\.json$/.test(name))
+    .toSorted()) {
+    const pty = join(dir, file);
+    const key = file === "pty-probe.json" ? "pty" : file.slice(0, -5);
+    const producer = key === "pty" ? "shell" : `${key.slice("pty-write-".length)} B writes`;
     const data = read(pty);
     const samples = recordsOf(data, "samples");
     const labels = [...new Set(samples.map((s) => String(s["label"])))];
@@ -162,9 +166,9 @@ for (const runner of readdirSync(root).toSorted()) {
       );
     const echo50 = echoAt(50);
     const echo95 = echoAt(95);
-    runnerSummary["pty"] = { flood, echo50, echo95, hc: data["hc"], payloadBytes: data["payloadBytes"] };
+    runnerSummary[key] = { flood, echo50, echo95, hc: data["hc"], payloadBytes: data["payloadBytes"] };
     lines.push(
-      `### PTY alone (hc ${String(data["hc"])}, no page)`,
+      `### PTY alone (hc ${String(data["hc"])}, no page, ${producer})`,
       "",
       `| Metric | ${labels.join(" | ")} | spread | A/A gap |`,
     );
