@@ -8,9 +8,9 @@
  *   own screen and sends that, not the program's bytes, so the stream's byte count is reported beside the payload.
  * - echo: a key written to an attached shell until the first output after it, one key at a time on a quiet line.
  *
- *   bun apps/host/scripts/pty-probe.ts --hc <hc> [--rounds 5] [--labels a1,a2] [--mib 8] [--keys 40] --out <file.json>
+ *   bun apps/host/scripts/pty-probe.ts --hc <hc> [--rounds 5] [--labels a1,a2] [--mib 8] [--keys 40] [--write-bytes 65536] --out <file.json>
  */
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -24,6 +24,7 @@ const { values } = parseArgs({
     rounds: { type: "string", default: "5" },
     labels: { type: "string", default: "a1,a2" },
     mib: { type: "string", default: "8" },
+    "write-bytes": { type: "string" },
     keys: { type: "string", default: "40" },
     out: { type: "string", default: "pty-probe.json" },
   },
@@ -36,7 +37,13 @@ const MIB = Number(values.mib);
 const KEYS = Number(values.keys);
 const STEP_MS = 60_000;
 
+const writeBytes = values["write-bytes"] === undefined ? undefined : Number(values["write-bytes"]);
+if (writeBytes !== undefined && (!Number.isSafeInteger(writeBytes) || writeBytes <= 0)) {
+  throw new Error("--write-bytes must be a positive integer");
+}
+
 const scratch = mkdtempSync(join(tmpdir(), "pty-probe-"));
+if (writeBytes !== undefined) copyFileSync(join(import.meta.dir, "pty-writer.ts"), join(scratch, "pty-writer.ts"));
 const PAYLOAD = "payload.txt";
 const payload = join(scratch, PAYLOAD);
 // Printable lines of 79 columns, so no line wraps on the 120-column terminal and nothing is a control sequence.
@@ -61,10 +68,12 @@ const connection = await HcConnection.open(new ProcessLink(child));
 /** Typed into the shell so the end line is written by the program only, not by the echo of the command. */
 const floodLine = (file: string | undefined, n: number): { line: string; end: string } => {
   const end = `FLOOD-${n}-END`;
-  // The shell's folder is the scratch folder, so the payload is named bare: no quoting to go wrong in cmd. `&&` keeps
-  // a failed type/cat from printing the end line, so it times out instead of reporting a throughput.
-  if (WINDOWS) return { line: `${file === undefined ? "" : `type ${file} && `}echo FLOOD^-${n}-END\r`, end };
-  return { line: `${file === undefined ? "" : `cat ${file} && `}echo FLOOD-''${n}-END\r`, end };
+  // The control subtracts the same writer startup and file read. A failed writer never prints the end marker.
+  const shellCommand = file === undefined ? "" : `${WINDOWS ? "type" : "cat"} ${file} && `;
+  const command =
+    writeBytes === undefined ? shellCommand : `bun pty-writer.ts ${file === undefined ? 0 : writeBytes} && `;
+  const marker = WINDOWS ? `FLOOD^-${n}-END\r` : `FLOOD-''${n}-END\r`;
+  return { line: `${command}echo ${marker}`, end };
 };
 
 /**
@@ -192,6 +201,7 @@ async function measure(label: string, round: number): Promise<Sample> {
     const echo = await echoOnce(stream);
     const base = await floodOnce(stream, undefined);
     const full = await floodOnce(stream, PAYLOAD);
+    if (writeBytes !== undefined && full.ms <= base.ms) throw new Error("Writer startup exceeded the flood time");
     const net = Math.max(1, full.ms - base.ms);
     return {
       label,
@@ -233,6 +243,7 @@ try {
         arch: process.arch,
         hc: connection.hello.version,
         payloadBytes,
+        writeBytes,
         samples,
       },
       null,
