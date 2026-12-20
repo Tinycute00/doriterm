@@ -119,6 +119,9 @@ export async function benchInApp(page: Page, setup: BenchSetup, build: string, p
   const dir = mkdtempSync(join(tmpdir(), "bench-"));
   writeFileSync(join(dir, "chunk"), CHUNK);
   const started: string[] = [];
+  let cdp: CDPSession | undefined;
+  let run: InAppBenchRun;
+  let detachFailure: { error: unknown } | undefined;
   try {
     for (let pane = 0; pane < panes; pane += 1) {
       started.push(runTerminal(setup.core, [setup.bun, setup.producer, dir, String(pane)], setup.folder));
@@ -145,7 +148,7 @@ export async function benchInApp(page: Page, setup: BenchSetup, build: string, p
     await tab("bench").click();
     await tabs.getByRole("tab", { name: "bench", selected: true }).waitFor({ timeout: 30_000 });
     await allShow(page, addresses, "bench-ready-");
-    const cdp = await page.context().newCDPSession(page);
+    cdp = await page.context().newCDPSession(page);
     await cdp.send("Performance.enable");
 
     await recording(page, true);
@@ -177,8 +180,7 @@ export async function benchInApp(page: Page, setup: BenchSetup, build: string, p
     const drawn = performance.now();
     const eol = process.platform === "win32" ? "\r\n" : "\n";
     const bytes = panes * 600 * (CHUNK.replaceAll("\n", eol).length + eol.length);
-    await cdp.detach();
-    return {
+    run = {
       build,
       panes,
       visible: {
@@ -197,11 +199,17 @@ export async function benchInApp(page: Page, setup: BenchSetup, build: string, p
       unpaced: { drawnBytesPerSec: bytes / ((drawn - flood) / 1000) },
     };
   } finally {
+    const failures: unknown[] = [];
+    try {
+      await cdp?.detach();
+    } catch (error) {
+      detachFailure = { error };
+      failures.push(error instanceof Error ? `CDP detach: ${error.message}` : "CDP detach");
+    }
     // The app's layout goes back on screen first: a page still showing the bench when its terminals end drops their
     // panes, selects and saves the idle tab and adds a tab of its own, all of which the next pane count inherited
     // (#3675). Then the terminals, each on its own, whether or not the layout went back: a machine out of resources
     // (Windows' desktop heap with every pane's console host live) fails the next process start.
-    const failures: unknown[] = [];
     try {
       writeLayout(setup.core, setup.restore);
       await page.reload();
@@ -219,4 +227,7 @@ export async function benchInApp(page: Page, setup: BenchSetup, build: string, p
     if (failures.length > 0)
       console.error(`render-in-app: cleanup failed ${failures.length} times: ${String(failures[0])}`);
   }
+  // Only a successful measurement gets here. A failed count keeps its original error even if detach also failed.
+  if (detachFailure) throw detachFailure.error;
+  return run;
 }
