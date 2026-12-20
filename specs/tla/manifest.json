@@ -78,6 +78,16 @@
       "description": "Consent-gated bounded loopback forwarding lifecycle"
     },
     {
+      "id": "desktop-frame-sampler",
+      "spec": "specs/tla/desktop-frame-sampler.tla.ts",
+      "watch": [
+        "apps/desktop/scripts/perf/page-probes.ts",
+        "apps/desktop/scripts/perf/render-in-app.ts",
+        "apps/desktop/scripts/perf/app-probe.ts"
+      ],
+      "description": "Only the current desktop recording owns a frame request and collects samples"
+    },
+    {
       "id": "desktop-update",
       "spec": "specs/tla/desktop-update.tla.ts",
       "watch": ["apps/desktop/src/main/updater.ts"],

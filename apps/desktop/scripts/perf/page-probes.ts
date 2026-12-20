@@ -8,10 +8,29 @@
  */
 import type { Page } from "@playwright/test";
 
-export async function addProbe(page: Page): Promise<void> {
+export async function addProbe(page: Pick<Page, "addInitScript">): Promise<void> {
   await page.addInitScript(() => {
+    // Selecting the idle tab leaves the document visible, so the browser keeps delivering requested frames.
+    let sampler: { frame: number } | null = null;
     const probe = {
-      recording: false,
+      get recording(): boolean {
+        return sampler !== null;
+      },
+      set recording(on: boolean) {
+        if (!on) {
+          if (sampler !== null) cancelAnimationFrame(sampler.frame);
+          sampler = null;
+          return;
+        }
+        if (sampler !== null) return;
+        const tick = (stamp: number): void => {
+          if (sampler !== run) return;
+          probe.frames.push(stamp);
+          run.frame = requestAnimationFrame(tick);
+        };
+        const run = { frame: requestAnimationFrame(tick) };
+        sampler = run;
+      },
       frames: [] as number[],
       longTasks: [] as number[],
       keydown: 0,
@@ -34,11 +53,6 @@ export async function addProbe(page: Page): Promise<void> {
     Object.assign(window, { benchProbe: probe, benchPaneText: paneText, probeFocusedText: focusedText });
     Object.assign(window, { __dorifaceTerminalScreens: screens });
     window.addEventListener("keydown", (event) => void (probe.keydown = event.timeStamp), { capture: true });
-    const tick = (stamp: number): void => {
-      if (probe.recording) probe.frames.push(stamp);
-      requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
     new PerformanceObserver((list) => {
       if (probe.recording) for (const entry of list.getEntries()) probe.longTasks.push(entry.duration);
     }).observe({ type: "longtask" });
