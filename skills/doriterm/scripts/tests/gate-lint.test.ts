@@ -89,7 +89,7 @@ type LintSetup = {
 const lintAsSdk = async (files: Readonly<Record<string, string>>, setup: LintSetup = {}) => {
   const {
     folder = "src",
-    rules = ["no-process-start"],
+    rules = ["programming(no-process-start)"],
     under = "",
     beside = {},
     links = {},
@@ -124,13 +124,41 @@ const lintAsSdk = async (files: Readonly<Record<string, string>>, setup: LintSet
       const found = rawOf(each);
       const file = text(found, "filename") ?? "";
       const rule = text(found, "code") ?? "";
-      return rules.some((wanted) => rule === `programming(${wanted})`) ? [basename(file)] : [];
+      return rules.includes(rule) ? [basename(file)] : [];
     }),
   );
   return { code, refused };
 };
 
-const TEST_RULES = ["no-tmp-path", "no-unregistered-detach"];
+describe("SDK import cycles", () => {
+  const a =
+    'import { b } from "./b.ts";\nexport type Value = number;\nexport const a = (): Value => b();';
+  const rules = ["import(no-cycle)"];
+
+  test("both sides of a value cycle are refused", async () => {
+    const { code, refused } = await lintAsSdk(
+      { "a.ts": a, "b.ts": 'import { a } from "./a.ts";\nexport const b = (): number => a();' },
+      { rules },
+    );
+
+    expect([...refused].sort()).toEqual(["a.ts", "b.ts"]);
+    expect(code).not.toBe(0);
+  });
+
+  test("an erased return edge is allowed", async () => {
+    const { code } = await lintAsSdk(
+      {
+        "a.ts": a,
+        "b.ts": 'import type { Value } from "./a.ts";\nexport const b = (): Value => 1;',
+      },
+      { rules },
+    );
+
+    expect(code).toBe(0);
+  });
+});
+
+const TEST_RULES = ["programming(no-tmp-path)", "programming(no-unregistered-detach)"];
 const LEAKS_A_TEST_COULD_HIDE: Readonly<Record<string, string>> = {
   "detach.test.ts": 'Bun.spawn(["sleep", "9"], { detached: true });',
   "detach-quoted.test.ts": 'Bun.spawn(["sleep", "9"], { "detached": true });',

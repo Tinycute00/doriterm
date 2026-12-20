@@ -29,6 +29,7 @@
     "typescript/no-floating-promises": "error",
     "typescript/no-misused-promises": "error",
     "typescript/switch-exhaustiveness-check": "error",
+    "import/no-cycle": "error",
     "import/no-default-export": "error",
     "no-param-reassign": "error",
     "no-unused-vars": "error",
