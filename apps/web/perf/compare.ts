@@ -22,7 +22,7 @@ export const METRICS = [
 ] as const;
 export type Metric = (typeof METRICS)[number];
 
-/** A ratio gate as thresholds.json writes one: limit = max(ratio x base, base + floor), the floor from an A/A run. */
+/** A gate from budgets.json. Both the ratio and the absolute increase must exceed their thresholds. */
 export interface Gate {
   readonly ratio: number;
   readonly floor: number;
@@ -30,13 +30,27 @@ export interface Gate {
 }
 export type Gates = Partial<Record<Metric, Gate>>;
 
+type Decision =
+  | "ungated"
+  | "missing"
+  | { readonly kind: "unpaired"; readonly gate: Gate }
+  | {
+      readonly kind: "paired";
+      readonly gate: Gate;
+      readonly pairs: number;
+      readonly ratio: number | "∞";
+      readonly difference: number;
+    };
+
 export interface Row {
   readonly engine: string;
   readonly scenario: string;
   readonly metric: Metric;
   readonly baseline: number | null;
   readonly candidate: number | null;
+  /** Independent-median limit, used only when no round can be paired. */
   readonly limit: number | null;
+  readonly decision: Decision;
   readonly regressed: boolean;
 }
 
@@ -51,31 +65,47 @@ export function median(values: readonly (number | null)[]): number | null {
 const keyOf = (run: ScenarioRun): string => `${run.engine}\u0000${run.scenario}`;
 
 /**
- * Whether `metric` regressed past its gate. Each candidate run is paired with the baseline run of the same round, so a box
- * that drifts during the run (one measured CPU climbing 440 -> 820 ms over five rounds, for every build alike) moves
- * both sides of a pair: the candidate regresses when the median of its per-round ratios passes `ratio` and the median of
- * its per-round differences passes `floor`, which is max(ratio x base, base + floor) applied round by round. Rounds
- * present on one side only are left out; with no pair at all the medians of all runs are compared instead.
+ * The two build medians describe all readings. The gate compares same-round readings so that drift on the
+ * machine affects both sides of each pair. Only when no pair exists does it compare the build medians.
  */
-function regressed(base: readonly ScenarioRun[], cand: readonly ScenarioRun[], metric: Metric, gate: Gate | undefined) {
-  if (gate === undefined) return false;
+function compareMetric(
+  base: readonly ScenarioRun[],
+  cand: readonly ScenarioRun[],
+  metric: Metric,
+  gate: Gate | undefined,
+): Omit<Row, "engine" | "scenario" | "metric"> {
+  const baseline = median(base.map((run) => run[metric]));
+  const candidate = median(cand.map((run) => run[metric]));
+  const limit = gate === undefined || baseline === null ? null : Math.max(baseline * gate.ratio, baseline + gate.floor);
+  const stats = { baseline, candidate, limit };
+  if (gate === undefined) return { ...stats, decision: "ungated", regressed: false };
+  if (limit === null || candidate === null) return { ...stats, decision: "missing", regressed: false };
+
   const pairs = cand.flatMap((run) => {
     const c = run[metric];
     const b = base.find((other) => other.round === run.round)?.[metric];
     return c === null || b === null || b === undefined ? [] : [[b, c] as const];
   });
   if (pairs.length === 0) {
-    const [b, c] = [median(base.map((run) => run[metric])), median(cand.map((run) => run[metric]))];
-    return b !== null && c !== null && c > Math.max(b * gate.ratio, b + gate.floor);
+    return { ...stats, decision: { kind: "unpaired", gate }, regressed: candidate > limit };
   }
   const ratio = median(pairs.map(([b, c]) => (b === 0 ? (c === 0 ? 1 : Number.POSITIVE_INFINITY) : c / b))) ?? 1;
   const difference = median(pairs.map(([b, c]) => c - b)) ?? 0;
-  return ratio > gate.ratio && difference > gate.floor;
+  return {
+    ...stats,
+    decision: {
+      kind: "paired",
+      gate,
+      pairs: pairs.length,
+      ratio: ratio === Number.POSITIVE_INFINITY ? "∞" : ratio,
+      difference,
+    },
+    regressed: ratio > gate.ratio && difference > gate.floor,
+  };
 }
 
 /**
- * Compares the candidate's medians with the baseline's, per engine, scenario and metric, for the table; a gated metric's
- * verdict pairs the rounds (see `regressed`). A metric with no gate is reported, never failed.
+ * Compares each engine, scenario and metric. A metric with no gate is reported, never failed.
  * A scenario that has no baseline run (every round of it failed there) cannot be compared: it is listed in `unmatched`
  * as `<engine> <scenario>`, for the caller to report and fail on.
  */
@@ -94,21 +124,12 @@ export function compareRuns(
       unmatched.push(`${engine} ${scenario}`);
       return [];
     }
-    return METRICS.map((metric): Row => {
-      const b = median(base.map((run) => run[metric]));
-      const c = median(cand.map((run) => run[metric]));
-      const gate = gates[metric];
-      const limit = gate === undefined || b === null ? null : Math.max(b * gate.ratio, b + gate.floor);
-      return {
-        engine,
-        scenario,
-        metric,
-        baseline: b,
-        candidate: c,
-        limit,
-        regressed: regressed(base, cand, metric, gate),
-      };
-    });
+    return METRICS.map((metric): Row => ({
+      engine,
+      scenario,
+      metric,
+      ...compareMetric(base, cand, metric, gates[metric]),
+    }));
   });
   return { rows, regressions: rows.filter((row) => row.regressed), unmatched };
 }
@@ -127,16 +148,34 @@ export function renderRuns(runs: readonly ScenarioRun[]): string {
   return [head, rule, ...lines].join("\n");
 }
 
-/** The comparison as a table: medians side by side, the limit, and a verdict on gated rows. */
+const units: Partial<Record<Metric, string>> = {
+  restyled: "elements",
+  forced: "passes",
+  missed60: "slots",
+  missed120: "slots",
+  longFrames: "frames",
+  heapMB: "MB",
+};
+
+/** Don't round the decision inputs: a small excess can otherwise look like equality at a strict threshold. */
+function decisionCells(row: Row): string {
+  const { decision, baseline, candidate, limit } = row;
+  if (decision === "ungated") return "- | - | ungated";
+  if (decision === "missing") return "0 | missing metric | not compared";
+  const { ratio, floor } = decision.gate;
+  const unit = units[row.metric] ?? "ms";
+  const verdict = row.regressed ? "**REGRESSED**" : "ok";
+  if (decision.kind === "unpaired") {
+    return `0 | unpaired: ${candidate} vs max(${baseline} × ${ratio}, ${baseline} + ${floor}) = ${limit} ${unit} | ${verdict}`;
+  }
+  return `${decision.pairs} | paired: median ratio ${decision.ratio}× vs ${ratio}× and median Δ ${decision.difference} vs ${floor} ${unit} | ${verdict}`;
+}
+
 export function renderVerdict(rows: readonly Row[], base: string, cand: string): string {
-  const head = `| Engine | Scenario | Metric | ${base} | ${cand} | Change | Limit | Verdict |`;
-  const lines = rows.map((row) => {
-    const change =
-      row.baseline === null || row.candidate === null || row.baseline === 0
-        ? "-"
-        : `${(((row.candidate - row.baseline) / row.baseline) * 100).toFixed(1)}%`;
-    const verdict = row.limit === null ? "ungated" : row.regressed ? "**REGRESSED**" : "ok";
-    return `| ${row.engine} | ${row.scenario} | ${row.metric} | ${show(row.baseline)} | ${show(row.candidate)} | ${change} | ${show(row.limit)} | ${verdict} |`;
-  });
+  const head = `| Engine | Scenario | Metric | ${base} median | ${cand} median | Pairs | Regression test (strict >) | Verdict |`;
+  const lines = rows.map(
+    (row) =>
+      `| ${row.engine} | ${row.scenario} | ${row.metric} | ${show(row.baseline)} | ${show(row.candidate)} | ${decisionCells(row)} |`,
+  );
   return [head, `|${" --- |".repeat(8)}`, ...lines].join("\n");
 }

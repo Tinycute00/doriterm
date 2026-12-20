@@ -43,8 +43,10 @@ bun run perf --build a=/tmp/perf-ab/dist-base --build b=/tmp/perf-ab/dist-base -
 PERF_VIDEO=1 bun run perf --build candidate=dist --rounds 1 --grep agents-fling
 ```
 
-`perf.md` in the out dir holds every run and the verdict; the run exits 1 when a gated median passes
-`max(ratio x base, base + floor)` (`gates` in budgets.json).
+`perf.md` shows each run, the two build medians and the verdict. For a gated metric, pair readings from the same
+round. The run fails the comparison only if both the median ratio and the median difference exceed their respective
+thresholds in `budgets.json`. With readings on both sides but no matching round, compare the candidate median with
+`max(ratio × baseline median, baseline median + floor)` instead. A missing metric is not compared.
 
 ## In CI
 

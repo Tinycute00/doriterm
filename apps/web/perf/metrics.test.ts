@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { budgetInput, runInput } from "./report-input.ts";
-import { compareRuns, median } from "./compare.ts";
+import { compareRuns, median, renderVerdict } from "./compare.ts";
 import { frameMetrics, missedFrames } from "./frame-metrics.ts";
 import type { ScenarioRun } from "./measure.ts";
 import { summarizeTrace, type TraceEvent } from "./trace-summary.ts";
@@ -146,6 +146,83 @@ describe("compareRuns", () => {
     const verdict = compareRuns([run("base", 300)], [run("c", 310), other], { cpuMs: { ratio: 1.25, floor: 100 } });
     expect(verdict.unmatched).toEqual(["chromium agent-open"]);
     expect(verdict.rows.every((row) => row.scenario === "agents-fling")).toBe(true);
+  });
+});
+
+const cpuTable = (base: readonly ScenarioRun[], candidate: readonly ScenarioRun[]) => {
+  const { rows } = compareRuns(base, candidate, gates);
+  return renderVerdict(
+    rows.filter((row) => row.metric === "cpuMs"),
+    "base",
+    "candidate",
+  );
+};
+
+const restyledRounds = (build: string, values: readonly number[]) =>
+  values.map((restyled, round) => ({ ...run(build, 0, round), scenario: "agent-open", restyled }));
+
+describe("phone verdict table", () => {
+  test("the five agent-open pairs fail even though the two medians only differ by 8.9%", () => {
+    const { regressions } = compareRuns(
+      restyledRounds("base", [2187, 2199, 2159, 2187, 2161]),
+      restyledRounds("candidate", [2595, 2553, 2139, 2195, 2382]),
+      { restyled: { ratio: 1.1, floor: 50 } },
+    );
+    const table = renderVerdict(regressions, "base", "candidate");
+    expect(table).toContain("base median | candidate median | Pairs | Regression test (strict >)");
+    expect(table).toContain(
+      "agent-open | restyled | 2187 | 2382 | 5 | paired: median ratio 1.102267468764461× vs 1.1× and median Δ 221 vs 50 elements | **REGRESSED**",
+    );
+  });
+
+  test("the paired medians can pass even when the independent medians double", () => {
+    expect(cpuTable(rounds("base", [100, 200, 400]), rounds("candidate", [100, 500, 400]))).toContain(
+      "200 | 400 | 3 | paired: median ratio 1× vs 1.25× and median Δ 0 vs 100 ms | ok",
+    );
+  });
+
+  test("only common rounds with both readings count toward the gate", () => {
+    const base = [run("base", 80), run("base", 100, 2), { ...run("base", 0, 3), cpuMs: null }];
+    const candidate = [run("candidate", 2, 3), run("candidate", 250, 2), run("candidate", 1, 4)];
+    expect(cpuTable(base, candidate)).toContain(
+      "90 | 2 | 1 | paired: median ratio 2.5× vs 1.25× and median Δ 150 vs 100 ms | **REGRESSED**",
+    );
+  });
+
+  test("a zero baseline distinguishes no change from an infinite ratio without losing the floor", () => {
+    const base = [run("base", 0)];
+    expect(cpuTable(base, [run("candidate", 0)])).toContain("median ratio 1× vs 1.25× and median Δ 0 vs 100 ms | ok");
+    expect(cpuTable(base, [run("candidate", 100)])).toContain(
+      "median ratio ∞× vs 1.25× and median Δ 100 vs 100 ms | ok",
+    );
+    expect(cpuTable(base, [run("candidate", 101)])).toContain("median Δ 101 vs 100 ms | **REGRESSED**");
+  });
+
+  test("exactly at the ratio passes; a small excess is not rounded back to equality", () => {
+    const base = [run("base", 800)];
+    expect(cpuTable(base, [run("candidate", 1000)])).toContain(
+      "median ratio 1.25× vs 1.25× and median Δ 200 vs 100 ms | ok",
+    );
+    expect(cpuTable(base, [run("candidate", 1000.0000000001)])).toContain("median ratio 1.250000000000125× vs 1.25×");
+  });
+
+  test("without overlapping rounds, the candidate median must exceed the larger fallback threshold", () => {
+    const base = [run("base", 100)];
+    expect(cpuTable(base, [run("candidate", 200, 1)])).toContain(
+      "0 | unpaired: 200 vs max(100 × 1.25, 100 + 100) = 200 ms | ok",
+    );
+    expect(cpuTable(base, [run("candidate", 201, 1)])).toContain(
+      "0 | unpaired: 201 vs max(100 × 1.25, 100 + 100) = 200 ms | **REGRESSED**",
+    );
+  });
+
+  test("a missing gated reading is neither a pass nor an ungated metric", () => {
+    const missing = { ...run("base", 0), cpuMs: null };
+    const available = run("candidate", 1);
+    expect(cpuTable([missing], [available])).toContain("- | 1 | 0 | missing metric | not compared");
+    expect(cpuTable([available], [missing])).toContain("1 | - | 0 | missing metric | not compared");
+    const { rows } = compareRuns([missing], [available], {});
+    expect(renderVerdict(rows, "base", "candidate")).toContain("cpuMs | - | 1 | - | - | ungated");
   });
 });
 
