@@ -77,4 +77,9 @@ jobs:
           enableCrossOsArchive: true
       - name: Korean speech is recognized
         working-directory: apps/desktop
-        run: bun scripts/whisper-recognition.ts dist/native/speech-whisper.exe "$RUNNER_TEMP/speech"
+        run: |
+          powershell.exe -NoProfile -Command "Get-CimInstance Win32_Processor | Select-Object Name,NumberOfCores,NumberOfLogicalProcessors | Format-List"
+          for threads in "" 2 3 4; do
+            echo "threads: ${threads:-default}"
+            WHISPER_THREADS=$threads bun scripts/whisper-recognition.ts dist/native/speech-whisper.exe "$RUNNER_TEMP/speech"
+          done

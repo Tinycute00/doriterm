@@ -73,7 +73,18 @@ interface Dictation {
 
 async function dictate(program: string, model: string, detector: string, recording: string): Promise<Dictation> {
   const child = Bun.spawn(
-    [program, "--model", model, "--vad", detector, "--lang", "ko", "--threads", "4", "--wav", recording],
+    [
+      program,
+      "--model",
+      model,
+      "--vad",
+      detector,
+      "--lang",
+      "ko",
+      ...(process.env["WHISPER_THREADS"] ? ["--threads", process.env["WHISPER_THREADS"]] : []),
+      "--wav",
+      recording,
+    ],
     { stdin: "pipe", stdout: "pipe", stderr: "pipe" },
   );
   const [out, log, code] = await Promise.all([
