@@ -4,7 +4,7 @@ import { type Axis, type Node, nodeAt, pathTo, resizeAt } from "@doriface/protoc
 import { dropPreview } from "../layout/drop-zone.ts";
 import { arrangeOnHinge, hingeIn, useViewportSegments } from "../layout/hinge.ts";
 import { stackRows } from "../layout/portrait.ts";
-import type { Rect } from "../layout/rects.ts";
+import type { Divider, Rect } from "../layout/rects.ts";
 import { usePortrait, useWidthTier } from "../layout/width-tier.ts";
 import type { TerminalEnd } from "../terminal/terminal-end.ts";
 import type { LayoutPane, LayoutTab } from "./layout-model.ts";
@@ -18,6 +18,7 @@ import { PlacedPane } from "./pane-slot.tsx";
 import { usePaneActions } from "./use-pane-actions.ts";
 import { PaneDivider } from "./pane-divider.tsx";
 import { linePosition } from "./line-position.ts";
+import { snapTo, stopsOf } from "./pane-snap.ts";
 import { arriveFrom } from "./tab-arrive-from.ts";
 import { landsAfter } from "./terminal-drop.ts";
 import { targetIn, usePaneDrag } from "./use-pane-drag.ts";
@@ -156,6 +157,12 @@ export function SplitPanes(props: SplitPanesProps) {
     },
     drop: (address, target) => void layout.dropTerminal(address, target),
   });
+  /** A divider drag's delta, on the nearest stop of the tab as it was when the drag began. */
+  const snapIn = (tab: LayoutTab, line: Divider, delta: number): number => {
+    const rest = stacked ? stackRows(tab.root) : tab.root;
+    const arrangement = arrangeOnHinge(rest, box, PANE_GAP, null, hinge);
+    return snapTo(stopsOf(rest, arrangement, line, linePosition(rest, line.container, line.index)), delta);
+  };
   // A divider drag lays panes out on every move; like a window resize it plays no motion, its release included: the
   // dropped drag stays on screen until its write lands, and that render changes the frame, so it moves no pane either.
   const frame = `${box.width}x${box.height}${preview === null ? "" : `:${preview.delta}`}`;
@@ -226,6 +233,7 @@ export function SplitPanes(props: SplitPanesProps) {
                       divider={divider}
                       container={containers.get(divider.container) ?? box}
                       position={linePosition(root, divider.container, divider.index)}
+                      snap={(delta) => snapIn(tab, divider, delta)}
                       onPreview={(delta) =>
                         setPreview(
                           delta === null

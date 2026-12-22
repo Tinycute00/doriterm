@@ -48,13 +48,11 @@ over the same bytes (#3404): `<file>.sig` is Ed25519 and `<file>.mldsa65.sig` is
 each base64 of the raw signature. A client from v0.1.132 on, install.sh and the `apps/get` Worker accept a file only when
 both verify; either one failing refuses it. A client from before that reads `<file>.sig` alone, which is unchanged.
 
-Turning this on takes one order, because a verifier that wants both signatures refuses a file that has one:
-
-1. Put `RELEASE_SIGNING_KEY_MLDSA65` in both release environments (Secrets, below).
-2. Merge, then run `release-channel.yml` with `resign` for each channel, on staging and production.
-3. Run `core-mirror.yml` for the version `core/latest` names and for every version still pinned, on staging and then on
-   production. `release.yml` refuses to publish until `core/latest`'s version has both.
-4. Deploy the production Worker (`deploy-get.yml`), then tag the release.
+A verifier that wants both signatures refuses a file that has one, so every file it reads is signed again first:
+`core-mirror.yml` for the version `core/latest` names and for every version still pinned (staging, then production), and
+`release-channel.yml` with `resign` for each channel on both targets. `release.yml` refuses to publish while the
+herdr-core version `core/latest` names lacks either signature. The production Worker (`deploy-get.yml`) deploys after
+that, before the next tag.
 
 ## The Homebrew cask
 
