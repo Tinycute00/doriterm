@@ -27,7 +27,7 @@ signed yet, so SmartScreen warns about an unknown publisher; choose **More info*
 ## 2. Use this computer
 
 Open the app and choose **Use this computer**. The app starts its host and herdr-core (`hc`) on this computer; when
-herdr-core is missing or too old, it offers **Install herdr-core**, for your user only. The workspace opens with **New tab**.
+herdr-core is missing, it installs it first, for your user only, and shows the steps; when it is too old, it offers **Install herdr-core**. The workspace opens with **New tab**.
 
 ## 3. Pair your phone
 

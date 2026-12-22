@@ -52,6 +52,12 @@ each base64 of the raw signature. Clients check `<file>.sig` alone until the cha
 change needs files that already carry both, so run `core-mirror.yml` again for the version `core/latest` names and for
 every version still pinned (staging, then production), and `release-channel.yml` with `resign` for each channel, first.
 
+## When InstaBox starts no Mac
+
+The macOS build and the arm64 smoke run on InstaBox. Before tagging, set the repository variable
+`DORITERM_RELEASE_MAC_RUNNERS` to `blacksmith` to run both on Blacksmith; delete it afterwards. A manual dispatch can choose
+with its `mac_runners` input instead. The signing jobs stay on GitHub's runners either way: they hold the keys.
+
 ## The Homebrew cask
 
 On a stable tag, the `Update the Homebrew cask` job moves `Casks/doriterm.rb` in
