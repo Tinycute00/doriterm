@@ -56,7 +56,7 @@ function ModelDownload({
   if (now.state === "failed") {
     return (
       <div role="alert">
-        The speech model for {name} ({size}) didn't download. Check the connection, then retry.
+        The speech model for {name} didn't download. Check the connection, then retry the {size} download.
         <Button variant="secondary" size="sm" className="mt-2 flex" onClick={model.download}>
           Retry
         </Button>
