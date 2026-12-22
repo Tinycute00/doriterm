@@ -36,7 +36,7 @@ export type DesktopDictationEvent =
   | { readonly session: number; readonly kind: "result"; readonly text: string; readonly final: boolean }
   | { readonly session: number; readonly kind: "error"; readonly code: string; readonly detail?: string };
 
-const field = (value: unknown, key: string): unknown =>
+export const field = (value: unknown, key: string): unknown =>
   typeof value === "object" && value !== null ? Reflect.get(value, key) : undefined;
 
 /** One event from the shell, checked: the page treats the bridge as an untrusted boundary. */
@@ -65,8 +65,8 @@ function parseReach(value: unknown): DictationReach {
   return value === true ? "device" : "none";
 }
 
-const report = (what: string) => (error: unknown) => console.error(`dictation ${what}: ${String(error)}`);
-const settle = (result: unknown, what: string): void => {
+export const report = (what: string) => (error: unknown) => console.error(`dictation ${what}: ${String(error)}`);
+export const settle = (result: unknown, what: string): void => {
   if (result instanceof Promise) result.catch(report(what));
 };
 
