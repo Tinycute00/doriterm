@@ -23,9 +23,13 @@ export function withWindowsArm(cmake: string): string {
   return parts.join(WINDOWS_ARM);
 }
 
-/** What configures the build with clang: ggml has no portable arm64 build with MSVC's own compiler. */
+/**
+ * What configures the build: MSVC on x64, whose headers refuse a clang older than they expect, and clang on arm64, where
+ * ggml has no portable build with MSVC.
+ */
 export function configureArguments(paths: { project: string; source: string; build: string }, arch: string): string[] {
-  const target = arch === "arm64" ? "aarch64-pc-windows-msvc" : "x86_64-pc-windows-msvc";
+  const [c, cxx] = arch === "arm64" ? ["clang", "clang++"] : ["cl", "cl"];
+  const target = "aarch64-pc-windows-msvc";
   return [
     "-S",
     paths.project,
@@ -36,10 +40,9 @@ export function configureArguments(paths: { project: string; source: string; bui
     "-DCMAKE_BUILD_TYPE=Release",
     // CMake reads a backslash in a path as an escape
     `-DWHISPER_SOURCE=${paths.source.replaceAll("\\", "/")}`,
-    "-DCMAKE_C_COMPILER=clang",
-    "-DCMAKE_CXX_COMPILER=clang++",
-    `-DCMAKE_C_COMPILER_TARGET=${target}`,
-    `-DCMAKE_CXX_COMPILER_TARGET=${target}`,
+    `-DCMAKE_C_COMPILER=${c}`,
+    `-DCMAKE_CXX_COMPILER=${cxx}`,
+    ...(arch === "arm64" ? [`-DCMAKE_C_COMPILER_TARGET=${target}`, `-DCMAKE_CXX_COMPILER_TARGET=${target}`] : []),
   ];
 }
 
@@ -67,8 +70,8 @@ async function fetchSource(into: string): Promise<string> {
 
 /**
  * Builds speech-whisper.exe (native/speech/whisper, #749) and the libraries it loads into dist/native, for the CPU this
- * runs on, with the clang, CMake and Ninja that come with the Windows CI images and with Visual Studio's C++ workload
- * and its clang component.
+ * runs on, with the CMake and Ninja that come with the Windows CI images and with Visual Studio's C++ workload; arm64
+ * also needs clang.
  */
 export async function buildWhisper(root: string): Promise<boolean> {
   const outdir = join(root, "dist", "native");

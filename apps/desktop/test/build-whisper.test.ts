@@ -16,10 +16,12 @@ describe("the speech-whisper build (#749)", () => {
     expect(() => withWindowsArm("before\nafter")).toThrow("arm64");
   });
 
-  test("clang builds for the CPU asked for, and CMake gets the source with forward slashes", () => {
-    expect(configureArguments(paths, "arm64")).toContain("-DCMAKE_C_COMPILER_TARGET=aarch64-pc-windows-msvc");
+  test("arm64 builds with clang and x64 with MSVC, and CMake gets the source with forward slashes", () => {
+    const arm64 = configureArguments(paths, "arm64");
+    expect(arm64).toContain("-DCMAKE_CXX_COMPILER=clang++");
+    expect(arm64).toContain("-DCMAKE_C_COMPILER_TARGET=aarch64-pc-windows-msvc");
     const x64 = configureArguments(paths, "x64");
-    expect(x64).toContain("-DCMAKE_CXX_COMPILER_TARGET=x86_64-pc-windows-msvc");
+    expect(x64).toContain("-DCMAKE_CXX_COMPILER=cl");
     expect(x64).toContain("-DWHISPER_SOURCE=C:/app/source");
   });
 });
