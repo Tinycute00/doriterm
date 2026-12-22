@@ -15,7 +15,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [34, 36]
+        # 34's image carries Chrome 113, under the app's own minimum of 119.
+        api: ["36", newest]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -49,7 +50,9 @@ jobs:
           mkdir -p "$ANDROID_AVD_HOME"
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-          T="$ANDROID_HOME/cmdline-tools/latest/bin"; IMG="system-images;android-${{ matrix.api }};google_apis;x86_64"
+          T="$ANDROID_HOME/cmdline-tools/latest/bin"; API="${{ matrix.api }}"
+          [ "$API" != newest ] || API=$("$T/sdkmanager" --list 2>/dev/null | grep -oE 'system-images;android-[0-9.]+;google_apis;x86_64' | cut -d';' -f2 | cut -d- -f2 | sort -Vu | tail -1)
+          echo "image: android-$API"; IMG="system-images;android-$API;google_apis;x86_64"
           yes | "$T/sdkmanager" --licenses > /dev/null || true
           "$T/sdkmanager" --install platform-tools emulator "$IMG" > /dev/null
           echo no | "$T/avdmanager" create avd -n qa -k "$IMG" -d pixel_7
