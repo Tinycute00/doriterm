@@ -56,6 +56,8 @@ const explain = async (name) => {
 };
 /** Touches the middle of an element through the system, as a finger does. */
 const tap = async (locator) => {
+  await locator.scrollIntoViewIfNeeded({ timeout: 8000 });
+  await sleep(300);
   const box = await locator.boundingBox({ timeout: 8000 });
   adb("shell", "uiautomator", "dump", "/sdcard/ui.xml");
   const view = /class="android\.webkit\.WebView"[^>]*?bounds="\[(\d+),(\d+)\]/.exec(
@@ -109,6 +111,8 @@ const measure = async (name) => {
   say(name, { ...(await layout()), ime: ime() });
   shot(name);
 };
+const focus = () =>
+  page.evaluate(() => [document.activeElement?.tagName, document.activeElement?.closest("[data-terminal]") !== null]);
 const text = () => page.evaluate(() => document.querySelector("[data-terminal]")?.innerText ?? "");
 await inTurn(["dark", "light"], async (theme) => {
   adb("shell", "cmd", "uimode", "night", theme === "dark" ? "yes" : "no");
@@ -128,7 +132,15 @@ await inTurn(["dark", "light"], async (theme) => {
   await page.reload();
   let opened = false;
   await attempt(theme + " open", async () => {
-    await page.getByRole("heading", { name: "Agents" }).waitFor({ timeout: 60000 });
+    const back = page.getByRole("button", { name: "Back to agents", exact: true });
+    const agents = page.getByRole("heading", { name: "Agents" });
+    await agents.or(back).first().waitFor({ timeout: 60000 });
+    say(
+      theme + " start errors",
+      heard.filter((line) => line.startsWith("pageerror")),
+    );
+    if (await back.isVisible()) await tap(back);
+    await agents.waitFor({ timeout: 30000 });
     await tap(page.getByRole("banner").getByRole("button", { name: "New tab" }));
     await page.locator("[data-terminal]").waitFor({ timeout: 30000 });
     await page.getByRole("button", { name: "Show keyboard", exact: true }).waitFor({ timeout: 30000 });
@@ -152,7 +164,7 @@ await inTurn(["dark", "light"], async (theme) => {
       .evaluateAll((b) => b.map((x) => x.getAttribute("aria-label") ?? x.textContent));
     say("row buttons", names);
     await attempt("type", async () => {
-      adb("shell", "input", "text", "cat%s-v");
+      adb("shell", "input", "text", "cat%s-vt");
       adb("shell", "input", "keyevent", "66");
       await sleep(1500);
     });
@@ -163,9 +175,13 @@ await inTurn(["dark", "light"], async (theme) => {
         await tap(page.getByRole("button", { name, exact: true }).first());
         await sleep(900);
       });
-      say("row " + name, { before: before.trim().slice(-60), after: (await text()).trim().slice(-60) });
+      say("row " + name, {
+        before: before.trim().slice(-60),
+        after: (await text()).trim().slice(-60),
+        focus: await focus(),
+      });
     });
-    adb("shell", "input", "text", "cat%s-v");
+    adb("shell", "input", "text", "cat%s-vt");
     adb("shell", "input", "keyevent", "66");
     await sleep(1000);
     const hardware = [
@@ -180,19 +196,36 @@ await inTurn(["dark", "light"], async (theme) => {
       const before = await text();
       adb("shell", "input", "keyevent", code);
       await sleep(900);
-      say("hardware " + name, { before: before.trim().slice(-60), after: (await text()).trim().slice(-60) });
+      say("hardware " + name, {
+        before: before.trim().slice(-60),
+        after: (await text()).trim().slice(-60),
+        focus: await focus(),
+      });
     });
     const before = await text();
     await attempt("hardware ^C", async () => {
       adb("shell", "input", "keycombination", "113", "31");
       await sleep(1200);
     });
-    say("hardware ^C", { before: before.trim().slice(-60), after: (await text()).trim().slice(-60) });
+    say("hardware ^C", {
+      before: before.trim().slice(-60),
+      after: (await text()).trim().slice(-60),
+      focus: await focus(),
+    });
   }
   adb("shell", "settings", "put", "system", "accelerometer_rotation", "0");
   adb("shell", "settings", "put", "system", "user_rotation", "1");
   await sleep(3000);
-  await measure(theme + "-landscape-now");
+  await measure(theme + "-landscape-rotated");
+  await inTurn(["Show keyboard", "Hide keyboard"], async (name) => {
+    const button = page.getByRole("button", { name, exact: true });
+    if (!(await button.isVisible())) return say(theme + " landscape", name + " is not shown");
+    await attempt(theme + " landscape " + name, async () => {
+      await tap(button);
+      await sleep(2500);
+    });
+    await measure(theme + "-landscape-after-" + name.split(" ")[0].toLowerCase());
+  });
   adb("shell", "settings", "put", "system", "user_rotation", "0");
   await sleep(2500);
 });
