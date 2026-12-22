@@ -3,7 +3,8 @@ import { writeFileSync } from "node:fs";
 import { _android } from "@playwright/test";
 const OUT = process.env.OUT;
 const PKG = "dev.omo.doriface";
-const adb = (...a) => execFileSync("adb", a, { encoding: "utf8", maxBuffer: 1 << 26 });
+// A frozen device answers nothing: each call ends after a minute, so the run says so instead of waiting for its limit.
+const adb = (...a) => execFileSync("adb", a, { encoding: "utf8", maxBuffer: 1 << 26, timeout: 60_000 });
 /** Runs the steps one after another. */
 const inTurn = (items, run) => items.reduce((before, item) => before.then(() => run(item)), Promise.resolve());
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

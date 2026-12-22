@@ -73,9 +73,13 @@ jobs:
           timeout 60 sh -c 'until curl -fsS http://127.0.0.1:7766/healthz > /dev/null; do sleep 1; done'
           adb reverse tcp:7766 tcp:7766
           mkdir -p "$RUNNER_TEMP/out"
+          nohup adb logcat -v time > "$RUNNER_TEMP/out/logcat.txt" 2>&1 &
           cd apps/web && OUT="$RUNNER_TEMP/out" node qa-706.mjs
       - if: always()
-        run: tail -n 40 "$RUNNER_TEMP/host.log" "$RUNNER_TEMP/emulator.log" || true
+        run: |
+          tail -n 40 "$RUNNER_TEMP/host.log" "$RUNNER_TEMP/emulator.log" || true
+          echo "last device lines"; tail -n 60 "$RUNNER_TEMP/out/logcat.txt" | cut -c1-300 || true
+          echo "crash lines"; grep -E 'FATAL|ANR|Watchdog|lowmemorykiller|has died|crash|tombstone|SurfaceFlinger.*(hung|abort)' "$RUNNER_TEMP/out/logcat.txt" | tail -n 60 | cut -c1-300 || true
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
