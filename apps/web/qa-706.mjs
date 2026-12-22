@@ -15,8 +15,10 @@ const say = (name, value) => {
 const attempt = async (name, run) => {
   try {
     await run();
+    return true;
   } catch (e) {
     say(name + " ERROR", String(e).slice(0, 600));
+    return false;
   }
 };
 const [device] = await _android.devices();
@@ -168,50 +170,63 @@ await inTurn(["dark", "light"], async (theme) => {
       adb("shell", "input", "keyevent", "66");
       await sleep(1500);
     });
-    const row = ["Escape", "Tab", "Arrow keys", "Up arrow", "Left arrow", "Right arrow", "Down arrow", "Control C"];
-    await inTurn(row, async (name) => {
-      const before = await text();
-      await attempt("row " + name, async () => {
-        await tap(page.getByRole("button", { name, exact: true }).first());
+    const measured = await attempt("keys", async () => {
+      const row = ["Escape", "Tab", "Arrow keys", "Up arrow", "Left arrow", "Right arrow", "Down arrow", "Control C"];
+      await inTurn(row, async (name) => {
+        const before = await text();
+        await attempt("row " + name, async () => {
+          await tap(page.getByRole("button", { name, exact: true }).first());
+          await sleep(900);
+        });
+        say("row " + name, {
+          before: before.trim().slice(-60),
+          after: (await text()).trim().slice(-60),
+          focus: await focus(),
+        });
+      });
+      adb("shell", "input", "text", "cat%s-vt");
+      adb("shell", "input", "keyevent", "66");
+      await sleep(1000);
+      // Escape then Tab is the terminal's own way out for keyboard users, so Tab is not measured right after Escape here.
+      // `cat -vt` prints a Tab as ^I once Return ends its line.
+      const hardware = [
+        ["Tab", "61"],
+        ["Return", "66"],
+        ["Up", "19"],
+        ["Down", "20"],
+        ["Left", "21"],
+        ["Right", "22"],
+        ["Escape", "111"],
+      ];
+      await inTurn(hardware, async ([name, code]) => {
+        const before = await text();
+        adb("shell", "input", "keyevent", code);
         await sleep(900);
+        say("hardware " + name, {
+          before: before.trim().slice(-60),
+          after: (await text()).trim().slice(-60),
+          focus: await focus(),
+        });
       });
-      say("row " + name, {
-        before: before.trim().slice(-60),
-        after: (await text()).trim().slice(-60),
-        focus: await focus(),
-      });
-    });
-    adb("shell", "input", "text", "cat%s-vt");
-    adb("shell", "input", "keyevent", "66");
-    await sleep(1000);
-    const hardware = [
-      ["Escape", "111"],
-      ["Tab", "61"],
-      ["Up", "19"],
-      ["Down", "20"],
-      ["Left", "21"],
-      ["Right", "22"],
-    ];
-    await inTurn(hardware, async ([name, code]) => {
       const before = await text();
-      adb("shell", "input", "keyevent", code);
-      await sleep(900);
-      say("hardware " + name, {
+      await attempt("hardware ^C", async () => {
+        adb("shell", "input", "keycombination", "113", "31");
+        await sleep(1200);
+      });
+      say("hardware ^C", {
         before: before.trim().slice(-60),
         after: (await text()).trim().slice(-60),
         focus: await focus(),
       });
+      adb("shell", "input", "keyevent", "111");
+      adb("shell", "input", "keyevent", "61");
+      await sleep(900);
+      say("hardware Escape then Tab, which leaves the terminal on purpose", { focus: await focus() });
     });
-    const before = await text();
-    await attempt("hardware ^C", async () => {
-      adb("shell", "input", "keycombination", "113", "31");
-      await sleep(1200);
-    });
-    say("hardware ^C", {
-      before: before.trim().slice(-60),
-      after: (await text()).trim().slice(-60),
-      focus: await focus(),
-    });
+    if (!measured) {
+      await explain("keys");
+      return;
+    }
   }
   adb("shell", "settings", "put", "system", "accelerometer_rotation", "0");
   adb("shell", "settings", "put", "system", "user_rotation", "1");
