@@ -11,12 +11,16 @@ concurrency:
   cancel-in-progress: true
 jobs:
   keyboard:
-    name: Keyboard (API ${{ matrix.api }})
+    name: Keyboard (API ${{ matrix.api }}, ${{ matrix.gpu }}, keys ${{ matrix.keys }})
     strategy:
       fail-fast: false
       matrix:
         # 34's image carries Chrome 113, under the app's own minimum of 119.
-        api: ["36", newest]
+        # Android 16's emulator froze each time the key row was scrolled: one job measures the layout without the keys,
+        # the other presses the keys on another renderer.
+        include:
+          - { api: "36", gpu: swiftshader_indirect, keys: "0" }
+          - { api: "36", gpu: swangle_indirect, keys: "1" }
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -56,7 +60,7 @@ jobs:
           yes | "$T/sdkmanager" --licenses > /dev/null || true
           "$T/sdkmanager" --install platform-tools emulator "$IMG" > /dev/null
           echo no | "$T/avdmanager" create avd -n qa -k "$IMG" -d pixel_7
-          nohup "$ANDROID_HOME/emulator/emulator" -avd qa -memory 4096 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          nohup "$ANDROID_HOME/emulator/emulator" -avd qa -memory 4096 -no-window -no-audio -no-boot-anim -no-snapshot -gpu ${{ matrix.gpu }} > "$RUNNER_TEMP/emulator.log" 2>&1 &
           EMU=$!; sleep 20; kill -0 "$EMU" || { cat "$RUNNER_TEMP/emulator.log"; exit 1; }
           export PATH="$ANDROID_HOME/platform-tools:$PATH"; echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           timeout 600 adb wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 2; done'
@@ -67,6 +71,7 @@ jobs:
       - name: Host and measurement
         env:
           DORITERM_DISABLE_TELEMETRY: "1"
+          KEYS: ${{ matrix.keys }}
         run: |
           DORIFACE_HOST_TOKEN=$(openssl rand -hex 24); export DORIFACE_HOST_TOKEN; echo "::add-mask::$DORIFACE_HOST_TOKEN"
           nohup bun apps/host/src/cli.ts --listen 127.0.0.1:7766 --state-dir "$RUNNER_TEMP/state" --session qa706 --no-relay --no-resume > "$RUNNER_TEMP/host.log" 2>&1 &
@@ -83,6 +88,6 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: qa-706-api${{ matrix.api }}
+          name: qa-706-api${{ matrix.api }}-keys${{ matrix.keys }}
           path: ${{ runner.temp }}/out
           retention-days: 14

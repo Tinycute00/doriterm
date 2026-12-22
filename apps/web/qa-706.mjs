@@ -161,7 +161,7 @@ await inTurn(["dark", "light"], async (theme) => {
     await sleep(2500);
   });
   await measure(theme + "-portrait-open");
-  if (theme === "dark") {
+  if (theme === "dark" && process.env.KEYS !== "0") {
     const names = await page
       .locator('[role="toolbar"][aria-label="Terminal keys"] button')
       .evaluateAll((b) => b.map((x) => x.getAttribute("aria-label") ?? x.textContent));
