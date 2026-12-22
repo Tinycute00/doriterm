@@ -122,6 +122,7 @@ async function serve(args: readonly string[]): Promise<void> {
       "auto-update": { type: "string", default: "off" },
       "no-resume": { type: "boolean", default: false },
       "require-pq": { type: "boolean", default: false },
+      "rollback-pq": { type: "boolean", default: false },
       version: { type: "boolean", default: false },
       help: { type: "boolean", short: "h", default: false },
     },
@@ -135,6 +136,8 @@ async function serve(args: readonly string[]): Promise<void> {
     return;
   }
   if (values["install-hc"]) return installHerdrCore(out, log);
+  if (values["require-pq"] && values["rollback-pq"])
+    throw new Error("--require-pq cannot be combined with --rollback-pq");
   const localOnly = values["local-only"];
   for (const [flag, given] of [
     ["--relay", values.relay],
@@ -171,6 +174,7 @@ async function serve(args: readonly string[]): Promise<void> {
     skill: hostAgentSkill(stateDir),
     resume: !values["no-resume"],
     requirePq: values["require-pq"],
+    rollbackPq: values["rollback-pq"],
     log,
   }).catch((error: unknown) => {
     throw asStartupError(error);
@@ -186,6 +190,7 @@ async function serve(args: readonly string[]): Promise<void> {
   }
   if (host.relayUrl !== undefined) log(`reachable through the relay ${host.relayUrl}`);
   if (localOnly) log("local-only: no relay; only this computer reaches this host");
+  if (values["rollback-pq"]) log("rollback-pq: publishing a signed X25519-only suite record so pinned devices unpin");
   if (values["print-token"]) process.stdout.write(`${token}\n`);
   else if (given === "") log("generated a token; pass --print-token to see it");
 
