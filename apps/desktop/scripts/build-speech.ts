@@ -11,7 +11,7 @@ const WHISPER = { missing: "speech-whisper.exe", without: "it can't dictate Kore
  * Builds the dictation addon (native/speech/speech.mm, #726) from source with clang: macOS only, universal (arm64 and
  * x86_64), Node-API so one build serves every Electron. electron-builder ships it under Resources/native and signs it
  * with the app. On Windows the SAPI addon (#749) is built with MSVC, and speech-whisper, which dictates Korean, with
- * clang: a failure fails the build on GitHub Actions, so no release goes out without dictation, and is a warning on a
+ * MSVC or clang (build-whisper.ts): a failure fails the build on GitHub Actions, so no release goes out without dictation, and is a warning on a
  * contributor's PC, which may have no compiler. Elsewhere there is nothing to build: the app has no recognizer there.
  */
 export async function buildSpeech(root: string): Promise<boolean> {

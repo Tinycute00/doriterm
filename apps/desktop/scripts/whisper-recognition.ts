@@ -10,6 +10,7 @@
 import { existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { SPEECH_MODEL_FILES } from "../src/main/speech-model-files.ts";
 
 interface Download {
   readonly url: string;
@@ -18,14 +19,6 @@ interface Download {
 
 const FLEURS =
   "https://huggingface.co/datasets/google/fleurs/resolve/70bb2e84b976b7e960aa89f1c648e09c59f894dd/data/ko_kr";
-const MODEL: Download = {
-  url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small-q8_0.bin",
-  sha256: "49c8fb02b65e6049d5fa6c04f81f53b867b5ec9540406812c643f177317f779f",
-};
-const DETECTOR: Download = {
-  url: "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v5.1.2.bin",
-  sha256: "29940d98d42b91fbd05ce489f3ecf7c72f0a42f027e4875919a28fb4c04ea2cf",
-};
 const RECORDINGS: Download = {
   url: `${FLEURS}/audio/test.tar.gz`,
   sha256: "3489e529f2aad18d3357b746c5f955941d258b79dc60d8a102d5bced2a223184",
@@ -117,7 +110,7 @@ if (!program || !into) {
 const dir = resolve(into);
 await mkdir(dir, { recursive: true });
 const [model, detector, recordings] = await Promise.all(
-  [MODEL, DETECTOR, RECORDINGS].map((file) => download(file, dir)),
+  [SPEECH_MODEL_FILES.model, SPEECH_MODEL_FILES.vad, RECORDINGS].map((file) => download(file, dir)),
 );
 if (!model || !detector || !recordings) throw new Error("a download is missing");
 // In its own directory and by name: a tar on Windows can read "D:" as a host name.

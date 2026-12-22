@@ -13,6 +13,7 @@ on:
       - apps/desktop/native/speech/*win*
       - apps/desktop/native/speech/whisper/**
       - apps/desktop/src/main/dictation.ts
+      - apps/desktop/src/main/speech*.ts
       - apps/desktop/src/shared/bridge.ts
       - apps/desktop/scripts/build-speech.ts
       - apps/desktop/scripts/build-speech-win.ts
@@ -72,7 +73,7 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/speech
-          key: speech-recordings-${{ hashFiles('apps/desktop/scripts/whisper-recognition.ts') }}
+          key: speech-recordings-${{ hashFiles('apps/desktop/scripts/whisper-recognition.ts', 'apps/desktop/src/main/speech-model-files.ts') }}
           enableCrossOsArchive: true
       - name: Korean speech is recognized
         working-directory: apps/desktop
