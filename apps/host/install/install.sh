@@ -20,6 +20,9 @@ GET_ORIGIN="${DORIFACE_GET_ORIGIN:-https://get.doriterm.com}"
 # reaches this script too.
 RELEASE_KEYS="gyHmvVxtAxI8+BK2tzpS9fotce5Tx9/KUiAVgEWp7LY="
 RELEASE_MLDSA65_KEYS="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"
+# The first release signed with both keys, as X.Y.Z. That release's own commit sets it, and no release is made without it
+# (.github/scripts/first-dual-signed.ts); while it is empty, no release is known to carry the second signature.
+MLDSA65_SINCE=""
 # The release workflow stamps its tag here, so a published install.sh installs the release it came with.
 release="__DORIFACE_RELEASE__"
 SERVICE_LABEL="dev.omo.doriface-host"
@@ -744,18 +747,22 @@ expected="$(awk -v name="$asset" '{ file = $2; sub(/^\*/, "", file); if (file ==
 [ -n "$expected" ] || fail "SHA256SUMS.txt names no ${asset}"
 actual="$(sha256 "${work}/${asset}")"
 [ "$expected" = "$actual" ] || fail "${asset} does not match SHA256SUMS.txt (expected ${expected}, got ${actual}); nothing was installed"
-# Whether the release named (stamped, or given with --version) is v0.1.<patch> or later, the first with a signature; a
-# stamped script names its release even with --from (#2297). The latest release from the default base always is. Earlier
+# Whether the release named (stamped, or given with --version) is `signed_since <X.Y.Z>` or later, the first with a
+# signature; with no such release known yet, none is. A stamped script names its release even with --from (#2297). The latest release from the default base always is. Earlier
 # releases do not carry that signature, and a base named with --from and no version names none, so for those the absence
 # is only said (#1983).
 signed_since() {
+  [ -n "$1" ] || return 1
   if [ -z "$version" ]; then
     [ "$from_default" -eq 1 ]
     return
   fi
-  printf '%s\n' "${version#v}" | awk -F '[.-]' -v patch="$1" '{ exit !($1 > 0 || $2 > 1 || ($2 == 1 && $3 >= patch)) }'
+  printf '%s\n' "${version#v}" | awk -F '[.-]' -v since="$1" '{
+    split(since, first, ".")
+    for (i = 1; i <= 3; i++) if ($i + 0 != first[i] + 0) exit !($i + 0 > first[i] + 0)
+  }'
 }
-# Fetches SHA256SUMS.txt's signature `fetch_signature <name> <patch>`; without it, a release that must carry it installs
+# Fetches SHA256SUMS.txt's signature `fetch_signature <name> <X.Y.Z>`; without it, a release that must carry it installs
 # nothing, and any other answers 1.
 fetch_signature() {
   curl -fsSL --retry 3 -o "${work}/$1" "${from}/$1" 2>/dev/null && return 0
@@ -769,11 +776,11 @@ refuse_signature() {
 }
 # Both signatures are checked by this script, against RELEASE_KEYS and RELEASE_MLDSA65_KEYS, with a tool this machine
 # already has, so nothing that came with the download judges the download. Either one failing never installs. Releases
-# are signed with Ed25519 from v0.1.18 on and with ML-DSA-65 too from v0.1.132 on (#3404).
+# are signed with Ed25519 from v0.1.18 on and with ML-DSA-65 too from MLDSA65_SINCE on (#3404).
 sums="${work}/SHA256SUMS.txt"
-if fetch_signature SHA256SUMS.txt.sig 18; then
+if fetch_signature SHA256SUMS.txt.sig 0.1.18; then
   hybrid=1
-  fetch_signature SHA256SUMS.txt.mldsa65.sig 132 || hybrid=0
+  fetch_signature SHA256SUMS.txt.mldsa65.sig "$MLDSA65_SINCE" || hybrid=0
   # shellcheck disable=SC2086 # base64 keys hold no spaces or glob characters
   signed_by ed25519 "$sums" "$sums.sig" $RELEASE_KEYS || refuse_signature
   if [ "$hybrid" -eq 1 ]; then

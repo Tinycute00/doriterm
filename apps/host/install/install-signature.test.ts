@@ -24,10 +24,13 @@ const write = (dir: string, files: Record<string, string>): void => {
 };
 
 /** A rig whose installer trusts the test keys in place of the release keys, and whose release those keys signed. */
-function signedRig(system: "Linux" | "Darwin" = "Linux"): Rig {
+function signedRig(system: "Linux" | "Darwin" = "Linux", since = "0.1.63"): Rig {
   const r = rig(system);
   const script = join(r.root, "install.sh");
-  writeFileSync(script, trusting(readFileSync(SCRIPT, "utf8"), SECRET));
+  writeFileSync(
+    script,
+    trusting(readFileSync(SCRIPT, "utf8"), SECRET).replace(/^MLDSA65_SINCE=".*"$/m, `MLDSA65_SINCE="${since}"`),
+  );
   write(r.release, signedFiles("SHA256SUMS.txt", sumsOf(r), SECRET));
   return { ...r, script };
 }
@@ -87,7 +90,7 @@ describe("install.sh checks SHA256SUMS.txt's signature itself", () => {
       const r = signedRig();
       breakMldsa(r);
       hide(r, ...hidden);
-      const run = install(r, ["--version", "v0.1.132", "--no-service", "--no-pair"], TOOLS);
+      const run = install(r, ["--version", "v0.1.140", "--no-service", "--no-pair"], TOOLS);
       expect(run.code).toBe(1);
       expect(run.err).toContain("SHA256SUMS.txt is not signed by a Doriterm release key; nothing was installed");
       expect(ranDownload(run.calls)).toBe(false);
@@ -95,13 +98,15 @@ describe("install.sh checks SHA256SUMS.txt's signature itself", () => {
     });
   }
 
-  test("a release from v0.1.132 on installs nothing without its ML-DSA-65 signature; an earlier one says so and installs (#3404)", () => {
-    for (const [version, code] of [
-      ["v0.1.131", 0],
-      ["v0.1.132", 1],
-      ["v0.2.0", 1],
+  test("from the first release signed with both keys on, one without its ML-DSA-65 signature installs nothing; an earlier one says so and installs (#3404)", () => {
+    for (const [since, version, code] of [
+      ["0.1.140", "v0.1.139", 0],
+      ["0.1.140", "v0.1.140", 1],
+      ["0.1.140", "v0.2.0", 1],
+      // Before that release exists no number is known, and none is guessed.
+      ["", "v0.1.140", 0],
     ] as const) {
-      const r = signedRig();
+      const r = signedRig("Linux", since);
       rmSync(join(r.release, "SHA256SUMS.txt.mldsa65.sig"));
       const run = install(r, ["--version", version, "--no-service", "--no-pair"], TOOLS);
       expect([version, run.code, existsSync(BIN(r))]).toEqual([version, code, code === 0]);
@@ -140,7 +145,7 @@ describe("install.sh checks SHA256SUMS.txt's signature itself", () => {
       "doriface-host",
       `if [ "$1" = --help ]; then echo "verify-release <SHA256SUMS.txt> <SHA256SUMS.txt.sig>"; fi`,
     );
-    const run = install(r, ["--version", "v0.1.132", "--no-service", "--no-pair"]);
+    const run = install(r, ["--version", "v0.1.140", "--no-service", "--no-pair"]);
     expect(run.code).toBe(1);
     expect(run.err).toContain("no tool here can check SHA256SUMS.txt's signatures");
   });

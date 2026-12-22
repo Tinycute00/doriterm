@@ -12,7 +12,8 @@ as they are built (the draft's `SHA256SUMS.txt` must then list the very bytes th
 `SHA256SUMS.txt.sig` and `SHA256SUMS.txt.mldsa65.sig` to the draft), publishes it, and then runs the
 `Mirror to get.doriterm.com` job. Publish waits for the sign job and refuses a draft without both signatures, so no
 release is ever public unsigned (#2297); install.sh refuses a release from v0.1.18 on that has no Ed25519 signature, and
-one from v0.1.132 on that has no ML-DSA-65 signature. If the sign job fails, re-run it; the draft stays a draft.
+one from its `MLDSA65_SINCE` on that has no ML-DSA-65 signature. That is the first release signed with both keys, set in
+that release's own commit; no release is made while it is empty (`.github/scripts/first-dual-signed.ts`). If the sign job fails, re-run it; the draft stays a draft.
 
 The mirror job:
 
@@ -45,7 +46,7 @@ bucket: try again with a new prerelease version, or empty that version's folder 
 
 Every signed file (`SHA256SUMS.txt`, each channel's host manifest, each herdr-core manifest) has two detached signatures
 over the same bytes (#3404): `<file>.sig` is Ed25519 and `<file>.mldsa65.sig` is ML-DSA-65 (FIPS 204, empty context),
-each base64 of the raw signature. A client from v0.1.132 on, install.sh and the `apps/get` Worker accept a file only when
+each base64 of the raw signature. A client from that release on, install.sh and the `apps/get` Worker accept a file only when
 both verify; either one failing refuses it. A client from before that reads `<file>.sig` alone, which is unchanged.
 
 A verifier that wants both signatures refuses a file that has one, so every file it reads is signed again first:
