@@ -26,6 +26,7 @@
     "../../.github/scripts/platform-coverage.ts",
     "../../.github/scripts/get-deploy.ts",
     "../../.github/scripts/homebrew-cask.ts",
+    "../../.github/scripts/release-gate.ts",
     "../../.github/scripts/probe-get.ts",
     "../../.github/scripts/pre-push.ts",
     "../../.github/scripts/release-notes.ts",

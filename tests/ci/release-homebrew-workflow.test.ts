@@ -23,16 +23,17 @@ type HomebrewJob = {
 type ReleaseWorkflow = {
   readonly jobs: {
     readonly homebrew?: HomebrewJob;
+    readonly publish?: HomebrewJob;
   };
 };
 
 const RELEASE_YML = join(import.meta.dir, "..", "..", ".github", "workflows", "release.yml");
 const STATUS_FN_RE = /\b(?:success|failure|cancelled|always)\s*\(/;
 
-function loadHomebrewJob(): HomebrewJob {
+function loadJob(id: "homebrew" | "publish"): HomebrewJob {
   const parsed = Bun.YAML.parse(readFileSync(RELEASE_YML, "utf8")) as ReleaseWorkflow;
-  const job = parsed.jobs.homebrew;
-  if (job === undefined) throw new Error("release.yml has no homebrew job");
+  const job = parsed.jobs[id];
+  if (job === undefined) throw new Error(`release.yml has no ${id} job`);
   return job;
 }
 
@@ -83,50 +84,42 @@ function renderSummaryScript(
 ): string {
   return script
     .replaceAll("${{ job.status }}", values.jobStatus)
-    .replaceAll("${{ steps.cask.outputs.changed || 'no' }}", values.caskChanged);
+    .replaceAll("${{ steps.cask.outputs.changed || 'no' }}", values.caskChanged)
+    .replaceAll("${{ steps.readback.outcome == 'success' && 'yes' || 'NOT confirmed' }}", "NOT confirmed");
 }
 
-test("when vars.HOMEBREW_TAP_APP_ID is unset, the cask job skips every update step, emits a warning, and records #4653 cask NOT updated in the summary", () => {
-  const job = loadHomebrewJob();
-  expect(job.if).toBe("github.event_name == 'push' && needs.version.outputs.prerelease == 'false'");
-  expect(job.env?.["HOMEBREW_TAP_APP_ID"]).toBe("${{ vars.HOMEBREW_TAP_APP_ID }}");
-
-  const steps = job.steps ?? [];
-  const unconfigured: Run = {
-    status: "success",
-    contexts: {
-      vars: { HOMEBREW_TAP_APP_ID: "" },
-      steps: { cask: { outputs: { changed: "" } } },
+const jobRuns = (appId: string, prerelease = "false"): boolean =>
+  stepRuns(
+    { if: loadJob("homebrew").if ?? "" },
+    {
+      contexts: {
+        github: { event_name: "push" },
+        needs: { version: { outputs: { prerelease } } },
+        vars: { HOMEBREW_TAP_APP_ID: appId },
+      },
     },
-  };
+  );
 
-  const executed = steps.filter((step) => stepRuns(step, unconfigured));
-  expect(executed.map((step) => step.name)).toEqual([
-    "Warn when Homebrew tap app is not configured",
-    "Workflow summary",
-  ]);
+test("without the App the whole cask job is skipped, and Publish says the cask is NOT updated (#4653)", () => {
+  expect(jobRuns("")).toBe(false);
+  expect(jobRuns("Iv23liConfigured")).toBe(true);
+  expect(jobRuns("Iv23liConfigured", "true")).toBe(false);
 
-  const warnStep = executed[0];
-  const summaryStep = executed[1];
-  if (warnStep?.run === undefined || summaryStep?.run === undefined) {
-    throw new Error("Expected runnable warning and summary steps");
-  }
-
-  const warnResult = runBashStep(warnStep.run, { HOMEBREW_TAP_APP_ID: "" });
-  expect(warnResult.code).toBe(0);
-  expect(warnResult.stdout).toContain("::warning");
-  expect(warnResult.stdout).toContain("#4653");
-  expect(warnResult.stdout).toContain("cask NOT updated");
-
-  const summaryScript = renderSummaryScript(summaryStep.run, { jobStatus: "success", caskChanged: "no" });
-  const summaryResult = runBashStep(summaryScript, { HOMEBREW_TAP_APP_ID: "" });
-  expect(summaryResult.code).toBe(0);
-  expect(summaryResult.summary).toContain("#4653");
-  expect(summaryResult.summary).toContain("cask NOT updated");
+  const note = loadJob("publish").steps?.find((step) => step.name === "Homebrew cask not updated");
+  if (note?.run === undefined) throw new Error("publish has no step for a cask that is not updated");
+  const at = (appId: string, prerelease: string): boolean =>
+    stepRuns(note, {
+      contexts: { needs: { version: { outputs: { prerelease } } }, vars: { HOMEBREW_TAP_APP_ID: appId } },
+    });
+  expect([at("", "false"), at("", "true"), at("Iv23liConfigured", "false")]).toEqual([true, false, false]);
+  const result = runBashStep(note.run, {});
+  expect(result.code).toBe(0);
+  expect(result.stdout).toContain("::warning title=Homebrew cask NOT updated::");
+  expect(result.summary).toContain("Homebrew cask: NOT updated");
 });
 
 test("when vars.HOMEBREW_TAP_APP_ID is configured, all update steps run with scoped App token inputs and every error fails the job", () => {
-  const job = loadHomebrewJob();
+  const job = loadJob("homebrew");
   const steps = job.steps ?? [];
 
   const configuredChanged: Run = {
@@ -137,10 +130,8 @@ test("when vars.HOMEBREW_TAP_APP_ID is configured, all update steps run with sco
     },
   };
 
-  const warnStep = steps.find((step) => step.name === "Warn when Homebrew tap app is not configured");
   const summaryStep = steps.find((step) => step.name === "Workflow summary");
-  const updateSteps = steps.filter((step) => step !== warnStep && step !== summaryStep);
-  expect(warnStep).toBeDefined();
+  const updateSteps = steps.filter((step) => step !== summaryStep);
   expect(summaryStep).toBeDefined();
   expect(updateSteps.map((step) => step.name ?? step.uses?.split("@")[0])).toEqual([
     "actions/checkout",
@@ -150,9 +141,9 @@ test("when vars.HOMEBREW_TAP_APP_ID is configured, all update steps run with sco
     "actions/checkout",
     "Move the cask to this release",
     "Push the cask to the tap",
+    "Read the cask back from the tap",
   ]);
 
-  if (warnStep !== undefined) expect(stepRuns(warnStep, configuredChanged)).toBe(false);
   for (const step of updateSteps) {
     expect(stepRuns(step, configuredChanged)).toBe(true);
     expect(step["continue-on-error"]).toBeUndefined();
@@ -180,8 +171,8 @@ test("when vars.HOMEBREW_TAP_APP_ID is configured, all update steps run with sco
   expect(stepRuns(summaryStep, configuredFailed)).toBe(true);
 
   const summaryScript = renderSummaryScript(summaryStep.run, { jobStatus: "failure", caskChanged: "no" });
-  const summaryResult = runBashStep(summaryScript, { HOMEBREW_TAP_APP_ID: "Iv23liConfigured" });
+  const summaryResult = runBashStep(summaryScript, {});
   expect(summaryResult.code).toBe(0);
   expect(summaryResult.summary).toContain("| Job status | failure |");
-  expect(summaryResult.summary).not.toContain("cask NOT updated");
+  expect(summaryResult.summary).toContain("NOT confirmed");
 });

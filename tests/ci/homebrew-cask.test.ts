@@ -126,7 +126,11 @@ afterEach(() => {
   dirs = [];
 });
 
-function run(version: string, cask = CASK): { code: number; cask: string; output: string; stdout: string } {
+function run(
+  version: string,
+  cask = CASK,
+  ...flags: string[]
+): { code: number; cask: string; output: string; stdout: string } {
   const dir = mkdtempSync(join(tmpdir(), "homebrew-cask-"));
   dirs.push(dir);
   // The tag, as release.yml passes it, may carry its v; the release's file names never do.
@@ -147,6 +151,7 @@ function run(version: string, cask = CASK): { code: number; cask: string; output
       join(dir, "assets.json"),
       "--cask",
       join(dir, "doriterm.rb"),
+      ...flags,
     ],
     { env: { PATH: process.env["PATH"] ?? "", GITHUB_OUTPUT: join(dir, "output") }, stdout: "pipe", stderr: "pipe" },
   );
@@ -180,4 +185,17 @@ test("the script fails loudly, with the reason, when it cannot move the cask", (
   expect(result.code).toBe(1);
   expect(result.stdout).toContain("::error title=Homebrew cask::");
   expect(result.output).toBe("");
+});
+
+// The release job reads the cask back from the tap (#4653): what brew would install decides, not the push.
+test("--verify passes on a cask at this release or a newer one, and writes nothing", () => {
+  const current = CASK.replace("a".repeat(64), ARM).replace("b".repeat(64), INTEL);
+  expect(run("0.1.113", current, "--verify")).toMatchObject({ code: 0, cask: current, output: "" });
+  expect(run("0.1.112", current, "--verify")).toMatchObject({ code: 0, cask: current, output: "" });
+});
+
+test("--verify fails when the tap still serves the release before, and leaves the file alone", () => {
+  const result = run("0.1.114", CASK, "--verify");
+  expect(result).toMatchObject({ code: 1, cask: CASK, output: "" });
+  expect(result.stdout).toContain("the cask is NOT updated");
 });
