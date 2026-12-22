@@ -9,7 +9,7 @@ import { maintain, readEntry, resolveVault, writeEntry } from "./vault.ts";
 
 const SONIOX = "soniox";
 const fields = { $default: { type: "secret", value: "sk-1" } } as const;
-const LATER = "2026-12-24T00:00:00.000Z";
+const LATER = "2026-12-01T00:00:00.000Z";
 
 const ageOf = (device: TestDevice): string => splitRecipient(device.key.recipient).recipient;
 /** `device` after its app updated: the same keys, at a later time. */
@@ -117,6 +117,24 @@ describe("a vault from before hybrid wraps (#3404)", () => {
     expect(await secretOf(doc, old, members)).toBe("sk-1");
   });
 
+  test("a device left out of a new generation gets in by itself once it is updated", async () => {
+    const [laptop, old, lost] = [await testDevice(), await testDevice(), await testDevice()];
+    const { doc: before, tier } = await version1Vault([laptop, old, lost]);
+    const members = [laptop, old];
+    // The laptop is updated and a device was removed: a new generation, and nothing to seal it to on the old device.
+    let doc = await maintain(await maintain(before, updated(laptop, [laptop, old, lost])), updated(laptop, members));
+    const rotated = resolveVault(doc, contextOf(laptop, members)).tier?.id ?? "";
+    expect(rotated).not.toBe(tier);
+    expect(versionsOf(doc, rotated, old)).toEqual([]);
+
+    // The old device is updated: it announces its hybrid key, and the next device that syncs lets it in.
+    doc = await maintain(doc, updated(old, members));
+    doc = await maintain(doc, updated(laptop, members));
+    expect(versionsOf(doc, rotated, old)).toEqual([2]);
+    expect(resolveVault(doc, contextOf(old, members)).tier?.id).toBe(rotated);
+    expect(await secretOf(doc, old, members)).toBe("sk-1");
+  });
+
   test("what an updated device writes keeps the fields a build from before reads, so that build sees it can open", async () => {
     const laptop = await testDevice();
     const { doc: before, tier } = await version1Vault([laptop]);
@@ -167,7 +185,7 @@ describe("a version 2 wrap", () => {
 
     const swapped = `${ageOf(phone)} ${splitRecipient(other.key.recipient).hybrid ?? ""}`;
     const key = { ...phone.key, recipient: swapped };
-    doc = await maintain(doc, { ...contextOf(phone, members), key, now: () => "2026-12-25T00:00:00.000Z" });
+    doc = await maintain(doc, { ...contextOf(phone, members), key, now: () => "2026-12-02T00:00:00.000Z" });
     expect(resolveVault(doc, contextOf(laptop, members)).devices.get(phone.signPub)?.hybrid).toBe(hybrid);
     expect(laptop.pins.pending().get(phone.signPub)).toBe(swapped);
   });
