@@ -1,7 +1,7 @@
 import { recipientPins } from "./pins.ts";
-import { base64urlEncode } from "@doriface/crypto";
+import { base64urlEncode, generateX25519, rawStaticKey } from "@doriface/crypto";
 import { ed25519 } from "@noble/curves/ed25519.js";
-import { RevisionLedger, recipientOf, unseal } from "typevault/core";
+import { RevisionLedger } from "typevault/core";
 import {
   type DeviceKey,
   type HolderMemory,
@@ -11,6 +11,7 @@ import {
   strangerMemory,
   type VaultContext,
 } from "./context.ts";
+import { deviceKeyOf, KEM_SEED_BYTES } from "./device-key.ts";
 import { type Keyholder, localKeyholder } from "./keyholder.ts";
 
 export const MESH = "mesh-test";
@@ -35,12 +36,12 @@ export async function testDevice(): Promise<TestDevice> {
   const signPub = base64urlEncode(ed25519.getPublicKey(secret));
   const pair = await crypto.subtle.generateKey({ name: "X25519" }, false, ["deriveBits"]);
   if (!isKeyPair(pair)) throw new Error("X25519 generateKey returned a single key");
-  const { privateKey } = pair;
-  const deviceKey: DeviceKey = {
-    recipient: await recipientOf(privateKey),
+  const deviceKey = await deviceKeyOf({
+    identity: pair.privateKey,
+    x25519: rawStaticKey(generateX25519()),
+    kemSeed: crypto.getRandomValues(new Uint8Array(KEM_SEED_BYTES)),
     protection: "non-extractable",
-    unseal: (sealed) => unseal([privateKey], sealed),
-  };
+  });
   return {
     signPub,
     signer: { signPub, sign: async (message) => ed25519.sign(message, secret) },
