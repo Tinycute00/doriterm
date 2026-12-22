@@ -7,6 +7,7 @@ import { parseNoticeContext } from "@doriface/protocol";
 import {
   Channel,
   type DesktopNotice,
+  type DictationModel,
   type DictationReach,
   type DictationStartAnswer,
   type DirectForwardAnswer,
@@ -151,6 +152,10 @@ export interface IpcHandlers {
   /** Only the page that owns the current session may stop or end it. */
   dictationStop(event: IpcOwnerSender, candidate: unknown): Promise<boolean>;
   dictationAbort(event: IpcOwnerSender, candidate: unknown): Promise<boolean>;
+  /** The state of the speech model Korean needs on Windows (#749); null where this build downloads none. */
+  dictationModel(event: IpcSender): Promise<DictationModel | null>;
+  /** Starts its download and does not wait for it; its states are sent to the page. */
+  dictationModelDownload(event: IpcSender): Promise<void>;
   /** Paste invite (#2656): the clipboard's invite link, read only right after the person's own click or key. */
   pasteInvite(event: IpcSender): Promise<PasteInviteAnswer>;
   /** The terminal menu's Paste: the clipboard's text, read only right after the person's own click or key. */
@@ -372,6 +377,14 @@ export function ipcHandlers(deps: IpcDeps): IpcHandlers {
     async dictationAbort(event, candidate) {
       assertAppFrame(event, deps.origin);
       return deps.dictation?.abort(event.sender, candidate) ?? false;
+    },
+    async dictationModel(event) {
+      assertAppFrame(event, deps.origin);
+      return deps.dictation?.model ?? null;
+    },
+    async dictationModelDownload(event) {
+      assertAppFrame(event, deps.origin);
+      deps.dictation?.downloadModel();
     },
     async pasteInvite(event) {
       assertAppFrame(event, deps.origin);

@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { DictationHost, type DictationOwner } from "../src/main/dictation.ts";
+import { koreanSpeech } from "../src/main/speech.ts";
+import { SPEECH_MODEL_FILES } from "../src/main/speech-model-files.ts";
 import { WhisperRun } from "../src/main/speech-whisper.ts";
 import { Addon, mic, Page } from "./dictation-fakes.ts";
 import { FILES, ModelBench } from "./speech-model-fakes.ts";
@@ -39,17 +42,6 @@ class Windows extends ModelBench {
     const answer = await this.host.start(page, "ko-KR");
     if ("refused" in answer) throw new Error(answer.refused);
     return answer.session;
-  }
-
-  /** Resolves once the model's state is `ready`. */
-  ready(): Promise<void> {
-    const { promise, resolve } = Promise.withResolvers<void>();
-    const push = this.states.push.bind(this.states);
-    this.states.push = (...states) => {
-      if (states.some(({ state }) => state === "ready")) resolve();
-      return push(...states);
-    };
-    return promise;
   }
 }
 
@@ -129,6 +121,26 @@ describe("Korean on Windows runs in speech-whisper (#749)", () => {
     without.downloadModel();
     expect(await without.start(new Page(1), "ko-KR")).toEqual({ refused: "device-windows" });
     expect(app.requests).toEqual([]);
+  });
+});
+
+describe("the app offers Korean only where speech-whisper is installed", () => {
+  test("it is looked for beside the addon, and the model it needs is not downloaded by looking", () => {
+    using bench = new ModelBench();
+    const addonPath = join(bench.dir, "native", "speech.node");
+    const options = {
+      dir: join(bench.dir, "speech-model"),
+      fetcher: bench.serve,
+      onChange: () => undefined,
+      log: () => undefined,
+    };
+    expect(koreanSpeech(addonPath, options)).toBeUndefined();
+    mkdirSync(join(bench.dir, "native"), { recursive: true });
+    writeFileSync(join(bench.dir, "native", "speech-whisper.exe"), "");
+    expect(koreanSpeech(addonPath, options)?.model.state).toEqual({
+      state: "absent",
+      total: SPEECH_MODEL_FILES.model.bytes + SPEECH_MODEL_FILES.vad.bytes,
+    });
   });
 });
 

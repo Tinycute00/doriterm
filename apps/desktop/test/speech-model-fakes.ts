@@ -70,6 +70,17 @@ export class ModelBench implements Disposable {
     return join(this.dir, FILES[which].name);
   }
 
+  /** Resolves once the model's state is `ready`. */
+  ready(): Promise<void> {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    const push = this.states.push.bind(this.states);
+    this.states.push = (...states) => {
+      if (states.some(({ state }) => state === "ready")) resolve();
+      return push(...states);
+    };
+    return promise;
+  }
+
   [Symbol.dispose](): void {
     rmSync(join(this.dir, ".."), { recursive: true, force: true });
   }

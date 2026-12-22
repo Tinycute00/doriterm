@@ -77,7 +77,8 @@ interface Current extends DictationRun {
 /**
  * One dictation at a time for the whole app, owned by the page that started it. The page captures no audio: it asks
  * here, the system prompts for the microphone and for speech recognition, and the addon (or, for Korean on Windows,
- * `KoreanSpeech`) records and recognizes on this computer. A session ends with its page (`dropOwner`) and with the app (`stopAll`); a late event of an ended one is dropped.
+ * `KoreanSpeech`) records and recognizes on this computer. A session ends with its page (`dropOwner`) and with the app
+ * (`stopAll`); a late event of an ended one is dropped.
  */
 export class DictationHost {
   readonly #addon: SpeechAddon;
