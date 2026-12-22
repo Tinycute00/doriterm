@@ -1,12 +1,14 @@
 #!/usr/bin/env bun
 /**
- * Dictates 24 Korean recordings (FLEURS test set, CC BY 4.0) to a built speech-whisper at the speed they were spoken:
- * `bun scripts/whisper-recognition.ts <speech-whisper> <download dir>`. Prints one line per recording, then the share
- * of wrong characters, how long after the speech its last words appear, the model's load time and the peak memory.
- * Fails above 12% wrong characters or on any event the app would not accept (#749).
+ * Dictates Korean recordings to a built speech-whisper at the speed they were spoken, with the model the app downloads:
+ * `bun scripts/whisper-recognition.ts <speech-whisper> <download dir> [--all]`. It uses 24 of the 96 sentences in
+ * whisper-sentences.tsv (FLEURS test set, CC BY 4.0), or all of them with --all, which takes about 25 minutes. Prints one
+ * line per recording, then the share of wrong characters (of all, and of the 62 sentences without Latin letters or
+ * digits), how long after the speech its last words appear, the model's load time and the peak memory. Fails above 12%
+ * wrong characters or on any event the app would not accept (#749).
  */
 import { existsSync } from "node:fs";
-import { mkdir, readdir } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
 interface Download {
@@ -17,8 +19,8 @@ interface Download {
 const FLEURS =
   "https://huggingface.co/datasets/google/fleurs/resolve/70bb2e84b976b7e960aa89f1c648e09c59f894dd/data/ko_kr";
 const MODEL: Download = {
-  url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small-q5_1.bin",
-  sha256: "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb",
+  url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small-q8_0.bin",
+  sha256: "49c8fb02b65e6049d5fa6c04f81f53b867b5ec9540406812c643f177317f779f",
 };
 const DETECTOR: Download = {
   url: "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v5.1.2.bin",
@@ -28,10 +30,7 @@ const RECORDINGS: Download = {
   url: `${FLEURS}/audio/test.tar.gz`,
   sha256: "3489e529f2aad18d3357b746c5f955941d258b79dc60d8a102d5bced2a223184",
 };
-const TEXTS: Download = {
-  url: `${FLEURS}/test.tsv`,
-  sha256: "cf2f7c8765f6203e3c46ef620d5e936d3f331b6e8865455557777dd1347517f5",
-};
+const SENTENCES = join(import.meta.dir, "whisper-sentences.tsv");
 const COUNT = 24;
 const MOST_WRONG = 0.12;
 
@@ -110,50 +109,52 @@ async function dictate(program: string, model: string, detector: string, recordi
   };
 }
 
-const [program, into] = process.argv.slice(2);
+const [program, into, all] = process.argv.slice(2);
 if (!program || !into) {
-  console.error("usage: bun scripts/whisper-recognition.ts <speech-whisper> <download dir>");
+  console.error("usage: bun scripts/whisper-recognition.ts <speech-whisper> <download dir> [--all]");
   process.exit(2);
 }
 const dir = resolve(into);
 await mkdir(dir, { recursive: true });
-const [model, detector, recordings, texts] = await Promise.all(
-  [MODEL, DETECTOR, RECORDINGS, TEXTS].map((file) => download(file, dir)),
+const [model, detector, recordings] = await Promise.all(
+  [MODEL, DETECTOR, RECORDINGS].map((file) => download(file, dir)),
 );
-if (!model || !detector || !recordings || !texts) throw new Error("a download is missing");
+if (!model || !detector || !recordings) throw new Error("a download is missing");
 // In its own directory and by name: a tar on Windows can read "D:" as a host name.
 const unpack = Bun.spawn(["tar", "-xzf", "test.tar.gz"], { cwd: dir, stdout: "inherit", stderr: "inherit" });
 if ((await unpack.exited) !== 0) throw new Error("tar failed");
-const held = new Set(await readdir(join(dir, "test")));
-const rows = (await Bun.file(texts).text())
+/** Whisper writes a number in digits where the text spells it out, so sentences with none are counted on their own too. */
+const isPlain = (text: string): boolean => !/[0-9a-z]/i.test(text);
+const sentences = (await Bun.file(SENTENCES).text())
+  .trim()
   .split("\n")
-  .map((line) => line.split("\t"))
-  // Whisper writes a number in digits where the text spells it out, which is not a wrong character.
-  .filter(([, name, text]) => name && text && held.has(name) && !/[0-9a-z]/i.test(text));
-const every = Math.floor(rows.length / COUNT);
-let wrong = 0;
-let total = 0;
-const chosen = rows.filter((_, index) => index % every === 0).slice(0, COUNT);
+  .map((line) => {
+    const [name = "", text = ""] = line.split("\t");
+    return { name, text };
+  });
+const plain = sentences.filter(({ text }) => isPlain(text));
+const every = Math.floor(plain.length / COUNT);
+const chosen = all === "--all" ? sentences : plain.filter((_, index) => index % every === 0).slice(0, COUNT);
 // One at a time, as a person dictates: the times count.
-const results = await Array.fromAsync(chosen, async ([, name = "", text = ""]) => {
+const results = await Array.fromAsync(chosen, async ({ name, text }) => {
   const result = await dictate(resolve(program), model, detector, join(dir, "test", name));
   const expected = characters(text);
-  const errors = distance(expected, characters(result.text));
-  wrong += errors;
-  total += expected.length;
+  const wrong = distance(expected, characters(result.text));
   console.log(
-    `${name}: ${errors}/${expected.length} wrong, last words ${result.lastWordsMs} ms after speech; ${result.phrases}`,
+    `${name}: ${wrong}/${expected.length} wrong, last words ${result.lastWordsMs} ms after speech; ${result.phrases}`,
   );
-  return result;
+  return { ...result, wrong, total: expected.length, plain: isPlain(text) };
 });
 const spread = (values: number[]): string => {
   const sorted = values.toSorted((a, b) => a - b);
   return `median ${sorted[sorted.length >> 1]}, worst ${sorted.at(-1)}`;
 };
-const share = wrong / total;
-console.log(`recordings: ${results.length}`);
-console.log(`wrong characters: ${(share * 100).toFixed(2)}% (${wrong} of ${total})`);
+const share = (of: typeof results): number =>
+  of.reduce((sum, { wrong }) => sum + wrong, 0) / of.reduce((sum, { total }) => sum + total, 0);
+const percent = (of: typeof results): string => `${(share(of) * 100).toFixed(2)}% of ${of.length} recordings`;
+console.log(`wrong characters: ${percent(results)}`);
+console.log(`wrong characters without Latin letters or digits: ${percent(results.filter((result) => result.plain))}`);
 console.log(`last words after speech, ms: ${spread(results.map((result) => result.lastWordsMs))}`);
 console.log(`model load, ms: ${spread(results.map((result) => result.loadMs))}`);
 console.log(`peak memory, MB: ${spread(results.map((result) => result.peakMb))}`);
-if (results.length !== COUNT || share > MOST_WRONG) process.exit(1);
+if (results.length !== chosen.length || share(results) > MOST_WRONG) process.exit(1);

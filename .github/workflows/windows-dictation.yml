@@ -19,6 +19,7 @@ on:
       - apps/desktop/scripts/build-whisper.ts
       - apps/desktop/scripts/visual-studio.*
       - apps/desktop/scripts/whisper-recognition.ts
+      - apps/desktop/scripts/whisper-sentences.tsv
       - apps/desktop/scripts/speech-smoke-win.mjs
       - apps/desktop/scripts/speech-wav.ps1
       - apps/desktop/package.json
