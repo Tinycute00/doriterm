@@ -12,7 +12,8 @@
  * Usage: bun .github/scripts/homebrew-cask.ts --version <X.Y.Z> --sums <SHA256SUMS.txt> --assets <assets.json>
  *          --cask <doriterm.rb>
  * assets.json is `gh release view <tag> --json assets --jq '[.assets[] | {name, digest}]'`.
- * Writes changed=true|false to $GITHUB_OUTPUT when it is set.
+ * Writes changed=true|false to $GITHUB_OUTPUT when it is set. With --verify it writes nothing and fails unless the cask, read
+ * back from the tap after the push, already names this release's bytes (or a newer release moved it since).
  */
 import { appendFileSync } from "node:fs";
 
@@ -136,6 +137,11 @@ async function main(): Promise<void> {
   const cask = Bun.file(caskPath);
   if (!(await cask.exists())) throw new Error(`${caskPath} does not exist; the tap has no Doriterm cask to move`);
   const result = bumpCask(await cask.text(), version, releaseHashes(version, sums, assets));
+  if (Bun.argv.includes("--verify")) {
+    if (result.changed) throw new Error(`the tap still serves ${result.from}, not ${version}: the cask is NOT updated`);
+    console.log(`read back from the tap: ${result.reason}`);
+    return;
+  }
   if (result.changed) {
     await Bun.write(caskPath, result.text);
     console.log(`moved the cask from ${result.from} to ${version}`);

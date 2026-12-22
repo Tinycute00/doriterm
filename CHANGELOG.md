@@ -2,6 +2,35 @@
 
 ## Unreleased
 
+## v0.1.131 - 2026-12-22
+
+### Terminal
+
+- The dock's tok/s meter no longer dips right after a new assistant message starts; it keeps the prior message's
+  final rate until the new one finishes and computes its own. Thanks to @rhdtl78. (#4679)
+- A long stat in the dock (a cost, a tok/s rate) at a narrow phone width now moves whole to a new line instead of
+  squeezing in place and breaking its own text mid-word. Thanks to @rhdtl78. (#4680)
+- Sending `/model` or `/thinking` in the native omo composer opens Doriterm's own picker instead of a panel that only the
+  plain terminal view could show. Thanks to @rhdtl78. (#4683)
+- The model picker's provider group list always shows an icon now - an unrecognized provider mark falls back to a
+  neutral glyph instead of a blank space. Thanks to @rhdtl78. (#4685)
+- A finished turn's own prompt and reply stay visible now; only a run of tool calls between messages folds, and
+  only once it is no longer the live turn. Thanks to @rhdtl78. (#4688)
+- An assistant reply's GFM table (a header row, a `| --- |` separator, then body rows) now renders as a real table
+  in the native omo composer instead of the raw pipe-and-dash syntax. Thanks to @rhdtl78. (#4694)
+- A new terminal no longer shrinks to 80 columns and 24 rows when its view opens before the machine has confirmed the
+  start: the page now opens one connection per new terminal, at its real size. (#4695)
+
+### Workspace
+
+- Dragging the line between two panes now shows both sides' shares, and the line lands on halves, thirds and the lines
+  of neighbouring rows and columns when it comes near them, so a 2x2 grid lines up. Hold Alt to move it freely. (#4703)
+
+### Desktop window
+
+- Dictation keeps the words it showed while listening when the recognizer ends with an empty result, instead of dropping
+  them with "Didn't catch anything". Thanks to @iamwoosunglee-boop. (#4706)
+
 ## v0.1.130 - 2026-12-22
 
 ### Terminal

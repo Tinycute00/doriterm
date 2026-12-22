@@ -6,6 +6,10 @@ stays the source of truth: the mirror copies a published release into a private 
 
 ## What a tag does
 
+Tag a dev commit only once CI and From zero have both passed on that very commit, the version bump's merge itself.
+`release.yml` refuses any other tag before it builds (`.github/scripts/release-gate.ts`, which also runs by hand with a
+commit sha). If a tag came too early, re-run its failed `Version` job when both are green.
+
 `release.yml` builds a `vX.Y.Z` tag into a draft, smoke-tests each platform's files on Linux, macOS and Windows as soon
 as they are built (the draft's `SHA256SUMS.txt` must then list the very bytes the smokes tested, #3846), signs the draft's
 `SHA256SUMS.txt` (the `Sign the draft's checksums` job, in the `release-mirror-staging` environment, which attaches
@@ -55,10 +59,11 @@ On a stable tag, the `Update the Homebrew cask` job moves `Casks/doriterm.rb` in
 version and the sha256 of `Doriterm-<version>-arm64.dmg` and `Doriterm-<version>-x64.dmg` (#3360). Each sha256 is the
 release's `SHA256SUMS.txt` entry, checked against GitHub's own digest of that asset
 (`.github/scripts/homebrew-cask.ts`). A prerelease leaves the cask alone, and so does a run for a release older than the
-one the cask already names. When the repository variable `HOMEBREW_TAP_APP_ID` is not configured, the job skips the
-update with a warning and a summary note (`cask NOT updated`, #4653) so a published release does not end red; once
-configured, every error fails the release run with the reason and leaves the cask at the release before: `brew` keeps
-offering that one until the job is re-run. The job mints a short-lived GitHub App installation token from
+one the cask already names. Until the repository variable `HOMEBREW_TAP_APP_ID` is set, the whole job is skipped and
+Publish warns `Homebrew cask: NOT updated` (#4653): a skipped job is not an update. Once it is set, the job ends by
+reading the cask back from the tap and fails when that is not this release (or a newer one). Every error fails the
+release run with the reason and leaves the cask at the release before: `brew` keeps offering that one until the job is
+re-run. The job mints a short-lived GitHub App installation token from
 the repository variable `HOMEBREW_TAP_APP_ID` and secret `HOMEBREW_TAP_APP_PRIVATE_KEY` (below).
 
 ## Mirroring a release by hand

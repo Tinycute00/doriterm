@@ -183,6 +183,8 @@ test("the deploy jobs check out the commit CI passed, the deciding jobs the work
   expect(ref("staging-report")).toBe("dev");
   const build = workflow.jobs["build"]?.steps.find((step) => step.name === "Build apps/web");
   expect(build?.env?.["DORIFACE_BUILD_COMMIT"]).toBe("${{ needs.gate.outputs.sha }}");
+  // The build then labels itself -dev (vite.config.ts); a version set here would override that (#4697).
+  expect(build?.env).not.toHaveProperty("DORIFACE_BUILD_VERSION");
   expect(workflow.jobs["build"]?.needs).toBe("gate");
   expect(workflow.jobs["staging"]?.needs).toEqual(["gate", "build"]);
   expect(workflow.jobs["staging"]?.if).toBe("needs.gate.outputs.staging == 'true'");

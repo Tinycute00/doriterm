@@ -35,9 +35,22 @@
     "typescript": "7.1.2"
   },
   "overrides": {
+    "@electron/universal": {
+      "minimatch": "11.0.13"
+    },
     "@xmldom/xmldom": "0.8.15",
+    "app-builder-lib": {
+      "minimatch": "11.0.13",
+      "semver": "7.8.6"
+    },
+    "electron-updater": {
+      "semver": "7.8.6"
+    },
     "node-gyp": "13.2.0",
-    "tar": "8.1.8"
+    "tar": "8.1.8",
+    "workbox-build": {
+      "glob": "14.0.9"
+    }
   },
   "engines": {
     "bun": ">=1.5.0"
