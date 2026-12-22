@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## v0.1.132 - 2026-12-22
+
+### Desktop window
+
+- On a computer without herdr-core, **Use this computer** now installs it and opens the workspace, with the steps on screen,
+  instead of showing an error and asking for a second click. (#4720)
+
+### Settings
+
+- Settings > This device > Build no longer shows the last release's number for a newer build of the web app: it now says,
+  for example, `0.1.130-dev` with the commit. (#4697)
+
 ## v0.1.131 - 2026-12-22
 
 ### Terminal

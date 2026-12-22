@@ -59,6 +59,12 @@ A verifier that wants both signatures refuses a file that has one, so every file
 herdr-core version `core/latest` names lacks either signature. The production Worker (`deploy-get.yml`) deploys after
 that, before the next tag.
 
+## When InstaBox starts no Mac
+
+The macOS build and the arm64 smoke run on InstaBox. Before tagging, set the repository variable
+`DORITERM_RELEASE_MAC_RUNNERS` to `blacksmith` to run both on Blacksmith; delete it afterwards. A manual dispatch can choose
+with its `mac_runners` input instead. The signing jobs stay on GitHub's runners either way: they hold the keys.
+
 ## The Homebrew cask
 
 On a stable tag, the `Update the Homebrew cask` job moves `Casks/doriterm.rb` in

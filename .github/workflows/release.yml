@@ -16,6 +16,8 @@ name: Release
 # Every job starts as soon as its own inputs exist (#3846): one Apple silicon build hands both Macs' inputs to their sign
 # jobs, each smoke tests its platform's artifact the moment that build (or that Mac's signing) is done, and attach-bench
 # checks that the draft's SHA256SUMS.txt lists exactly the bytes the smokes tested.
+# desktop-mac and smoke-mac, which hold no key, run on InstaBox. When InstaBox starts no Mac, the repository variable
+# DORITERM_RELEASE_MAC_RUNNERS=blacksmith moves both to Blacksmith for a tag as well; a dispatch can pick per run.
 on:
   push:
     tags: ["v*.*.*"]
@@ -25,6 +27,11 @@ on:
         description: Version to build into a draft release, such as 0.2.0 or 0.2.0-rc.1 (apps/desktop/package.json's version, optionally with a prerelease suffix)
         required: true
         type: string
+      mac_runners:
+        description: Where the macOS build and smoke run; "variable" follows DORITERM_RELEASE_MAC_RUNNERS, InstaBox when unset
+        type: choice
+        options: [variable, instabox, blacksmith]
+        default: variable
 
 concurrency:
   group: release-${{ inputs.version || github.ref_name }}
@@ -160,6 +167,20 @@ jobs:
           key: bun-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
           restore-keys: bun-${{ runner.os }}-${{ runner.arch }}-
       - run: bun install --frozen-lockfile
+      # The dictation addon is compiled by the Mac's own clang (build-speech.ts), so both kinds of runner use Xcode 27.
+      - name: Xcode 27, recorded
+        if: matrix.os == 'mac'
+        run: |
+          if ! xcodebuild -version | grep -q '^Xcode 27\.'; then
+            xcode=$(find /Applications -maxdepth 1 -name 'Xcode_27*.app' | sort -V | tail -1)
+            if [ -z "$xcode" ]; then
+              echo "::error title=Xcode::this runner has no Xcode 27: $(xcodebuild -version | tr '\n' ' ')"
+              exit 1
+            fi
+            export DEVELOPER_DIR="$xcode/Contents/Developer"
+            echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+          fi
+          echo "Built with macOS $(sw_vers -productVersion), $(xcodebuild -version | tr '\n' ' ')SDK $(xcrun --sdk macosx --show-sdk-version)" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Build the web client, the app and the host
         working-directory: apps/desktop
         env:
@@ -348,7 +369,7 @@ jobs:
         include:
           - {
               name: macOS (arm64 and x64),
-              runner: instabox-macos,
+              runner: "${{ (inputs.mac_runners == 'blacksmith' || (inputs.mac_runners != 'instabox' && vars.DORITERM_RELEASE_MAC_RUNNERS == 'blacksmith')) && 'blacksmith-6vcpu-macos-26' || 'instabox-macos' }}",
               os: mac,
               arch: arm64,
               targets: dmg zip,
@@ -915,7 +936,7 @@ jobs:
   smoke-mac:
     name: Smoke macOS arm64 zip and dmg
     needs: [version, sign-mac-arm64]
-    runs-on: instabox-macos
+    runs-on: ${{ (inputs.mac_runners == 'blacksmith' || (inputs.mac_runners != 'instabox' && vars.DORITERM_RELEASE_MAC_RUNNERS == 'blacksmith')) && 'blacksmith-6vcpu-macos-26' || 'instabox-macos' }}
     timeout-minutes: 25
     permissions:
       contents: read
