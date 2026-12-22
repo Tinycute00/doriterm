@@ -73,7 +73,7 @@ Message sizes: a client's first message is at most 4449 bytes for kind `0x01`, 4
 
 ### Post-quantum key exchange (v1.14)
 
-Four more session kinds add an ML-KEM-768 (FIPS 203) key exchange to the X25519 one, so a session's keys hold unless both are broken. Authentication is unchanged: every static key, signature and pairing secret stays as it is, and no device re-pairs. This revision fixes the wire; no released peer sends kinds `0x05`-`0x08` until a release says so, and a peer that does not know them closes them with 4400 as an unknown kind, as before.
+Four more session kinds add an ML-KEM-768 (FIPS 203) key exchange to the X25519 one, so a session's keys hold unless both are broken. Authentication is unchanged: every static key, signature and pairing secret stays as it is, and no device re-pairs. Released peers from v0.1.47 onward negotiate kinds `0x05`-`0x08` through the suite record flow below; a peer that does not know them closes them with 4400 as an unknown kind, as before.
 
 | kind   | Name           | Rest of the first message                      | Noise protocol                                      | Prologue                                              |
 | ------ | -------------- | ---------------------------------------------- | --------------------------------------------------- | ----------------------------------------------------- |

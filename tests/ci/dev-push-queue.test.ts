@@ -32,6 +32,7 @@ const policy = (concurrency: Concurrency, event: Event): { cancels: Value; queue
 
 test("the workflows a dev push starts are the ones this policy covers", () => {
   expect(onDevPush.map(({ file }) => file).toSorted()).toEqual([
+    "bench-cache.yml",
     "ci.yml",
     "deploy-get.yml",
     "deploy-landing.yml",

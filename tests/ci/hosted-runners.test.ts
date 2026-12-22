@@ -66,6 +66,8 @@ allow("soak", "windows-latest", "client");
 allow("soak", "ubuntu-latest", "report");
 allow("perf-windows", "ubuntu-24.04", "plan report");
 allow("render-bench", "ubuntu-24.04", "bench relay-latency");
+// Fills the render bench's caches, whose keys name its image and workspace.
+allow("bench-cache", "ubuntu-24.04", "fill");
 // The phone scenario smoke and nightly matrix measure on the render bench's image, so their numbers compare (#3459 M2).
 allow("perf", "ubuntu-24.04", "scenarios");
 // Merges the pane counts' runs into one report (no browser, no build); a fork's pull request reaches it too (#3846).

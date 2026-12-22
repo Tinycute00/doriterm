@@ -170,6 +170,10 @@ describe("DSP native composer cursor and live IME preedit", () => {
     const cursorSpan = textbox.querySelector("[data-dsp-cursor]");
     expect(cursorSpan?.textContent).toBe("l");
     expect(textbox.textContent).toBe("hello");
+    // A thin caret sits beside the character (styles.css draws it as a ::before on this span); the character itself
+    // is not inverse-coloured to look covered the way the real terminal's own block cursor does.
+    expect(cursorSpan?.className).not.toContain("bg-term-cursor");
+    expect(cursorSpan?.className).not.toContain("text-term-bg");
 
     act(() => {
       sendFrame(session, 2, [["set", "dock/editor", { text: "heXllo", cursor: 3 }]]);

@@ -689,6 +689,14 @@ export interface SelectGroup {
 }
 
 /** The groups the options fall into in the order they first appear, each named by `labels` when it has a name for it. */
+/**
+ * A name hasGlyph rejects (e.g. an unrecognized provider mark) falls back to the same neutral "cpu" glyph the
+ * extension's own providerIcon() already promises server-side, rather than a blank space the width of an icon.
+ */
+export function groupGlyphName(icon: string | undefined): string {
+  return icon !== undefined && hasGlyph(icon) ? icon : "cpu";
+}
+
 export function selectGroups(
   options: readonly SelectOption[],
   labels: Readonly<Record<string, unknown>> | undefined,
@@ -914,7 +922,9 @@ export function Select({ node }: { readonly node: DspNode }): ReactNode {
   const value = askedValue ?? propValue;
   const active = selectActiveValue(options, value, str(p["active"]));
   const openRef = useRef(open);
-  openRef.current = open;
+  useLayoutEffect(() => {
+    openRef.current = open;
+  }, [open]);
 
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
@@ -1237,11 +1247,7 @@ export function Select({ node }: { readonly node: DspNode }): ReactNode {
                         onClick={() => pickTab(group.id)}
                         className="sf-select-group flex min-h-11 min-w-0 items-center gap-3 rounded-md px-3 text-left text-[14px] hover:bg-muted"
                       >
-                        {icon !== undefined && hasGlyph(icon) ? (
-                          <Glyph name={icon} size={18} />
-                        ) : (
-                          <span className="size-[18px]" />
-                        )}
+                        <Glyph name={groupGlyphName(icon)} size={18} />
                         <span className="min-w-0 flex-1 truncate">{group.label}</span>
                         <span className="shrink-0 text-[12px] tabular-nums text-muted-foreground">{group.count}</span>
                         <Glyph name="chev-r" size={14} className="shrink-0 text-muted-foreground" />

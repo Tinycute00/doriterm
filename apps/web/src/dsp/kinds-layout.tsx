@@ -769,7 +769,10 @@ export function Scroll({ node, children }: { readonly node: DspNode; readonly ch
           return element === null || element.getBoundingClientRect().top >= viewRect.bottom - 1;
         });
         if (added.length > 0) {
-          setUnseen((current) => [...current, ...added.filter((id) => !current.includes(id))]);
+          setUnseen((current) => {
+            const currentSet = new Set(current);
+            return [...current, ...added.filter((id) => !currentSet.has(id))];
+          });
         }
       }
     }

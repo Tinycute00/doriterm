@@ -31,8 +31,8 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
-          restore-keys: bun-${{ runner.os }}-
+          key: bun-${{ runner.os }}-${{ github.workspace }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-${{ github.workspace }}-
       - name: Install herdr-core
         env:
           HC_URL: https://releases.herdr.dev/core/0.1.22/herdr-core-linux-x86_64.tar.gz

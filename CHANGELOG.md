@@ -2,6 +2,41 @@
 
 ## Unreleased
 
+## v0.1.130 - 2026-12-22
+
+### Terminal
+
+- The native omo composer's slash-command menu no longer stops at 8 matches: it sends every matching command and
+  scrolls vertically (with arrow keys, wheel, and touch), keeping the highlighted command in view. Follow-up to
+  #4676 by @rhdtl78. (#4684)
+- A pasted image in the native omo composer now shows as a labeled square card in a row above the input, instead
+  of sitting as bracket noise (`[Image #1]`) in the middle of the message; click a card to drop that one attachment. Thanks to @rhdtl78. (#4676)
+- The native omo composer now offers a slash-command menu: typing `/` and a few letters opens a live, filtered list
+  of omo's own commands and the session's own registered commands, navigable with the arrow keys and accepted with
+  Enter, Tab or a click. Thanks to @rhdtl78. (#4676)
+
+### Web app
+
+- Fix render-time ref mutations, repeated Popover document listener re-subscriptions, unmemoized list context values, and O(n^2) selection lookups in DSP components, and add fast-check property-based tests for terminal stream parsers and output pacing. Thanks to @jidohyun. (#4665)
+
+## v0.1.129 - 2026-12-22
+
+### CI
+
+- `Update the Homebrew cask` in `release.yml` now skips the cask update with a visible warning and a summary note
+  (`cask NOT updated`, #4653) when `vars.HOMEBREW_TAP_APP_ID` is not configured, so published releases end green
+  while staying fail-closed once the tap app is configured. (#4677)
+
+## v0.1.128 - 2026-12-22
+
+### Terminal
+
+- The native omo surface's transcript is quieter: a finished turn (a prompt and the assistant's full reply) folds to
+  one line, reopening on click; a running tool call or an in-progress Thought stays expanded and collapses on its own
+  once it finishes. The always-shown Goal row is now a small badge, visible only while a goal is active, with its
+  text in a popover on click; a new badge shows the count of the session's own subagent tool calls still running,
+  with each one's status in a popover on click. Thanks to @rhdtl78. (#4664)
+
 ## v0.1.127 - 2026-12-22
 
 ### Terminal

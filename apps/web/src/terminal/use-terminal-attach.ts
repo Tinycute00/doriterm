@@ -284,6 +284,7 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
           display,
           history,
           ...resumed,
+          name: rosterFor(connection).live.get(address)?.name,
           since: keepsHistory ? leftAt.current : null,
         });
       return leaveUnopened(connection, address, !attachedBefore.current);

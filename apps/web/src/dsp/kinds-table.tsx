@@ -224,9 +224,10 @@ export function Table({ node }: { readonly node: DspNode }): ReactNode {
   const checks = multi && p["variant"] !== "bar";
   const [askedPicks, askPicks] = useAsked<readonly string[]>(p["picked"]);
   const picked = askedPicks ?? strings(p["picked"]);
+  const pickedSet = new Set(picked);
   const [askedSort, askSort] = useAsked<Sort>(p["sort"]);
   const sort = askedSort ?? sortOf(p["sort"]);
-  const [anchor, setAnchor] = useState<string | null>(null);
+  const anchorRef = useRef<string | null>(null);
   const [menu, setMenu] = useState<RowMenuState | null>(null);
   const hostRef = useRef<HTMLDivElement | null>(null);
   const [available, setAvailable] = useState<number | null>(null);
@@ -254,8 +255,8 @@ export function Table({ node }: { readonly node: DspNode }): ReactNode {
   };
   const rowClick = (row: string, event: MouseEvent): void => {
     if (multi) {
-      const next = pickAfterClick(rows, picked, anchor, row, event.shiftKey);
-      setAnchor(row);
+      const next = pickAfterClick(rows, picked, anchorRef.current, row, event.shiftKey);
+      anchorRef.current = row;
       change(next);
     }
     if (selectable) send({ ev: "select", item: row });
@@ -328,7 +329,7 @@ export function Table({ node }: { readonly node: DspNode }): ReactNode {
   });
   const tableWidth = checkWidth + tracks.reduce((sum, width) => sum + width, 0);
 
-  const allPicked = enabledIds.length > 0 && enabledIds.every((id) => picked.includes(id));
+  const allPicked = enabledIds.length > 0 && enabledIds.every((id) => pickedSet.has(id));
   const hasHead = cols.some((col) => spansText(col["head"]) !== "");
   const menuNode =
     menu === null ? null : (
@@ -441,7 +442,8 @@ export function Table({ node }: { readonly node: DspNode }): ReactNode {
             const id = str(row["id"]) ?? String(at);
             const cells = object(row["cells"]) ?? {};
             const off = rowDisabled(row);
-            const on = picked.includes(id) || p["selected"] === id;
+            const isPicked = pickedSet.has(id);
+            const on = isPicked || p["selected"] === id;
             return (
               <tr
                 key={id}
@@ -461,7 +463,7 @@ export function Table({ node }: { readonly node: DspNode }): ReactNode {
                 {checks ? (
                   <td className="w-8 px-3 py-1">
                     <Check
-                      checked={picked.includes(id)}
+                      checked={isPicked}
                       disabled={off}
                       label={`Select ${id}`}
                       onChange={() => rowClick(id, { shiftKey: false } as MouseEvent)}

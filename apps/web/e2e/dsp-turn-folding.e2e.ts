@@ -2,8 +2,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
 
-// A finished turn (a user prompt and the assistant's full reply) folds to one line once it is no longer the live
-// turn; the live turn stays fully expanded (2026-12-22 backlog: "끝난 턴 접기").
+// A finished turn's own messages (the user's prompt, the assistant's reply) always stay visible; only a run of tool
+// calls between messages folds, and only once it is no longer the live turn (2026-12-22, revising "끝난 턴 접기").
 test.use({ serviceWorkers: "block" });
 
 const SETTING = "doriface.terminal.native-surfaces";
@@ -11,8 +11,9 @@ const HELLO = `printf '\\033_dsp;q;{"q":"hello","v":[1],"app":"omo"}\\033\\\\\\0
 const WAIT_FOR = `wait_for() { while IFS= read -rsn1 c; do [ "$c" = "$1" ] && return; done; }`;
 const frame = (seq: number, ops: string): string => `printf '\\033_dsp;f;{"sf":"s1","s":${seq},"ops":${ops}}\\033\\\\'`;
 
-const TURN_1 =
-  '{"id":"main/turn1","k":"turn","p":{"collapsed":false},"c":[{"id":"main/turn1/u","k":"col","p":{"chatPart":"prompt"},"c":[{"id":"main/turn1/u/t","k":"text","p":{"text":"What is the weather today"}}]},{"id":"main/turn1/a","k":"col","p":{"chatPart":"reply"},"c":[{"id":"main/turn1/a/t","k":"md","p":{"text":"Sunny and warm"}}]}]}';
+const TOOL_CALL =
+  '{"id":"main/turn1/t1","k":"tool","p":{"name":"read_file","title":"read_file","status":"done"},"c":[]}';
+const TURN_1 = `{"id":"main/turn1","k":"turn","p":{"collapsed":false},"c":[{"id":"main/turn1/u","k":"col","p":{"chatPart":"prompt"},"c":[{"id":"main/turn1/u/t","k":"text","p":{"text":"What is the weather today"}}]},${TOOL_CALL},{"id":"main/turn1/a","k":"col","p":{"chatPart":"reply"},"c":[{"id":"main/turn1/a/t","k":"md","p":{"text":"Sunny and warm"}}]}]}`;
 
 const SCRIPT = [
   "stty -echo -icanon min 1",
@@ -30,7 +31,7 @@ const SCRIPT = [
   "wait_for Z",
 ];
 
-test("the previous turn folds to one line when a new turn starts, and the live one stays open", async ({ page }) => {
+test("a finished turn keeps its own messages visible, and only its tool calls fold", async ({ page }) => {
   await page.addInitScript((key) => localStorage.setItem(key, "on"), SETTING);
   await page.goto("/");
   const terminal = await openNewTerminal(page);
@@ -45,22 +46,22 @@ test("the previous turn folds to one line when a new turn starts, and the live o
   const surface = page.locator("[data-dsp-surface]");
   await expect(surface).toContainText("What is the weather today", { timeout: 20_000 });
   await expect(surface).toContainText("Sunny and warm");
+  const toolAside = surface.locator("summary", { hasText: "1 tool call" });
+  await expect(toolAside).toBeVisible();
 
   await page.keyboard.press("Shift+K");
   await expect(terminal).toContainText("nextturn", { timeout: 20_000 });
 
-  await expect(surface, "the finished turn's summary line still names it").toContainText("What is the weather today");
-  await expect(surface.getByText("Sunny and warm"), "its reply is folded away").toBeHidden();
-  await expect(surface, "the new, live turn is fully expanded").toContainText("Rain expected");
+  await expect(surface, "the finished turn's prompt stays visible").toContainText("What is the weather today");
+  await expect(surface.getByText("Sunny and warm"), "its reply stays visible too, not folded away").toBeVisible();
+  await expect(toolAside, "its tool call is still named, now folded").toBeVisible();
+  await expect(surface, "the new, live turn is fully visible").toContainText("Rain expected");
 
-  const turn1Summary = surface.locator("summary").first();
-  await turn1Summary.click();
-  await expect(surface.getByText("Sunny and warm"), "expanding the folded turn reveals its reply again").toBeVisible();
-
-  // The summary row (with its chevron) is the only fold control; it must stay visible while expanded, or there
-  // would be nothing left to click to fold the turn back up.
-  await expect(turn1Summary, "the toggle row stays visible once expanded").toBeVisible();
-  await turn1Summary.click();
-  await expect(surface.getByText("Sunny and warm"), "clicking it again folds the reply back away").toBeHidden();
-  await expect(surface, "the summary line is back once re-collapsed").toContainText("What is the weather today");
+  await toolAside.click();
+  await expect(surface.getByText("read_file"), "expanding the tool aside reveals the call").toBeVisible();
+  await toolAside.click();
+  await expect(surface.getByText("read_file"), "collapsing it again hides the call").toBeHidden();
+  await expect(surface, "the prompt and reply are unaffected by folding the tool aside").toContainText(
+    "Sunny and warm",
+  );
 });

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import type { DspNode } from "./document.ts";
 import { useSurface } from "./interaction.tsx";
 import { num, object, str } from "./props.ts";
@@ -50,9 +50,11 @@ export function Doc({
     if (next !== null) setDraft(next);
   }
   if (editing && !edit) {
-    live.current = false;
     setEditing(false);
   }
+  useLayoutEffect(() => {
+    if (!edit) live.current = false;
+  }, [edit]);
 
   const emit = (value: string): void => {
     clearTimeout(timer.current);

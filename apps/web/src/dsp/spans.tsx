@@ -96,19 +96,19 @@ const semanticRole = (token: string): string | undefined => (SEMANTIC_TOKENS.has
 
 export function spanClassNames(style: string | undefined, colors: boolean): string | undefined {
   if (style === undefined) return undefined;
-  const classes: string[] = [];
+  const classes = new Set<string>();
   for (const token of style.split(/\s+/)) {
     if (token === "") continue;
     const role = semanticRole(token);
     if (role === undefined) continue;
     const look = SPAN_STYLES[role];
-    if (look !== undefined && !classes.includes(look)) classes.push(look);
+    if (look !== undefined) classes.add(look);
     if (colors) {
       const color = TOKEN_TEXT[role];
-      if (color !== undefined && !classes.includes(color)) classes.push(color);
+      if (color !== undefined) classes.add(color);
     }
   }
-  return classes.length === 0 ? undefined : classes.join(" ");
+  return classes.size === 0 ? undefined : [...classes].join(" ");
 }
 
 export function firstTokenColor(value: string): string | undefined {

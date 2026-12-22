@@ -1,5 +1,5 @@
 import { cn } from "@doriface/ui";
-import { createContext, useContext, type ReactNode } from "react";
+import { createContext, useContext, useMemo, type ReactNode } from "react";
 import type { DspNode } from "./document.ts";
 import { Glyph } from "./icons.tsx";
 import { useSurface } from "./interaction.tsx";
@@ -37,8 +37,11 @@ function maxHeight(max: unknown): string | undefined {
 export function List({ node, children }: { readonly node: DspNode; readonly children: ReactNode }): ReactNode {
   const { p } = node;
   const cap = maxHeight(p["max"]);
+  const selected = str(p["selected"]);
+  const filter = str(p["filter"]) ?? "";
+  const listValue = useMemo(() => ({ id: node.id, selected, filter }), [node.id, selected, filter]);
   return (
-    <ListContext.Provider value={{ id: node.id, selected: str(p["selected"]), filter: str(p["filter"]) ?? "" }}>
+    <ListContext.Provider value={listValue}>
       <div
         role="listbox"
         className={cn("flex min-w-0 flex-col", cap !== undefined && "overflow-y-auto")}

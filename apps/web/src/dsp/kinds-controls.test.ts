@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   clampSlider,
   formatSliderValue,
+  groupGlyphName,
   markSelectLabel,
   parseSelectOptions,
   parseSliderValue,
@@ -398,6 +399,20 @@ describe("selectGroups", () => {
 
   test("has no groups when no option names one", () => {
     expect(selectGroups(parseSelectOptions(["north"]), undefined)).toEqual([]);
+  });
+});
+
+describe("groupGlyphName", () => {
+  test("uses the given icon when it has a glyph", () => {
+    expect(groupGlyphName("provider:claude-color")).toBe("provider:claude-color");
+  });
+
+  test("falls back to the neutral cpu glyph when the name has no glyph, not a blank space", () => {
+    expect(groupGlyphName("provider:not-a-real-mark")).toBe("cpu");
+  });
+
+  test("falls back to cpu when no icon is given at all", () => {
+    expect(groupGlyphName(undefined)).toBe("cpu");
   });
 });
 

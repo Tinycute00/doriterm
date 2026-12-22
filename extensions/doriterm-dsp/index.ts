@@ -10,6 +10,9 @@ const ST = `${ESC}\\`;
 const APC = `${ESC}_dsp`;
 const INTRODUCER = `${APC};`;
 const SURFACE = "omo";
+// A plain CR/LF in legacy mode, or a kitty-protocol CSI (ESC [ 13 u, with an optional modifier field) in extended mode.
+const ENTER_KEY = /^(?:\r|\n|\u001b\[13(?:;\d+)?u)$/;
+const isEnterKey = (data: string): boolean => ENTER_KEY.test(data);
 const SWALLOWS_APC = ["TMUX", "STY", "ZELLIJ"] as const;
 const CHUNK_CHARS = 48_000;
 const FRAME_DELAY_MS = 24;
@@ -82,6 +85,42 @@ const keep = (node: Node): Held => ({ id: node.id, k: node.k, p: { ...node.p }, 
 
 const MODEL_ID = "dock/bar/model";
 const THINK_ID = "dock/bar/think";
+const ATTACHMENTS_ID = "dock/attachments";
+const SLASH_MENU_ID = "dock/slashmenu";
+/**
+ * omo's own built-in slash commands - `pi.getCommands()` covers only extension-registered commands, prompt
+ * templates and skills, not these, and there is no extension-facing accessor for them either. Hand-copied from
+ * the shipped build's own list (issue DSP backlog 2026-12-22); keep in sync by hand if omo adds or renames one.
+ */
+const BUILTIN_SLASH_COMMANDS: readonly { name: string; description: string }[] = [
+  { name: "settings", description: "Open settings menu" },
+  { name: "model", description: "Select model (opens selector UI)" },
+  { name: "tree", description: "Navigate session tree (switch branches)" },
+  { name: "thinking", description: "Set thinking level" },
+  { name: "scoped-models", description: "Enable/disable models for Ctrl+P cycling" },
+  { name: "favorite-models", description: "Manage favorite models for Ctrl+P cycling" },
+  { name: "export", description: "Export session (HTML default, or specify path: .html/.jsonl)" },
+  { name: "import", description: "Import and resume a session from a JSONL file" },
+  { name: "share", description: "Share session as a secret GitHub gist" },
+  { name: "copy", description: "Copy last agent message to clipboard" },
+  { name: "rename", description: "Rename the current session" },
+  { name: "name", description: "Alias of /rename (set session display name)" },
+  { name: "session", description: "Show session info and stats" },
+  { name: "changelog", description: "Show changelog entries" },
+  { name: "hotkeys", description: "Show all keyboard shortcuts" },
+  { name: "fork", description: "Create a new fork from a previous user message" },
+  { name: "clone", description: "Duplicate the current session at the current position" },
+  { name: "trust", description: "Save project trust decision for future sessions" },
+  { name: "login", description: "Configure provider authentication" },
+  { name: "logout", description: "Remove provider authentication" },
+  { name: "new", description: "Start a new session" },
+  { name: "compact", description: "Manually compact the session context" },
+  { name: "resume", description: "Resume a different session" },
+  { name: "sessions", description: "Alias of /resume (browse and resume past sessions)" },
+  { name: "reload", description: "Reload keybindings, extensions, skills, prompts, themes, and context files" },
+  { name: "quit", description: "Quit omo" },
+  { name: "exit", description: "Quit omo (alias of /quit)" },
+];
 
 type ThinkingLevel = Parameters<ExtensionAPI["setThinkingLevel"]>[0];
 
@@ -244,6 +283,17 @@ export default function (pi: ExtensionAPI) {
   let streamStart = 0;
   let ticks = 0;
   const picker = { open: false, query: "", cursor: 0, active: "" };
+  const slashMenu: {
+    open: boolean;
+    items: readonly { name: string; description: string }[];
+    index: number;
+    dismissedFor: string | null;
+  } = {
+    open: false,
+    items: [],
+    index: 0,
+    dismissedFor: null,
+  };
   const subagents = new Map<string, { label: string; status: string }>();
   /**
    * Whether a tool call is one of the session's own subagent spawns. omo's extension API exposes no dedicated event
@@ -475,6 +525,130 @@ export default function (pi: ExtensionAPI) {
     });
   };
 
+  /**
+   * The command token being typed, while the composer holds nothing but a `/` and a run of non-space characters -
+   * the same phase the ANSI TUI's own slash-command autocomplete covers; once a space starts the arguments this
+   * returns null and the menu closes, matching that phase boundary.
+   */
+  const slashToken = (text: string): string | null => {
+    const match = /^\/(\S*)$/.exec(text);
+    return match === null ? null : (match[1] ?? "");
+  };
+
+  /**
+   * Candidates for a typed `/` token, combining `BUILTIN_SLASH_COMMANDS` with the session's own registered
+   * commands, prompt templates and skills from `pi.getCommands()`.
+   */
+  const slashSuggestions = (query: string): { name: string; description: string }[] => {
+    const needle = query.toLowerCase();
+    const seen = new Set<string>();
+    const candidates = [
+      ...BUILTIN_SLASH_COMMANDS,
+      ...pi.getCommands().map((command) => ({ name: command.name, description: command.description ?? "" })),
+    ].filter((command) => (seen.has(command.name) ? false : (seen.add(command.name), true)));
+    return candidates
+      .filter((command) => command.name.toLowerCase().includes(needle))
+      .sort((left, right) => {
+        const leftPrefix = left.name.toLowerCase().startsWith(needle) ? 0 : 1;
+        const rightPrefix = right.name.toLowerCase().startsWith(needle) ? 0 : 1;
+        return leftPrefix !== rightPrefix ? leftPrefix - rightPrefix : left.name.localeCompare(right.name);
+      });
+  };
+
+  const closeSlashMenu = (): void => {
+    if (!slashMenu.open) return;
+    slashMenu.open = false;
+    slashMenu.items = [];
+    remove(SLASH_MENU_ID);
+  };
+
+  /** Recomputes the slash menu from the composer's current text; called every time that text actually changes. */
+  const updateSlashMenu = (text: string): void => {
+    const token = slashToken(text);
+    if (token === null) {
+      slashMenu.dismissedFor = null;
+      closeSlashMenu();
+      return;
+    }
+    if (slashMenu.dismissedFor === text) return;
+    const items = slashSuggestions(token);
+    if (items.length === 0) {
+      closeSlashMenu();
+      return;
+    }
+    slashMenu.items = items;
+    slashMenu.index = Math.min(slashMenu.index, items.length - 1);
+    present(
+      SLASH_MENU_ID,
+      true,
+      "dock",
+      () => ({ id: SLASH_MENU_ID, k: "slashMenu", p: { items, index: slashMenu.index } }),
+      "dock/editor",
+    );
+    put(SLASH_MENU_ID, { items, index: slashMenu.index });
+    slashMenu.open = true;
+  };
+
+  /**
+   * Applies the highlighted (or clicked) command: a redirected command (today, /model and /thinking) opens its own
+   * dock popup directly instead of just prefilling the composer, so one Enter is enough - the same path a user
+   * typing the whole command and pressing Enter without ever opening the menu already takes.
+   */
+  const pickSlashCommand = (index: number): void => {
+    const item = slashMenu.items[index];
+    if (item === undefined) return;
+    slashMenu.dismissedFor = null;
+    closeSlashMenu();
+    const redirect = SLASH_REDIRECTS.get(`/${item.name}`);
+    if (redirect !== undefined) {
+      uiContext?.ui.setEditorText?.("");
+      redirect();
+      return;
+    }
+    uiContext?.ui.setEditorText?.(`/${item.name} `);
+    syncEditor();
+  };
+
+  /**
+   * A pasted image becomes an `[Image #N]` marker right in the composer's own text (the TUI's own
+   * `insertImageMarker()`); the actual bytes live only in the TUI session controller's private `pendingImages` map,
+   * with no extension-facing accessor, so this reads the one signal reachable here - the marker text itself - to
+   * show each one as a labeled card instead of leaving it as bracket noise in the middle of the message.
+   */
+  const IMAGE_MARKER_RE = /\[Image #(\d+)(?:,[^\]\n]*)?\]/g;
+
+  const attachmentsOf = (text: string): { id: string; label: string }[] =>
+    [...text.matchAll(IMAGE_MARKER_RE)].map((match) => {
+      const number = match[1] ?? "";
+      return { id: number, label: `Image #${number}` };
+    });
+
+  const updateAttachments = (text: string): void => {
+    const items = attachmentsOf(text);
+    present(
+      ATTACHMENTS_ID,
+      items.length > 0,
+      "dock",
+      () => ({ id: ATTACHMENTS_ID, k: "attachments", p: { items } }),
+      "dock/editor",
+    );
+    put(ATTACHMENTS_ID, { items });
+  };
+
+  /** The one edit an extension can make to a pending attachment: drop its marker back out of the composer text. */
+  const removeAttachment = (markerId: string): void => {
+    if (uiContext === null || !/^\d+$/.test(markerId)) return;
+    const text = uiContext.ui.getEditorText?.() ?? "";
+    const marker = new RegExp(`\\[Image #${markerId}(?:,[^\\]\\n]*)?\\]\\s*`);
+    const next = text.replace(marker, "");
+    if (next === text) return;
+    uiContext.ui.setEditorText?.(next);
+    // syncEditor() reads the text straight back from the host; this updates the attachment row from the value just
+    // sent instead, in case that read-back does not happen synchronously.
+    updateAttachments(next);
+    syncEditor();
+  };
+
   const syncEditor = (): void => {
     if (!opened || uiContext === null) return;
     const text = uiContext.ui.getEditorText?.() ?? "";
@@ -491,6 +665,10 @@ export default function (pi: ExtensionAPI) {
     lastEditor = text;
     lastCursor = cursor;
     setProps("dock/editor", { text, cursor });
+    // Order matters: each present()s with before:"dock/editor", so calling this first keeps the attachment row
+    // above the transient slash menu, which then sits right against the composer.
+    updateAttachments(text);
+    updateSlashMenu(text);
   };
 
   const scheduleEditorSync = (): void => {
@@ -619,6 +797,29 @@ export default function (pi: ExtensionAPI) {
     put("dock/editor", { focused: !picker.open });
   };
 
+  const openModelPicker = (): void => {
+    picker.open = true;
+    picker.query = "";
+    picker.cursor = 0;
+    const model = sessionCtx?.model;
+    picker.active = model === undefined ? "" : `${model.provider}/${model.id}`;
+    refreshChrome();
+  };
+
+  const openThinkPicker = (): void => {
+    put(THINK_ID, { open: true });
+    refreshChrome();
+  };
+
+  // /settings has no DSP-native equivalent yet (no extension->client navigation op exists), so it keeps today's
+  // raw-ANSI-overlay behavior; only these two, already-wired dock pickers are redirected.
+  // A Map, not a plain object: an object literal lookup also resolves an inherited Object.prototype property (a
+  // composer message of literally "constructor" or "__proto__" would otherwise match and get swallowed).
+  const SLASH_REDIRECTS = new Map<string, () => void>([
+    ["/model", openModelPicker],
+    ["/thinking", openThinkPicker],
+  ]);
+
   const refreshBranch = async (): Promise<void> => {
     const ctx = sessionCtx;
     if (ctx === null) return;
@@ -672,11 +873,11 @@ export default function (pi: ExtensionAPI) {
             k: "row",
             p: { wrap: true },
             c: [
-              { id: "dock/bar/badges", k: "row", p: {}, c: [] },
+              { id: "dock/bar/badges", k: "row", p: { wrap: true }, c: [] },
               {
                 id: "dock/bar/pick",
                 k: "row",
-                p: {},
+                p: { wrap: true },
                 c: [
                   {
                     id: MODEL_ID,
@@ -705,7 +906,7 @@ export default function (pi: ExtensionAPI) {
               {
                 id: "dock/bar/stats",
                 k: "row",
-                p: {},
+                p: { wrap: true },
                 c: [
                   stat("dock/bar/tps", "running", "- tok/s"),
                   stat("dock/bar/cache", "cache", "-"),
@@ -847,11 +1048,51 @@ export default function (pi: ExtensionAPI) {
     refreshChrome();
   };
 
+  /**
+   * While the slash menu is open, Up/Down move its highlight, Enter/Tab accept it and Escape dismisses it, all
+   * without reaching the composer; any other key (typing, backspace, arrows inside the text) passes through so
+   * the message keeps editing normally and the menu's own contents stay driven by syncEditor's text diff.
+   */
+  const slashMenuKey = (input: string): boolean => {
+    const data = keyOf(input);
+    if (data === null) return true;
+    switch (data) {
+      case `${ESC}[A`:
+        slashMenu.index = (slashMenu.index - 1 + slashMenu.items.length) % slashMenu.items.length;
+        put(SLASH_MENU_ID, { index: slashMenu.index });
+        return true;
+      case `${ESC}[B`:
+        slashMenu.index = (slashMenu.index + 1) % slashMenu.items.length;
+        put(SLASH_MENU_ID, { index: slashMenu.index });
+        return true;
+      case "\r":
+      case "\n":
+      case "\t":
+        pickSlashCommand(slashMenu.index);
+        return true;
+      case "\u001b":
+        slashMenu.dismissedFor = lastEditor;
+        closeSlashMenu();
+        return true;
+      default:
+        return false;
+    }
+  };
+
   const onInput = (data: string): { consume: true } | undefined => {
     if (!data.startsWith(INTRODUCER) || !data.endsWith(ST)) {
       if (picker.open) {
         pickerKey(data);
         return { consume: true };
+      }
+      if (opened && slashMenu.open && slashMenuKey(data)) return { consume: true };
+      if (opened && isEnterKey(data)) {
+        const redirect = SLASH_REDIRECTS.get((uiContext?.ui.getEditorText?.() ?? "").trim());
+        if (redirect !== undefined) {
+          uiContext?.ui.setEditorText?.("");
+          redirect();
+          return { consume: true };
+        }
       }
       if (opened) {
         if (pendingCursorKeys.length >= 64) pendingCursorKeys.shift();
@@ -877,13 +1118,26 @@ export default function (pi: ExtensionAPI) {
       const [provider, ...rest] = json["value"].split("/");
       const model = sessionCtx?.modelRegistry.find(provider ?? "", rest.join("/"));
       void (model === undefined ? Promise.resolve(false) : pi.setModel(model)).then(refreshChrome);
+    } else if (
+      verb === "e" &&
+      json["ev"] === "pick" &&
+      json["id"] === SLASH_MENU_ID &&
+      typeof json["index"] === "number"
+    ) {
+      pickSlashCommand(json["index"]);
+    } else if (
+      verb === "e" &&
+      json["ev"] === "remove" &&
+      json["id"] === ATTACHMENTS_ID &&
+      typeof json["item"] === "string"
+    ) {
+      removeAttachment(json["item"]);
     } else if (verb === "e" && json["ev"] === "toggle" && json["id"] === MODEL_ID) {
-      picker.open = json["open"] === true;
-      picker.query = "";
-      picker.cursor = 0;
-      const model = sessionCtx?.model;
-      picker.active = model === undefined ? "" : `${model.provider}/${model.id}`;
-      refreshChrome();
+      if (json["open"] === true) openModelPicker();
+      else {
+        picker.open = false;
+        refreshChrome();
+      }
     } else if (
       verb === "e" &&
       json["ev"] === "change" &&
@@ -892,6 +1146,12 @@ export default function (pi: ExtensionAPI) {
     ) {
       pi.setThinkingLevel(json["value"] as ThinkingLevel);
       refreshChrome();
+    } else if (verb === "e" && json["ev"] === "toggle" && json["id"] === THINK_ID) {
+      // Without this, the client's own close (a pick, or clicking away) never reaches the server's "open" prop - the
+      // generic toggle handler below only ever writes "collapsed", so a later openThinkPicker()'s put() would see
+      // "open" already true and skip writing it, leaving a once-closed picker unable to reopen via /thinking.
+      if (json["open"] === true) openThinkPicker();
+      else put(THINK_ID, { open: false });
     } else if (verb === "e" && json["ev"] === "toggle" && typeof json["id"] === "string") {
       const node = find(json["id"]);
       if (node !== undefined) node.p["collapsed"] = json["collapsed"] === true;
@@ -979,12 +1239,6 @@ export default function (pi: ExtensionAPI) {
     if (!active || event.message.role !== "assistant" || currentAssistant === null) return;
     showAssistant(currentAssistant, event.message.content, true);
     if (streamStart === 0) streamStart = Date.now();
-    const seconds = (Date.now() - streamStart) / 1000;
-    const written = finite((event.message as { usage?: { output?: unknown } }).usage?.output);
-    if (written > 0 && seconds > 0.5) {
-      tps = written / seconds;
-      refreshChrome();
-    }
   });
 
   pi.on("message_end", async (event, ctx) => {

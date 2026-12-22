@@ -60,6 +60,7 @@
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.1",
+    "fast-check": "5.0.1",
     "react-grab": "0.2.0",
     "react-scan": "0.5.7",
     "tailwindcss": "4.3.5",

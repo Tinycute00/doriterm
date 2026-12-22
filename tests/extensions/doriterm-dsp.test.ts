@@ -141,6 +141,11 @@ function findOneByKind(node: DspNode, kind: string): DspNode | undefined {
   return undefined;
 }
 
+async function openMenu(harness: Harness, token: string): Promise<DspNode> {
+  for (const char of token) harness.sendKey(char, () => harness.editor.insert(char));
+  return harness.waitFor((node) => findOneByKind(node, "slashMenu") !== undefined, `the menu opens on ${token}`);
+}
+
 const cleanups: Array<() => Promise<void>> = [];
 
 afterEach(async () => {
@@ -150,6 +155,7 @@ afterEach(async () => {
 async function createHarness(options: {
   readonly exposeFocusedEditor: boolean;
   readonly goalStoreFile?: string;
+  readonly commands?: readonly { name: string; description: string }[];
 }): Promise<Harness> {
   const editor = new FakeTuiEditor();
   const encoder = new TextEncoder();
@@ -180,6 +186,7 @@ async function createHarness(options: {
     exec: async () => ({ code: 1, stdout: "", stderr: "" }),
     setModel: async () => true,
     setThinkingLevel: () => undefined,
+    getCommands: () => options.commands ?? [],
   });
 
   const ctx = {
@@ -429,6 +436,130 @@ describe("doriterm-dsp turn and goal lifecycle", () => {
   });
 });
 
+describe("doriterm-dsp slash-command popups", () => {
+  test("/model, once the composer holds exactly that text with no menu open, opens the dock's model picker", async () => {
+    const harness = await createHarness({ exposeFocusedEditor: true });
+
+    harness.editor.setState("/model", 0, 6);
+    harness.sendKey("\r", () => harness.editor.insert("\n"));
+    await harness.waitFor((node) => findNode(node, "dock/bar/model")?.["open"] === true, "model picker opens");
+    expect(harness.setEditorTextCalls()).toContain("");
+  });
+
+  test("/thinking, once the composer holds exactly that text with no menu open, opens the dock's think picker", async () => {
+    const harness = await createHarness({ exposeFocusedEditor: true });
+
+    harness.editor.setState("/thinking", 0, 9);
+    harness.sendKey("\r", () => harness.editor.insert("\n"));
+    await harness.waitFor((node) => findNode(node, "dock/bar/think")?.["open"] === true, "think picker opens");
+    expect(harness.setEditorTextCalls()).toContain("");
+  });
+
+  test("/thinking can reopen the think picker after the client closed it once", async () => {
+    const harness = await createHarness({ exposeFocusedEditor: true });
+
+    harness.editor.setState("/thinking", 0, 9);
+    harness.sendKey("\r", () => harness.editor.insert("\n"));
+    await harness.waitFor((node) => findNode(node, "dock/bar/think")?.["open"] === true, "think picker opens");
+
+    // The client sends this same toggle event when a pick, or an outside click, closes the picker (kinds-controls.tsx).
+    harness.sendEvent({ ev: "toggle", id: "dock/bar/think", open: false });
+    await harness.waitFor((node) => findNode(node, "dock/bar/think")?.["open"] === false, "think picker closes");
+
+    harness.editor.setState("/thinking", 0, 9);
+    harness.sendKey("\r", () => harness.editor.insert("\n"));
+    await harness.waitFor((node) => findNode(node, "dock/bar/think")?.["open"] === true, "think picker reopens");
+  });
+
+  test("a message that names an Object.prototype property is sent as a real message, not swallowed as a redirect", async () => {
+    const harness = await createHarness({ exposeFocusedEditor: true });
+
+    for (const text of ["constructor", "__proto__", "toString", "hasOwnProperty"]) {
+      harness.editor.setState(text, 0, text.length);
+      harness.sendKey("\r", () => harness.editor.insert("\n"));
+    }
+
+    expect(findNode(harness.root() as DspNode, "dock/bar/model")?.["open"]).not.toBe(true);
+    expect(findNode(harness.root() as DspNode, "dock/bar/think")?.["open"]).not.toBe(true);
+    expect(harness.setEditorTextCalls()).not.toContain("");
+  });
+
+  test("an ordinary message ending in Enter is left alone (not treated as a slash popup)", async () => {
+    const harness = await createHarness({ exposeFocusedEditor: true });
+
+    harness.sendKey("hello", () => harness.editor.insert("hello"));
+    await harness.waitForEditor((p) => p["text"] === "hello", "typed hello");
+    harness.sendKey("\r", () => harness.editor.insert("\n"));
+
+    expect(findNode(harness.root() as DspNode, "dock/bar/model")?.["open"]).not.toBe(true);
+    expect(findNode(harness.root() as DspNode, "dock/bar/think")?.["open"]).not.toBe(true);
+  });
+});
+
+describe("doriterm-dsp tok/s meter", () => {
+  // The extension's tps gate is pure Date.now() arithmetic, not a setTimeout - stubbing Date.now directly lets this
+  // test move virtual time for that arithmetic while the extension's own real setTimeout-based wire/ack flush (which
+  // harness.waitFor already knows how to await elsewhere in this file) keeps running on the real clock unmodified.
+  let realDateNow: () => number;
+  let fakeNow: number;
+
+  afterEach(() => {
+    if (realDateNow !== undefined) Date.now = realDateNow;
+  });
+
+  test("a streaming update never touches the dock's tok/s text; only the message finishing does", async () => {
+    const harness = await createHarness({ exposeFocusedEditor: true });
+    realDateNow = Date.now;
+    fakeNow = realDateNow();
+    Date.now = () => fakeNow;
+
+    await harness.fire("message_start", { message: { role: "user", content: "go" } });
+    await harness.fire("message_start", { message: { role: "assistant", content: "" } });
+
+    await harness.waitFor((node) => findNode(node, "dock/bar/tps/t") !== undefined, "tps text mounted");
+    const tpsText = () => findNode(harness.root() as DspNode, "dock/bar/tps/t")?.["text"];
+    expect(tpsText()).toBe("- tok/s");
+
+    // A live update with a low written/seconds ratio used to dip the displayed value toward 0 before it climbed
+    // back; now message_update never writes tps at all, so the text stays exactly as it was.
+    await harness.fire("message_update", {
+      message: { role: "assistant", content: "a", usage: { output: 2 } },
+    });
+    expect(tpsText()).toBe("- tok/s");
+
+    // message_end only sets tps once seconds > 0.2 has genuinely elapsed since streamStart - that gate is itself
+    // part of the behavior under test, so this moves Date.now() past it instead of guessing at real elapsed time.
+    fakeNow += 300;
+    await harness.fire("message_end", {
+      message: { role: "assistant", content: "a whole reply", usage: { output: 120 } },
+    });
+    await harness.waitFor((node) => findNode(node, "dock/bar/tps/t")?.["text"] !== "- tok/s", "a final tok/s shows");
+    const firstFinal = tpsText();
+    expect(firstFinal).not.toBe("- tok/s");
+
+    // A second turn's own early, low-ratio update must not dip the dock away from the first turn's final value.
+    // streamStart latches on the FIRST message_update of a turn, so an initial chunk sets it, then moving Date.now()
+    // 600ms before the next chunk is what actually crosses the old code's own seconds > 0.5 gate.
+    await harness.fire("message_start", { message: { role: "user", content: "go again" } });
+    await harness.fire("message_start", { message: { role: "assistant", content: "" } });
+    await harness.fire("message_update", {
+      message: { role: "assistant", content: "b", usage: { output: 0 } },
+    });
+    fakeNow += 600;
+    await harness.fire("message_update", {
+      message: { role: "assistant", content: "b", usage: { output: 1 } },
+    });
+    // There is no further state transition to await for "no dip happened" directly, so this fires one more, clearly
+    // marked update and waits for its own content to land - the extension flushes every queued write through one
+    // ordered pipe, so once this marker is visible, an earlier dip (if any) must already have landed too.
+    await harness.fire("message_update", {
+      message: { role: "assistant", content: "tps-marker", usage: { output: 1 } },
+    });
+    await harness.waitFor((node) => JSON.stringify(node).includes("tps-marker"), "the marker content lands");
+    expect(tpsText()).toBe(firstFinal);
+  });
+});
+
 describe("doriterm-dsp pending questions", () => {
   test("a multi-question prompt accumulates every pick into the composer instead of overwriting it, and clears on close", async () => {
     const harness = await createHarness({ exposeFocusedEditor: true });
@@ -463,5 +594,186 @@ describe("doriterm-dsp pending questions", () => {
       (node) => findOneByKind(node, "questions") === undefined,
       "the question card is removed once the request closes",
     );
+  });
+});
+
+describe("doriterm-dsp composer slash commands", () => {
+  // None of these five contain "zzz"; omo's own fork of the project does not ship a command by that name either, so
+  // it is a clean marker for "this one only comes from the session's own registered commands".
+  const SESSION_COMMAND = { name: "zzz-deploy", description: "run the deploy pipeline" };
+
+  test("typing /set narrows to omo's own built-in command, even with no session commands registered", async () => {
+    const harness = await createHarness({ exposeFocusedEditor: true, commands: [] });
+
+    const withSet = await openMenu(harness, "/set");
+    expect(findOneByKind(withSet, "slashMenu")?.p["items"]).toEqual([
+      { name: "settings", description: "Open settings menu" },
+    ]);
+  });
+
+  test("a session's own registered command appears in the menu too, and a space ends the token", async () => {
+    const harness = await createHarness({ exposeFocusedEditor: true, commands: [SESSION_COMMAND] });
+
+    const withZzz = await openMenu(harness, "/zzz");
+    expect(findOneByKind(withZzz, "slashMenu")?.p["items"]).toEqual([SESSION_COMMAND]);
+
+    harness.sendKey(" ", () => harness.editor.insert(" "));
+    await harness.waitFor((node) => findOneByKind(node, "slashMenu") === undefined, "a space ends the command token");
+  });
+
+  test("Down and Enter move the highlight and pick without reaching the composer text", async () => {
+    const harness = await createHarness({ exposeFocusedEditor: true, commands: [] });
+
+    const withRe = await openMenu(harness, "/re");
+    const names = (findOneByKind(withRe, "slashMenu")?.p["items"] as { name: string }[] | undefined)?.map(
+      (item) => item.name,
+    );
+    expect(names).toEqual(["reload", "rename", "resume", "share", "tree"]);
+
+    harness.sendKey("\u001b[B");
+    await harness.waitFor((node) => findOneByKind(node, "slashMenu")?.p["index"] === 1, "Down moves to the 2nd item");
+
+    harness.sendKey("\r");
+    await harness.waitFor((node) => findOneByKind(node, "slashMenu") === undefined, "Enter picks it and closes");
+    expect(harness.setEditorTextCalls()).toEqual(["/rename "]);
+    expect(harness.editor.getText()).toBe("/re");
+  });
+
+  test("Escape dismisses the menu for the current token, and it reopens once that token changes", async () => {
+    const harness = await createHarness({ exposeFocusedEditor: true, commands: [] });
+
+    await openMenu(harness, "/com");
+
+    harness.sendKey("\u001b");
+    await harness.waitFor((node) => findOneByKind(node, "slashMenu") === undefined, "Escape dismisses it");
+
+    harness.sendKey("p", () => harness.editor.insert("p"));
+    await harness.waitFor(
+      (node) => findOneByKind(node, "slashMenu") !== undefined,
+      "editing /com into /comp reopens it",
+    );
+  });
+
+  test("clicking a suggestion sends the same pick event a keyboard Enter would, by its own index", async () => {
+    const harness = await createHarness({ exposeFocusedEditor: true, commands: [] });
+
+    const withRe = await openMenu(harness, "/re");
+    const menuId = findOneByKind(withRe, "slashMenu")?.id;
+    if (menuId === undefined) throw new Error("slashMenu node was not found");
+
+    harness.sendEvent({ ev: "pick", id: menuId, index: 3 });
+    await harness.waitFor((node) => findOneByKind(node, "slashMenu") === undefined, "the click picks and closes it");
+    expect(harness.setEditorTextCalls()).toEqual(["/share "]);
+  });
+
+  test("when /re has 9+ matches, all matches are sent and 8 ArrowDown presses highlight and pick the 9th (/rename)", async () => {
+    const extraCommands = [
+      { name: "reasoning", description: "Show or toggle reasoning" },
+      { name: "recompile", description: "Recompile memory" },
+      { name: "redraw", description: "Redraw screen" },
+      { name: "reflect", description: "Run reflection" },
+      { name: "reload-rules", description: "Reload rules" },
+      { name: "remember", description: "Persist memory" },
+      { name: "remote", description: "Remote devices" },
+    ];
+    const harness = await createHarness({ exposeFocusedEditor: true, commands: extraCommands });
+
+    const withRe = await openMenu(harness, "/re");
+    const names = (findOneByKind(withRe, "slashMenu")?.p["items"] as { name: string }[] | undefined)?.map(
+      (item) => item.name,
+    );
+    expect(names).toEqual([
+      "reasoning",
+      "recompile",
+      "redraw",
+      "reflect",
+      "reload",
+      "reload-rules",
+      "remember",
+      "remote",
+      "rename",
+      "resume",
+      "share",
+      "tree",
+    ]);
+
+    for (let step = 0; step < 8; step += 1) harness.sendKey("\u001b[B");
+    await harness.waitFor((node) => findOneByKind(node, "slashMenu")?.p["index"] === 8, "8 ArrowDowns reach index 8");
+
+    harness.sendKey("\r");
+    await harness.waitFor((node) => findOneByKind(node, "slashMenu") === undefined, "Enter picks /rename and closes");
+    expect(harness.setEditorTextCalls()).toEqual(["/rename "]);
+  });
+
+  test("picking /model from the slash menu with Enter opens the dock's model picker directly, in one Enter", async () => {
+    const harness = await createHarness({ exposeFocusedEditor: true, commands: [] });
+    const withModel = await openMenu(harness, "/mod");
+    expect(findOneByKind(withModel, "slashMenu")?.p["items"]).toContainEqual({
+      name: "model",
+      description: "Select model (opens selector UI)",
+    });
+
+    // pickSlashCommand itself redirects a picked name that SLASH_REDIRECTS knows (today: model, thinking) straight
+    // to its dock popup, instead of just writing "/model " into the composer and waiting for a second Enter.
+    harness.sendKey("\r");
+    await harness.waitFor((node) => findOneByKind(node, "slashMenu") === undefined, "Enter picks /model and closes");
+    await harness.waitFor((node) => findNode(node, "dock/bar/model")?.["open"] === true, "the picker opens");
+    expect(harness.setEditorTextCalls()).toEqual([""]);
+  });
+});
+
+describe("doriterm-dsp composer attachments", () => {
+  test("an [Image #N] marker in the composer shows as a labeled card, and typing around it keeps both", async () => {
+    const harness = await createHarness({ exposeFocusedEditor: true });
+
+    harness.sendKey("x", () => harness.editor.insert("[Image #1] x"));
+    const withOne = await harness.waitFor(
+      (node) => findOneByKind(node, "attachments") !== undefined,
+      "the attachment row mounts for the one marker",
+    );
+    expect(findOneByKind(withOne, "attachments")?.p["items"]).toEqual([{ id: "1", label: "Image #1" }]);
+
+    harness.sendKey("y", () => harness.editor.insert("[Image #2] y"));
+    const withTwo = await harness.waitFor(
+      (node) => (findOneByKind(node, "attachments")?.p["items"] as unknown[] | undefined)?.length === 2,
+      "a second marker adds a second card",
+    );
+    expect(findOneByKind(withTwo, "attachments")?.p["items"]).toEqual([
+      { id: "1", label: "Image #1" },
+      { id: "2", label: "Image #2" },
+    ]);
+  });
+
+  test("clicking a card's remove button drops only that marker from the composer text", async () => {
+    const harness = await createHarness({ exposeFocusedEditor: true });
+
+    harness.sendKey("x", () => harness.editor.insert("[Image #1] [Image #2] caption"));
+    const withBoth = await harness.waitFor(
+      (node) => (findOneByKind(node, "attachments")?.p["items"] as unknown[] | undefined)?.length === 2,
+      "both markers show as cards",
+    );
+    const rowId = findOneByKind(withBoth, "attachments")?.id;
+    if (rowId === undefined) throw new Error("attachments row was not found");
+
+    harness.sendEvent({ ev: "remove", id: rowId, item: ".*" });
+    harness.sendEvent({ ev: "remove", id: rowId, item: "[bad" });
+    harness.sendEvent({ ev: "remove", id: rowId, item: "1" });
+    await harness.waitFor(
+      (node) => (findOneByKind(node, "attachments")?.p["items"] as unknown[] | undefined)?.length === 1,
+      "only the removed marker's card disappears",
+    );
+    expect(harness.setEditorTextCalls()).toEqual(["[Image #2] caption"]);
+  });
+
+  test("removing the last marker closes the attachment row", async () => {
+    const harness = await createHarness({ exposeFocusedEditor: true });
+
+    harness.sendKey("x", () => harness.editor.insert("[Image #1]"));
+    const withOne = await harness.waitFor((node) => findOneByKind(node, "attachments") !== undefined, "the row mounts");
+    const rowId = findOneByKind(withOne, "attachments")?.id;
+    if (rowId === undefined) throw new Error("attachments row was not found");
+
+    harness.sendEvent({ ev: "remove", id: rowId, item: "1" });
+    await harness.waitFor((node) => findOneByKind(node, "attachments") === undefined, "the row closes");
   });
 });

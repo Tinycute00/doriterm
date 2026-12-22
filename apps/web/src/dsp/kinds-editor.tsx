@@ -93,7 +93,7 @@ export function Editor({ node: { p } }: { readonly node: DspNode }): ReactNode {
         </span>
       ) : null}
       {segments.cursor !== "" ? (
-        <span data-dsp-cursor="" className="bg-term-cursor text-term-bg">
+        <span data-dsp-cursor="" className="relative inline-block">
           {segments.cursor}
         </span>
       ) : null}

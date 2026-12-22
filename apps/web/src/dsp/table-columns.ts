@@ -44,7 +44,10 @@ export function pickAfterClick(
   shift: boolean,
 ): string[] {
   const range = shift && anchor !== null ? rowRangeIds(rows, anchor, row) : [];
-  if (range.length > 0) return [...picked, ...range.filter((id) => !picked.includes(id))];
+  if (range.length > 0) {
+    const pickedSet = new Set(picked);
+    return [...picked, ...range.filter((id) => !pickedSet.has(id))];
+  }
   return picked.includes(row) ? picked.filter((id) => id !== row) : [...picked, row];
 }
 
