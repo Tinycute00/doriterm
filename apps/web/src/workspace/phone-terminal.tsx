@@ -77,7 +77,7 @@ export function PhoneTerminal(props: PhoneTerminalProps) {
   const speech = usePhoneVoice(props.dictate, offline || ended || browsing);
   const keyboard = usePhoneKeyboard(scope, sessionState, speech.dictating);
   const controls = { screen: props, session: sessionState, speech, keyboard };
-  const { keysAt, barHeight, placed } = keyboard;
+  const { keysAt, barHeight, placed, cramped } = keyboard;
   const view = (session: Session, focused: boolean) => (
     <PhoneOutput
       session={session}
@@ -98,8 +98,9 @@ export function PhoneTerminal(props: PhoneTerminalProps) {
         {...(arrive ? {} : { "data-arrived": "" })}
         className="motion-arrive relative isolate flex h-dvh min-h-0 flex-col bg-card pr-(--safe-right) pl-(--safe-left) motion-push"
       >
-        <SessionHeader {...controls} split={split} />
-        {pair === null || panes.length > 2 ? (
+        {/* With no room for both, the terminal takes the header's place until the keyboard closes (#4745). */}
+        {cramped ? null : <SessionHeader {...controls} split={split} />}
+        {!cramped && (pair === null || panes.length > 2) ? (
           <PaneSwitcher panes={panes} open={terminal.address} onOpen={onOpen} />
         ) : null}
         {/* The page's one main landmark: the terminal, under its header (#1378). */}
@@ -115,7 +116,10 @@ export function PhoneTerminal(props: PhoneTerminalProps) {
         >
           {/* The pane gutter (DESIGN.md: 8 px) between the header and the first row and at both edges, in the terminal's
               own colour, so the text never sits on the header or the screen's edge (Q's photo, IMG_2292). */}
-          <div data-terminal-gutter className="flex min-h-0 flex-1 flex-col bg-term-bg px-2 pt-2">
+          <div
+            data-terminal-gutter
+            className={`flex min-h-0 flex-1 flex-col bg-term-bg px-2 ${cramped ? "pt-[max(0.5rem,var(--safe-top))]" : "pt-2"}`}
+          >
             {pair === null ? (
               view(terminal, true)
             ) : (
@@ -251,6 +255,7 @@ function usePhoneKeyboard(
     sticky,
     mouseOnly,
     inset: keyboard.inset,
+    cramped: keyboard.cramped,
     keysAt,
     barHeight,
     placed,
