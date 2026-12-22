@@ -9,3 +9,5 @@ std::vector<std::string> ProgramArguments(int argc, char** argv);
 /** The folder this program runs from, in UTF-8. */
 std::string ProgramDirectory();
 size_t PeakMemoryMb();
+/** Two threads on one core slow each other down in this arithmetic. */
+int PhysicalCores();

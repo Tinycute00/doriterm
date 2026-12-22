@@ -1,6 +1,7 @@
 #include "decoder.h"
 #include "audio-input.h"
 #include <whisper.h>
+#include <algorithm>
 #include <cstdio>
 #include <memory>
 
@@ -65,6 +66,9 @@ Decoder::State Decoder::Run() {
     // One pass: a second one at a higher temperature doubles the wait. The bound ends a phrase that repeats itself.
     options.temperature_inc = 0.0f;
     options.max_tokens = 32 + 12 * count / kSampleRate;
+    // Whisper pads every phrase to 30 s, and most of the time goes into that silence. One unit is 20 ms. On 96 recordings
+    // a margin of 256 costs 0.2 points of wrong characters against the full 1500; a margin of 64 doubles them.
+    options.audio_ctx = std::min(count / (kSampleRate / 50) + 256, 1500);
     options.abort_callback = [](void* cancelled) { return static_cast<std::atomic<bool>*>(cancelled)->load(); };
     options.abort_callback_user_data = &cancelled_;
     const int result = whisper_full(context.get(), options, phrase.samples.data(), count);

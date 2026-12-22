@@ -2,7 +2,8 @@
 // the microphone, cuts the speech into phrases, recognizes each with Whisper on this PC, and exits, which frees the
 // model's memory. The app starts it and reads it (src/main).
 //
-//   speech-whisper --model <ggml file> --vad <ggml Silero file> --lang ko --threads <n> [--wav <recording>]
+//   speech-whisper --model <ggml file> --vad <ggml Silero file> --lang ko [--threads <n>] [--wav <recording>]
+// Without --threads it uses one thread per physical core.
 //
 // stdin: "stop" (no more audio, finish the words) or "abort"; a closed stdin aborts, so it never outlives the app.
 // stdout: one JSON event per line, the ones speech-win.cc emits, with exactly one "end" last.
@@ -75,7 +76,7 @@ static void ReadCommands() {
 
 /** Runs one dictation; returns the error code to report, or null when it ended with a final result. */
 static const char* Dictate(std::map<std::string, std::string>& options) {
-  const int threads = std::atoi(options["--threads"].c_str());
+  const int threads = options.count("--threads") ? std::atoi(options["--threads"].c_str()) : PhysicalCores();
   if (threads < 1 || whisper_lang_id(options["--lang"].c_str()) < 0) return "service";
   // Only the CPU backends beside this program, never a DLL from the current directory.
   ggml_backend_load_all_from_path(ProgramDirectory().c_str());

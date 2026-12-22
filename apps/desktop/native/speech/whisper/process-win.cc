@@ -26,6 +26,18 @@ std::string ProgramDirectory() {
   return Utf8(path.substr(0, path.find_last_of(L'\\')));
 }
 
+int PhysicalCores() {
+  DWORD bytes = 0;
+  GetLogicalProcessorInformationEx(RelationProcessorCore, nullptr, &bytes);
+  std::vector<char> buffer(bytes);
+  auto* first = reinterpret_cast<SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX*>(buffer.data());
+  if (!GetLogicalProcessorInformationEx(RelationProcessorCore, first, &bytes)) return 4;
+  int cores = 0;
+  for (DWORD at = 0; at < bytes; cores++)
+    at += reinterpret_cast<SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX*>(buffer.data() + at)->Size;
+  return cores;
+}
+
 size_t PeakMemoryMb() {
   PROCESS_MEMORY_COUNTERS counters{};
   GetProcessMemoryInfo(GetCurrentProcess(), &counters, sizeof(counters));

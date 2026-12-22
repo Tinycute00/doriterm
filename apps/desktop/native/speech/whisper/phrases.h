@@ -26,7 +26,9 @@ class Phrases {
       }
       return std::nullopt;
     }
-    if (quiet_ >= kPause) return Take(probabilities_.size() - kPause + kPad, true);
+    // A long phrase ends at a shorter pause: most of it is then recognized while the person still speaks.
+    if (quiet_ >= (probabilities_.size() >= kLong ? kShortPause : kPause))
+      return Take(probabilities_.size() - quiet_ + kPad, true);
     if (probabilities_.size() < kLongest) return std::nullopt;
     // Whisper hears 30 s at once: cut a longer phrase at its quietest moment of the last 5 s.
     const auto quietest = std::min_element(probabilities_.end() - kCutRange, probabilities_.end() - 1);
@@ -48,6 +50,8 @@ class Phrases {
   static constexpr size_t kMinVoiced = 6;   // 192 ms
   static constexpr size_t kPad = 9;         // 288 ms kept on both sides
   static constexpr size_t kPause = 19;      // 608 ms
+  static constexpr size_t kShortPause = 10; // 320 ms
+  static constexpr size_t kLong = 94;       // 3 s
   static constexpr size_t kLongest = 780;   // 25 s
   static constexpr size_t kCutRange = 156;  // 5 s
 
