@@ -1,0 +1,25 @@
+import { describe, expect, test } from "bun:test";
+import { configureArguments, withWindowsArm } from "../scripts/build-whisper.ts";
+
+const paths = { project: "C:\\app\\whisper", source: "C:\\app\\source", build: "C:\\app\\build" };
+const refusal = '            message(FATAL_ERROR "Unsupported ARM target OS: ${CMAKE_SYSTEM_NAME}")';
+
+describe("the speech-whisper build (#749)", () => {
+  test("arm64 gets CPU backends from plain armv8 up, in place of ggml's refusal", () => {
+    const cmake = withWindowsArm(`before\n${refusal}\nafter`);
+    expect(cmake).not.toContain("FATAL_ERROR");
+    expect(cmake).toStartWith("before\n            ggml_add_cpu_backend_variant(armv8.0_1)\n");
+    expect(cmake).toEndWith("MATMUL_INT8)\nafter");
+  });
+
+  test("a whisper.cpp whose list moved fails the build instead of dropping arm64", () => {
+    expect(() => withWindowsArm("before\nafter")).toThrow("arm64");
+  });
+
+  test("clang builds for the CPU asked for, and CMake gets the source with forward slashes", () => {
+    expect(configureArguments(paths, "arm64")).toContain("-DCMAKE_C_COMPILER_TARGET=aarch64-pc-windows-msvc");
+    const x64 = configureArguments(paths, "x64");
+    expect(x64).toContain("-DCMAKE_CXX_COMPILER_TARGET=x86_64-pc-windows-msvc");
+    expect(x64).toContain("-DWHISPER_SOURCE=C:/app/source");
+  });
+});
