@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
-import { macBundles, partOf, type BundleFiles } from "./mac-bundles.ts";
+import { bundleValue, macBundles, partOf, type BundleFiles } from "./mac-bundles.ts";
+import type { StartedVersions } from "./mac-started-versions.ts";
 import type { Log } from "./window-state.ts";
 
 const LOOK_MS = 500;
@@ -10,6 +11,7 @@ export interface PreviousAppOptions {
   readonly copy: string;
   readonly original: string;
   readonly log: Log;
+  readonly versions: Pick<StartedVersions, "opened">;
   /** Opens the app; whether macOS took it. */
   readonly open: (app: string) => Promise<boolean>;
   /** Whether Squirrel's installer runs: what it has moved half may still become whole. */
@@ -31,6 +33,7 @@ export async function openOriginal({
   copy,
   original,
   log,
+  versions,
   open,
   installing,
   trash,
@@ -40,16 +43,20 @@ export async function openOriginal({
 }: PreviousAppOptions): Promise<boolean> {
   const deadline = now() + GIVE_UP_MS;
   let broken = false;
+  const openIt = (): Promise<boolean> => {
+    versions.opened(bundleValue(original, "CFBundleShortVersionString") ?? "");
+    return open(original);
+  };
   // Each look does one step, on what is there now, and none while Squirrel's installer works: on another disk that would
   // copy over an app we had put back and started.
   const look = async (): Promise<boolean> => {
-    if (files.whole(original)) return open(original);
+    if (files.whole(original)) return openIt();
     if (await installing()) broken = false;
     else if (!files.exists(original)) {
       const start = now();
       putBack(copy, original, files);
       log(`previous version: put ${original} back in ${now() - start} ms`);
-      return open(original);
+      return openIt();
     } else if (broken) await trash(original);
     else broken = true;
     return false;
@@ -81,11 +88,10 @@ function putBack(copy: string, original: string, files: BundleFiles): void {
 }
 
 export interface ShownOptions {
-  /** The kept version, which the app removes once it has shown its page. */
-  readonly copy: string;
+  /** The app forgets that it was opened once it has shown its page. */
+  readonly versions: Pick<StartedVersions, "pending">;
   /** Whether the app runs. */
   readonly running: () => Promise<boolean>;
-  readonly exists?: (path: string) => boolean;
   readonly sleep?: (ms: number) => Promise<void>;
   readonly now?: () => number;
 }
@@ -93,23 +99,21 @@ export interface ShownOptions {
 /**
  * Waits for the page of the app that was opened: macOS looks through an app it has not seen before, which took up to half a
  * minute on another disk, and meanwhile a person sees only the sign of this version. `ended`: the app ran and is gone.
- * `slow`: a minute is over, or the kept version stays for another update that waits.
  */
 export async function untilShown({
-  copy,
+  versions,
   running,
-  exists = macBundles.exists,
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   now = Date.now,
 }: ShownOptions): Promise<"shown" | "ended" | "slow"> {
   const deadline = now() + GIVE_UP_MS;
   let ran = false;
   while (now() < deadline) {
-    if (!exists(copy)) return "shown";
+    if (!versions.pending) return "shown";
     // oxlint-disable-next-line no-await-in-loop -- one look after the other
     const runs = await running();
-    // Looked at again: it may have shown its page, removed the copy and been quit since.
-    if (ran && !runs) return exists(copy) ? "ended" : "shown";
+    // Looked at again: it may have shown its page and been quit since.
+    if (ran && !runs) return versions.pending ? "ended" : "shown";
     ran = runs;
     // oxlint-disable-next-line no-await-in-loop -- as above
     await sleep(LOOK_MS);

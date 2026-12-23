@@ -58,6 +58,7 @@ import { localKeyholder, serveKeyholder } from "@doriface/vault";
 import { LocalHost } from "./local-host.ts";
 import { MacAppKeeper, updateWaits } from "./mac-app-keeper.ts";
 import { bundleOf, bundleValue, originalOf } from "./mac-bundles.ts";
+import { StartedVersions } from "./mac-started-versions.ts";
 import { appRuns, installerRuns, openOriginal, openWithMacOS, untilShown } from "./mac-previous-app.ts";
 import { showSign } from "./previous-app-sign.ts";
 import { createHostOwner } from "./host-owner.ts";
@@ -115,6 +116,7 @@ const STAY = "--previous-version-stays";
 /** The app this one was kept from through an update (#5076): it gives way to that one. */
 const macOriginal = macApp === undefined || process.argv.includes(STAY) ? undefined : originalOf(macApp);
 const pinnedStorage = storageDirToPin(app.getPath("appData"), app.commandLine.hasSwitch("user-data-dir"));
+const startedVersions = new StartedVersions(join(pinnedStorage ?? app.getPath("userData"), "started-versions.json"));
 // The app it gives way to may be running on the real one.
 if (macOriginal !== undefined) app.setPath("userData", mkdtempSync(join(tmpdir(), "doriterm-previous-")));
 else if (pinnedStorage !== undefined) app.setPath("userData", pinnedStorage);
@@ -281,7 +283,10 @@ function createWindow(path: string): BrowserWindow {
   };
   window.webContents.on("did-start-loading", dropForwards);
   window.webContents.on("render-process-gone", dropForwards);
-  window.webContents.once("did-finish-load", () => (appImageKeeper ?? macKeeper)?.started());
+  window.webContents.once("did-finish-load", () => {
+    (appImageKeeper ?? macKeeper)?.started();
+    if (macKeeper !== undefined) startedVersions.shown(app.getVersion());
+  });
   // A page reload or crash drops the panes it drew; their views go with them.
   window.webContents.on("did-start-loading", () => browserViews.closeAll());
   window.on("closed", () => {
@@ -648,16 +653,19 @@ async function giveWay(copy: string, original: string): Promise<void> {
   app.on("open-url", (event) => event.preventDefault());
   await app.whenReady();
   await showSign();
+  // Its page is there already.
+  const runs = await appRuns(original);
   const opened = await openOriginal({
     copy,
     original,
     log: (line) => console.log(line),
+    versions: startedVersions,
     open: openWithMacOS,
     installing: () => installerRuns(bundleValue(copy, "CFBundleIdentifier") ?? ""),
     trash: (path) => shell.trashItem(path),
   });
   // The sign stays until then. This version's own folder goes in that moment; it has nothing more to load from it.
-  if (opened) await untilShown({ copy, running: () => appRuns(original) });
+  if (opened && !runs) await untilShown({ versions: startedVersions, running: () => appRuns(original) });
   rmSync(app.getPath("userData"), { recursive: true, force: true });
   if (!opened) app.relaunch({ args: [STAY] });
   app.exit(0);

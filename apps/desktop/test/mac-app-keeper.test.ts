@@ -14,6 +14,7 @@ import {
   previousOf,
 } from "../src/main/mac-bundles.ts";
 import { openOriginal, untilShown } from "../src/main/mac-previous-app.ts";
+import { StartedVersions } from "../src/main/mac-started-versions.ts";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -60,6 +61,7 @@ function mac(version = "1.0.0", free = 1e12) {
     free: () => disk.free,
   };
   const waiting = join(caches, `${BUNDLE_ID}.ShipIt`, "update.abc", "Doriterm.app");
+  const versions = new StartedVersions(join(root, "started-versions.json"));
   return {
     app,
     copy: previousOf(app),
@@ -67,6 +69,7 @@ function mac(version = "1.0.0", free = 1e12) {
     disk,
     copies,
     logged,
+    versions,
     applications: () => readdirSync(applications).toSorted(),
     /** One start of the app that is in Applications. */
     run: () =>
@@ -93,6 +96,7 @@ function mac(version = "1.0.0", free = 1e12) {
         copy: previousOf(app),
         original: app,
         log: (l) => logged.push(l),
+        versions,
         open: async (path) => opened.push(versionOf(path) ?? "none") > 0,
         installing: async () => false,
         trash: async (path) => {
@@ -350,13 +354,16 @@ describe("starting the kept version", () => {
   });
 });
 
-/** What is there at each half second: whether the kept version is, and whether the app runs. */
-const waited = async (looks: readonly (readonly [copy: boolean, runs: boolean])[]) => {
+/** What is there at each half second: whether the app has still to show its page, and whether it runs. */
+const waited = async (looks: readonly (readonly [pending: boolean, runs: boolean])[]) => {
   let clock = 0;
   const at = () => looks[Math.min(clock / 500, looks.length - 1)] ?? [true, false];
   const end = await untilShown({
-    copy: "/Applications/Doriterm (previous).app",
-    exists: () => at()[0],
+    versions: {
+      get pending() {
+        return at()[0];
+      },
+    },
     running: async () => at()[1],
     sleep: async (ms) => void (clock += ms),
     now: () => clock,
@@ -365,28 +372,23 @@ const waited = async (looks: readonly (readonly [copy: boolean, runs: boolean])[
 };
 
 describe("the sign of the kept version stays until the app has shown its page", () => {
-  test("the app removes the kept version once its page is there", async () => {
-    expect(
-      await waited([
-        [true, false],
-        [true, true],
-        [true, true],
-        [false, true],
-      ]),
-    ).toEqual(["shown", 1500]);
+  test("the app says so once its page is there, also when it keeps this version for an update that waits", async () => {
+    const pc = mac();
+    pc.squirrelHas("1.1.0");
+    pc.run().leaving();
+    pc.shipIt(true);
+    expect(await pc.startCopy().done).toBe(true);
+    expect(pc.versions.pending).toBe(true);
+    pc.run().started();
+    pc.versions.shown("1.0.0");
+    expect([existsSync(pc.copy), pc.versions.pending]).toEqual([true, false]);
+    const looks = [true, true, true, false].map((pending, at) => [pending, at > 0] as const);
+    expect(await waited(looks)).toEqual(["shown", 1500]);
   });
 
-  test("an app that ends before that is not waited for", async () => {
-    expect(
-      await waited([
-        [true, false],
-        [true, true],
-        [true, false],
-      ]),
-    ).toEqual(["ended", 1000]);
-  });
-
-  test("an app that never comes, or a kept version another update needs, ends the wait after a minute", async () => {
+  test("an app that ends before that is not waited for, and one that never comes ends the wait after a minute", async () => {
+    const ends = [true, true, false].map((_, at) => [true, at === 1] as const);
+    expect(await waited(ends)).toEqual(["ended", 1000]);
     expect(await waited([[true, false]])).toEqual(["slow", 60_000]);
     expect(await waited([[true, true]])).toEqual(["slow", 60_000]);
   });
