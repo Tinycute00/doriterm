@@ -45,6 +45,8 @@ jobs:
         run: |
           # QA only, in this checkout: the app may speak to the test host without TLS, and that host accepts the app's page.
           /usr/libexec/PlistBuddy -c 'Add :NSAppTransportSecurity dict' -c 'Add :NSAppTransportSecurity:NSAllowsArbitraryLoads bool true' App/Info.plist
+          # Capacitor is a prebuilt release library: without this the inspector, and so the test, does not see the page.
+          /usr/libexec/PlistBuddy -c 'Set :CAPACITOR_DEBUG true' App/Info.plist
           GUARD="$GITHUB_WORKSPACE/apps/host/src/request-guard.ts"
           perl -0pi -e 's/(header === undefined \|\| header === "")(\) return true;\n  const url = URL)/$1 || header === "capacitor:\/\/localhost"$2/' "$GUARD"
           grep -n 'capacitor://localhost' "$GUARD"
