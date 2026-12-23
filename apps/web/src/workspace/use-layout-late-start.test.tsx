@@ -1,11 +1,12 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import type { HcConnection } from "@doriface/client";
+import type { HcConnection, TerminalStream } from "@doriface/client";
 import type { JsonObject, JsonValue, Terminal, TerminalRunParams } from "@doriface/protocol";
 import { docSpaces, LayoutDoc, panesOf, tabsOf } from "@doriface/protocol/layout";
 import { ToastProvider } from "@doriface/ui";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { noteViewSize } from "../terminal/opening-attach.ts";
 import { adoptLoose } from "./layout-model.ts";
 import { type Layout, useLayout } from "./use-layout.ts";
 import type { MachineLayout } from "./use-layout-docs.ts";
@@ -30,6 +31,8 @@ afterAll(async () => {
 
 beforeEach(() => {
   localStorage.clear();
+  // A page that has shown a terminal, as every page has by its second: each run then sends its attach along (#4695).
+  noteViewSize(80, 24);
   root = createRoot(document.createElement("div"));
 });
 
@@ -99,6 +102,8 @@ async function openPage() {
       asked.push(answer);
       return answer.promise;
     },
+    // No view here takes the attach a run sends along, so it stays unanswered.
+    attach: () => Promise.withResolvers<TerminalStream>().promise,
   } as unknown as HcConnection;
   let listed: readonly Terminal[] = [];
   let layout: Layout | undefined;
