@@ -35,7 +35,7 @@ const SECTIONS: readonly Section[] = [
       { key: "win-arm64.exe", label: "ARM64 (Snapdragon)" },
     ],
     notYet: {
-      text: "On Windows on ARM, take the x64 app. The ARM64 app cannot open this computer's own terminal yet.",
+      text: "On Windows on ARM, take the x64 app. The ARM64 app cannot open this computer's own terminal yet, only those of other computers.",
       issue: 4744,
     },
   },

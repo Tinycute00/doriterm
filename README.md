@@ -129,7 +129,7 @@ host: Settings > This device > Update channel picks Stable or Beta.
 
 **On Windows, take the x64 installer, on Windows on ARM too**: Windows runs the x64 app there, terminals included. The
 [arm64 installer](https://get.doriterm.com/dl/win-arm64.exe) requires an ARM64 machine, and its app cannot open this
-computer's own terminal yet ([#4744](https://github.com/sisyphuslabs/doriterm/issues/4744)).
+computer's own terminal yet, only those of other computers ([#4744](https://github.com/sisyphuslabs/doriterm/issues/4744)).
 
 The desktop app starts a host on the computer it runs on, so that computer's terminals appear as soon as it opens.
 
