@@ -1,0 +1,49 @@
+name: QA brew
+on:
+  push:
+    branches: ["qa/v0.1.142-brew"]
+permissions:
+  contents: read
+env:
+  V: "0.1.142"
+  PREV_TAP: e9722408a771c82bd729ef5e23a017b1172349dc
+  HOMEBREW_NO_AUTO_UPDATE: "1"
+  HOMEBREW_NO_INSTALL_CLEANUP: "1"
+defaults: { run: { shell: bash } }
+jobs:
+  official:
+    strategy: { fail-fast: false, matrix: { runner: [macos-15, macos-15-intel] } }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - name: The official command on a clean machine, and a start
+        run: |
+          test ! -e /Applications/Doriterm.app; brew install --cask code-yeongyu/tap/doriterm
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' /Applications/Doriterm.app/Contents/Info.plist)" = "$V"
+          spctl -a -vv /Applications/Doriterm.app 2>&1 | grep "source=Notarized Developer ID"
+          xattr -dr com.apple.quarantine /Applications/Doriterm.app; open /Applications/Doriterm.app; sleep 12; pgrep -f /Applications/Doriterm.app/Contents/MacOS/Doriterm >/dev/null
+          echo "BREW official PASS $V $(uname -m), app runs"
+  extra:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-15, way: upgrade }
+          - { runner: macos-15-intel, way: upgrade }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    env: { WAY: "${{ matrix.way }}" }
+    steps:
+      - name: Another way to install, red when it fails
+        run: |
+          set +e
+          ver() { /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' /Applications/Doriterm.app/Contents/Info.plist 2>/dev/null; }
+          case "$WAY" in
+            upgrade)
+              brew tap code-yeongyu/tap; T=$(brew --repository code-yeongyu/tap); NEW=$(git -C "$T" rev-parse HEAD); git -C "$T" fetch -q --unshallow 2>/dev/null
+              git -C "$T" checkout -q "$PREV_TAP"; brew install --cask code-yeongyu/tap/doriterm; FROM=$(ver); git -C "$T" checkout -q "$NEW"; brew upgrade --cask doriterm; WAY="upgrade from ${FROM:-nothing}" ;;
+            short-name) brew tap code-yeongyu/tap; brew install --cask doriterm ;;
+            trust-first) brew trust code-yeongyu/tap; brew tap code-yeongyu/tap; brew install --cask doriterm ;;
+          esac
+          if [ "$(ver)" = "$V" ]; then R=PASS; else R="FAIL (installed: $(ver))"; fi
+          echo "EXTRA $WAY $(uname -m): $R" | tee -a "$GITHUB_STEP_SUMMARY"; [[ "$R" = PASS ]]
