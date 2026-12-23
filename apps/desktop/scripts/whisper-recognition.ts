@@ -147,7 +147,7 @@ const plain = sentences.filter(({ text }) => isPlain(text));
 const every = Math.floor(plain.length / COUNT);
 const chosen = all === "--all" ? sentences : plain.filter((_, index) => index % every === 0).slice(0, COUNT);
 // One at a time, as a person dictates: the times count.
-const counts = ["4", "4 high", "3 high", "2"];
+const counts = ["3 high", "3"];
 const turns = chosen.flatMap(({ name, text }, index) =>
   counts.map((_, turn) => ({ name, text, threads: counts[(index + turn) % counts.length] ?? "4" })),
 );

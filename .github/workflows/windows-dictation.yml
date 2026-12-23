@@ -35,14 +35,17 @@ concurrency:
 
 jobs:
   addon:
-    name: Addon (${{ matrix.arch }})
+    name: Addon (${{ matrix.arch }}, pass ${{ matrix.pass }})
     if: ${{ !github.event.pull_request.draft }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { arch: x64, runner: windows-2025 }
-          - { arch: arm64, runner: windows-11-arm }
+          - { arch: arm64, runner: windows-11-arm, pass: 1 }
+          - { arch: arm64, runner: windows-11-arm, pass: 2 }
+          - { arch: arm64, runner: windows-11-arm, pass: 3 }
+          - { arch: arm64, runner: windows-11-arm, pass: 4 }
+          - { arch: arm64, runner: windows-11-arm, pass: 5 }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     defaults:
