@@ -1,3 +1,0 @@
-### Workspace
-
-- A split that takes a while to start no longer moves the keyboard out of the field you are typing in.
