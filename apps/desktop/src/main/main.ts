@@ -33,6 +33,7 @@ import { storageDirToPin } from "../config/storage.ts";
 import { restorePlacement } from "../config/window-state.ts";
 import { launchBackground, secureWebPreferences, windowOptions } from "../config/window.ts";
 import { Channel, parsePlatform } from "../shared/bridge.ts";
+import { AppImageKeeper } from "./appimage-keeper.ts";
 import { lastWindowClosed, saveRunInBackground, savedRunInBackground } from "./background.ts";
 import { openDeepLink, routeDeepLinksTo, takePairingLink } from "./deep-link.ts";
 import { DictationHost } from "./dictation.ts";
@@ -221,6 +222,9 @@ function updateOrigin(): string {
   return override !== undefined && UPDATE_ORIGINS.includes(override) ? override : UPDATE_ORIGIN;
 }
 
+/** Linux: the AppImage this app runs from, kept through its updates. */
+let appImageKeeper: AppImageKeeper | undefined;
+
 function createWindow(path: string): BrowserWindow {
   const placementFile = savedFile("window-placement.json");
   const workAreas = screen.getAllDisplays().map((display) => display.workArea);
@@ -252,6 +256,7 @@ function createWindow(path: string): BrowserWindow {
   };
   window.webContents.on("did-start-loading", dropForwards);
   window.webContents.on("render-process-gone", dropForwards);
+  window.webContents.once("did-finish-load", () => appImageKeeper?.started());
   // A page reload or crash drops the panes it drew; their views go with them.
   window.webContents.on("did-start-loading", () => browserViews.closeAll());
   window.on("closed", () => {
@@ -379,6 +384,13 @@ function ready(): void {
     notice: notify,
     timer: realTimer,
   });
+  const appImage = platform === "linux" ? process.env["APPIMAGE"] : undefined;
+  if (app.isPackaged && appImage !== undefined && appImage !== "") {
+    appImageKeeper = new AppImageKeeper({ appImage, record: savedFile("appimage-update.json"), log: console.log });
+    appImageKeeper.launched();
+    // electron-updater deletes and replaces the file this names.
+    process.env["APPIMAGE"] = appImageKeeper.appImage;
+  }
   const updates =
     app.isPackaged && existsSync(join(process.resourcesPath, "app-update.yml")) && updatesOn(process.env)
       ? new UpdateWatch(electronUpdater.autoUpdater, {
@@ -386,6 +398,7 @@ function ready(): void {
           channel: savedUpdateChannel(),
           origin: feedOrigin,
           verify: (update) => verifyDownloadedUpdate({ origin: feedOrigin, update, fetcher: (url) => net.fetch(url) }),
+          keeper: appImageKeeper,
           // electron-updater has already pointed Squirrel.Mac at the downloaded file; this starts its fetch.
           ...(platform === "darwin" ? { stage: () => squirrel.checkForUpdates() } : {}),
           onReady: ({ version }) => {

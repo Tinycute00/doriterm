@@ -75,6 +75,12 @@ export const realTimer: StartTimer = (run, ms) => {
   return () => clearTimeout(handle);
 };
 
+/** What keeps the installed app through an install that may break off. */
+export interface Keeper {
+  readonly keep: (file: string) => void;
+  readonly restore: () => void;
+}
+
 export interface WatchOptions {
   readonly currentVersion: string;
   readonly channel: UpdateChannel;
@@ -85,6 +91,8 @@ export interface WatchOptions {
   /** Hears each step an update reached, once per entry into it: never its version or its error's words. */
   readonly report?: (attributes: UpdateResultAttributes) => void;
   readonly timer?: StartTimer;
+  /** Linux: keeps the installed AppImage through its install (appimage-keeper.ts); `keep` throws to refuse one. */
+  readonly keeper?: Keeper | undefined;
   /** Resolves only for a download that matches its release's signed checksums (update-verify.ts). */
   readonly verify: (update: DownloadedUpdate) => Promise<void>;
   /**
@@ -116,6 +124,8 @@ export class UpdateWatch {
   #channel: UpdateChannel;
   #cancelStall: () => void = () => undefined;
   #installing = false;
+  /** Inside electron-updater's quitAndInstall, with an app that is kept. */
+  #starting = false;
   /** The finished download being checked against its release's signed checksums; nothing else starts meanwhile. */
   #verifying: DownloadedUpdate | undefined;
   /** The download that passed that check and is what quitAndInstall installs. */
@@ -201,7 +211,8 @@ export class UpdateWatch {
     });
     updater.on("update-downloaded", (info) => void this.#downloaded(info.version, info.downloadedFile));
     updater.on("error", (error) => {
-      if (this.#status.state === "downloading") this.#fail("download", error.message);
+      if (this.#starting) this.#refused(error.message);
+      else if (this.#status.state === "downloading") this.#fail("download", error.message);
       else if (this.#status.state === "checking") this.#fail("check", error.message);
       else this.#options.log(`update: ${error.message}`);
     });
@@ -300,6 +311,14 @@ export class UpdateWatch {
    */
   install(quietly = false): boolean {
     if (this.#status.state !== "ready" || this.#installing) return false;
+    const { keeper } = this.#options;
+    if (keeper !== undefined) {
+      const started = this.#keeping(keeper, () =>
+        quietly ? this.#updater.quitAndInstall(true, true) : this.#updater.quitAndInstall(),
+      );
+      if (started) this.#report("installed");
+      return started;
+    }
     this.#installing = true;
     this.#report("installed");
     if (quietly) this.#updater.quitAndInstall(true, true);
@@ -308,11 +327,42 @@ export class UpdateWatch {
   }
 
   /**
+   * Installs over an app that is kept; whether the install started. electron-updater answers a refusal with its error
+   * event before quitAndInstall returns, and a throw counts as one too.
+   */
+  #keeping(keeper: Keeper, quitAndInstall: () => void): boolean {
+    this.#installing = true;
+    this.#starting = true;
+    try {
+      if (this.#staged !== undefined) keeper.keep(this.#staged.file);
+      quitAndInstall();
+    } catch (error) {
+      // A refusal it had already told of by its event is not told twice.
+      if (this.#installing) this.#refused(error instanceof Error ? error.message : String(error));
+    } finally {
+      this.#starting = false;
+    }
+    if (!this.#installing) keeper.restore();
+    return this.#installing;
+  }
+
+  /** The app was not replaced: the release can be asked for again. */
+  #refused(message: string): void {
+    this.#installing = false;
+    this.#options.log(`update install: ${message}`);
+  }
+
+  /**
    * The app is quitting with `exitCode`: a verified update not yet installed installs now, silently and without
    * relaunching, as electron-updater's own quit handler would (only on a normal exit).
    */
   quitting(exitCode: number): void {
     if (this.#status.state !== "ready" || this.#installing || exitCode !== 0) return;
+    const { keeper } = this.#options;
+    if (keeper !== undefined) {
+      this.#keeping(keeper, () => this.#updater.quitAndInstall(true, false));
+      return;
+    }
     this.#installing = true;
     this.#updater.quitAndInstall(true, false);
   }

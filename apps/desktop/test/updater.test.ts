@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { releasePublicKey, signRelease } from "@doriface/crypto";
-import { isBelow, STALL_MS, type Updater, UpdateWatch } from "../src/main/updater.ts";
+import { isBelow, STALL_MS, type Updater, UpdateWatch, type WatchOptions } from "../src/main/updater.ts";
 import { verifyDownloadedUpdate } from "../src/main/update-verify.ts";
 
 /** electron-updater's autoUpdater as far as the watch uses it: its events are fired by hand. */
@@ -67,6 +67,7 @@ function watch(
   check?: () => Promise<unknown>,
   verify: (update: Downloaded) => Promise<void> = async () => undefined,
   stage?: () => void,
+  keeper?: WatchOptions["keeper"],
 ) {
   const fake = fakeUpdater(check);
   const timer = manualTimer();
@@ -94,6 +95,7 @@ function watch(
       await verify(update);
     },
     ...(stage === undefined ? {} : { stage }),
+    keeper,
   });
   return { ...fake, timer, statuses, ready, logged, reports, updates, verified, entered };
 }
@@ -171,6 +173,42 @@ describe("UpdateWatch", () => {
     expect(w.updates.install()).toBe(false);
     expect(w.calls.installs).toBe(1);
     expect(w.reports.filter((report) => report.endsWith("installed"))).toEqual(["stable installed"]);
+  });
+
+  test("the installed app is kept before the installer runs and put back when it refuses; one that cannot be kept is not installed (#5055)", async () => {
+    const steps: string[] = [];
+    let room = true;
+    const w = watch("0.1.16", undefined, undefined, undefined, {
+      keep: (file) => {
+        steps.push(`keep for ${file}`);
+        if (!room) throw new Error("The update needs 200 MB free in /apps.");
+      },
+      restore: () => steps.push("restore"),
+    });
+    const quitAndInstall = w.updater.quitAndInstall.bind(w.updater);
+    let refusing = true;
+    w.updater.quitAndInstall = (...args) => {
+      steps.push("install");
+      quitAndInstall(...args);
+      if (refusing) w.emit("error", new Error("mv failed"));
+    };
+    w.updates.start();
+    w.emit("update-available", { version: "0.1.17" });
+    const ready = w.entered("ready");
+    w.emit("update-downloaded", DOWNLOADED);
+    await ready;
+    const kept = `keep for ${DOWNLOADED.downloadedFile}`;
+    expect(w.updates.install()).toBe(false);
+    expect(steps.splice(0)).toEqual([kept, "install", "restore"]);
+    room = false;
+    expect(w.updates.install()).toBe(false);
+    expect(steps.splice(0)).toEqual([kept, "restore"]);
+    expect(w.logged.at(-1)).toBe("update install: The update needs 200 MB free in /apps.");
+    expect(w.updates.ready).toEqual({ version: "0.1.17" });
+    room = true;
+    refusing = false;
+    w.updates.quitting(0);
+    expect(steps).toEqual([kept, "install"]);
   });
 
   test("a check that fails has its own line, once, and the next check runs again", async () => {

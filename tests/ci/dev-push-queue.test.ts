@@ -270,6 +270,7 @@ test("a draft pull request runs no job and reports no merge check; ready for rev
     "react-doctor.yml",
     "render-bench.yml",
     "review-evidence.yml",
+    "update-rehearsal.yml",
     "via-cleanup.yml",
     "windows-dictation.yml",
   ]);
