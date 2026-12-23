@@ -9,7 +9,7 @@ import { viewOf } from "@doriface/mesh";
 import { MeshStore } from "../state/mesh.ts";
 import { CLIENT_ADMISSION_FORMAT, READY } from "./format-readiness.ts";
 import { HostSync } from "./host-sync.ts";
-import { FakeClock, seededRandom } from "./testing/fake-clock.ts";
+import { FakeClock, seededRandom, settle } from "./testing/fake-clock.ts";
 import { meshOf, type Peer, peer, storeOf } from "./testing/mesh-peers.ts";
 
 /** A host's own sync over `store`, where every dial is recorded and fails: what matters is what it reads of the mesh. */
@@ -136,6 +136,29 @@ describe("a join after this host left its mesh (#4840)", () => {
     expect(meshOfSync()).toBeUndefined();
     removed.reject(new Error("herdr kept one"));
     await expect(leaving).rejects.toThrow("herdr kept one");
+    expect(meshOfSync()).toBe(nextMesh);
+    expect(sync.gossip?.session(c.signPub)).toBeDefined();
+    await sync.stop();
+  });
+
+  test("waits for the first leave's removal even when that mesh was joined and left meanwhile", async () => {
+    const { c, sync, meshOfSync, nextMesh, left, joined } = leavingHost();
+    const removed = Promise.withResolvers<void>();
+    const order: string[] = [];
+    left();
+    const first = sync.leave(() => removed.promise.then(() => void order.push("first removal")));
+    joined();
+    sync.adopt(keptSession(c.machine.identity.noise.publicKey, false));
+    left();
+    const second = sync.leave(() => Promise.resolve(void order.push("second removal")));
+    await settle();
+    joined();
+    sync.adopt(keptSession(c.machine.identity.noise.publicKey, false));
+    await settle();
+    expect(meshOfSync()).toBeUndefined();
+    removed.resolve();
+    await Promise.all([first, second]);
+    expect(order).toEqual(["first removal", "second removal"]);
     expect(meshOfSync()).toBe(nextMesh);
     expect(sync.gossip?.session(c.signPub)).toBeDefined();
     await sync.stop();

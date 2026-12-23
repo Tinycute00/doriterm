@@ -68,8 +68,10 @@ export class HostSync {
   #droppedAt: number | undefined;
   #running: HostRuntime | undefined;
   #stopped = false;
-  #leaving = false;
-  /** Sessions handed over while this host was still leaving its last mesh. */
+  /** Leaves not over yet, and the end of the latest one. */
+  #leaves = 0;
+  #left: Promise<void> = Promise.resolve();
+  /** Sessions handed over while this host was still leaving a mesh. */
   readonly #joined: SecureLink[] = [];
   readonly #stopPasses: () => void;
 
@@ -94,7 +96,7 @@ export class HostSync {
 
   /** The running mesh (sync, reconciler, lines) once this host has a mesh.json. */
   get runtime(): MeshRuntime | undefined {
-    return this.#leaving ? undefined : this.#running?.runtime;
+    return this.#leaves > 0 ? undefined : this.#running?.runtime;
   }
 
   /**
@@ -146,7 +148,7 @@ export class HostSync {
 
   #sync(secure: SecureLink | undefined): void {
     if (this.#stopped) return;
-    if (this.#leaving) {
+    if (this.#leaves > 0) {
       if (secure !== undefined) this.#joined.push(secure);
       return;
     }
@@ -220,19 +222,24 @@ export class HostSync {
 
   /**
    * This host left its mesh (mesh.json is gone): `remove` takes that mesh's machines out of the core, then what ran for
-   * it ends. A join that lands meanwhile starts its sync only then: `remove` takes out every mesh machine it finds.
+   * it ends. `remove` takes out every mesh machine it finds, so a leave waits for the one before it, and a join starts
+   * its sync only once every leave is over.
    */
   leave(remove: () => Promise<void>): Promise<void> {
-    this.#leaving = true;
-    return remove()
+    this.#leaves += 1;
+    const leaving = this.#left
+      .then(remove)
       .finally(() => this.#running?.stop())
       .finally(() => {
         this.#running = undefined;
         this.#seen.clear();
-        this.#leaving = false;
+        this.#leaves -= 1;
+        if (this.#leaves > 0) return;
         for (const secure of this.#joined.splice(0)) this.#sync(secure);
         this.#sync(undefined);
       });
+    this.#left = leaving.catch(() => undefined);
+    return leaving;
   }
 
   async stop(): Promise<void> {
