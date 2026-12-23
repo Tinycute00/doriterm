@@ -19,7 +19,7 @@ export const SDK_ROOT = join(import.meta.dir, "..", "..");
 const SHIPPED = ["endpoint/**/*.ts", "src/**/*.ts", "schema/hc.openrpc.json"].map(
   (pattern) => new Bun.Glob(pattern),
 );
-const MIN_BUN: readonly [number, number] = [1, 4];
+const MIN_BUN: readonly [number, number] = [1, 5];
 
 const shippedFiles = async (root: string): Promise<readonly string[]> =>
   (await walk(root, skipper([])))

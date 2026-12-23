@@ -87,8 +87,8 @@ const rosterOf = (saved: unknown, selected: MemberTarget): readonly MemberTarget
   return selected.hostId === "" ? others : [selected, ...others];
 };
 
-/** Whether this is a dev build (vite dev): only a dev build may name another relay or switch to the loopback gateway. */
-export const DEV_BUILD: boolean = import.meta.env.DEV === true;
+// Bun 1.5 sets DEV in test mode. Only a development build may use a saved custom relay or the loopback gateway.
+export const DEV_BUILD: boolean = import.meta.env.DEV === true && import.meta.env.MODE !== "test";
 
 /** The settings a build may use: a release build always reaches the production relay, whatever relay was saved. */
 export function lockRelay(settings: ConnectionSettings, devBuild: boolean = DEV_BUILD): ConnectionSettings {

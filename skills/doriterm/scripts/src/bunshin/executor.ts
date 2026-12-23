@@ -20,7 +20,7 @@ export type ExecutorOptions = {
   readonly report?: ((error: unknown) => void) | undefined;
 };
 
-/** The install found no Bun 1.4 or newer: the one failure that moves a machine to the caller side. */
+/** The install found no Bun 1.5 or newer: the one failure that moves a machine to the caller side. */
 export const isNoBun = (error: unknown): boolean =>
   error instanceof CapabilityUnavailableError && error.capability === "executor";
 

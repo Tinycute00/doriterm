@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { connect } from "../sdk.ts";
 import { doritermSurface } from "../surface/index.ts";
 import { runCli } from "../vendor/surface/cli.ts";
+import { parseFlags } from "../vendor/surface/flags.ts";
 import { mcpHandler, type Connection } from "../vendor/surface/mcp.ts";
 import { fakeCore, space, tab } from "./support/fake-core.ts";
 
@@ -109,6 +110,19 @@ const cli = async (argv: readonly string[]) => {
 };
 
 describe("the SDK as a command line", () => {
+  test("a one-line scalar input accepts its single positional token", async () => {
+    const parsed = await parseFlags(
+      {
+        type: "object",
+        properties: { token: { type: "string" } },
+        required: ["token"],
+      },
+      ["one-line-token"],
+      async () => "",
+    );
+    expect(parsed.input).toEqual({ token: "one-line-token" });
+  });
+
   test("commands are kebab-case like their flags, and help lists them that way", async () => {
     const done = await cli(["workspace", "ensure-space", "--name", "agent-dori", "--dry-run"]);
     expect(done.err).toBe("");

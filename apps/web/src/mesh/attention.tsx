@@ -1,6 +1,6 @@
 import type { MeshPendingJoin, MeshRemovedStatus, MeshStatus, MeshStuckReason } from "@doriface/protocol";
 import { Button, Fingerprint, Notice, SettingRow, cn } from "@doriface/ui";
-import { rowValueClass } from "../settings/settings-layout.tsx";
+import { rowValueClass } from "../settings/row-classes.ts";
 import { formatAge } from "../workspace/model.ts";
 import { type Disagreement, approvalConsequence, pendingAnswer } from "./groups.ts";
 import { refusalText, settledText } from "./join-answer-text.ts";

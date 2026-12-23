@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { MATERIAL_CSS, MICA_MIN_BUILD, windowMaterial } from "../src/config/window-material.ts";
+import { materialCss, MICA_MIN_BUILD, windowMaterial } from "../src/config/window-material.ts";
+
+const MATERIAL_CSS = materialCss(72);
 import { DEFAULT_WINDOW_SIZE, secureWebPreferences, windowOptions } from "../src/config/window.ts";
 
 const plain = { reduceTransparency: false, forcedColors: false };

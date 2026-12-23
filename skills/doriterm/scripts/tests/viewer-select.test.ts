@@ -41,14 +41,14 @@ test("a backwards or zero range, or an image, is refused", async () => {
   const viewer = window();
   const code = await viewer.open("/srv/a.txt");
   const image = await viewer.open("/srv/a.png");
-  expect(viewer.select(code.pane, { startLine: 3, endLine: 2 })).rejects.toMatchObject({
+  await expect(viewer.select(code.pane, { startLine: 3, endLine: 2 })).rejects.toMatchObject({
     code: "usage",
   });
-  expect(viewer.copy(code.pane, { startLine: 0, endLine: 1 })).rejects.toMatchObject({
+  await expect(viewer.copy(code.pane, { startLine: 0, endLine: 1 })).rejects.toMatchObject({
     code: "usage",
   });
-  expect(viewer.select(image.pane, { startLine: 1, endLine: 1 })).rejects.toMatchObject({
+  await expect(viewer.select(image.pane, { startLine: 1, endLine: 1 })).rejects.toMatchObject({
     code: "unsupported",
   });
-  expect(viewer.copy(image.pane)).rejects.toMatchObject({ code: "unsupported" });
+  await expect(viewer.copy(image.pane)).rejects.toMatchObject({ code: "unsupported" });
 });

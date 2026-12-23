@@ -60,5 +60,5 @@ test("without beside the diff gets its own tab; a path outside the work tree is 
   expect(JSON.stringify(await core.rpc("doc.get", { name: "herdr-app" }))).toContain(
     '"name":"a.txt"',
   );
-  expect(show("/etc/passwd")).rejects.toMatchObject({ code: "usage" });
+  await expect(show("/etc/passwd")).rejects.toMatchObject({ code: "usage" });
 });

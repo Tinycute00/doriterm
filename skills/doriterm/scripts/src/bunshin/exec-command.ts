@@ -22,8 +22,7 @@ export class TerminalInvokeError extends BunshinError {
 }
 
 export type ExecStatus =
-  | { readonly kind: "exited"; readonly exitCode: number }
-  | { readonly kind: "timed_out" };
+  { readonly kind: "exited"; readonly exitCode: number } | { readonly kind: "timed_out" };
 
 export type ExecResult = {
   readonly stdout: string;

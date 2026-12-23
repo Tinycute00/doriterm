@@ -14,12 +14,15 @@ const launchTheme = resolveTheme(BUILTIN_PALETTES.nord);
 /**
  * The version this build is (#1556): DORIFACE_BUILD_VERSION when a build is given one (release.yml's desktop job sets
  * it to the version .github/scripts/release-version.ts resolved, prerelease included), else apps/desktop/package.json's,
- * which every release tag must match. The host picks its HOST_VERSION the same way (apps/host/src/host-types.ts).
+ * which every release tag must match. The host picks its HOST_VERSION the same way (apps/host/src/host-types.ts). A
+ * deploy names its commit and no version: it is dev after that release, so it says X.Y.Z-dev and not the release (#4697).
  */
+const declaredVersion = (
+  JSON.parse(readFileSync(new URL("../desktop/package.json", import.meta.url), "utf8")) as { version: string }
+).version;
 const buildVersion: string =
   process.env["DORIFACE_BUILD_VERSION"] ||
-  (JSON.parse(readFileSync(new URL("../desktop/package.json", import.meta.url), "utf8")) as { version: string })
-    .version;
+  (process.env["DORIFACE_BUILD_COMMIT"] ? `${declaredVersion}-dev` : declaredVersion);
 
 /**
  * The web app manifest. `version` is not a standard member, so browsers ignore it, but the manifest already ships with
@@ -120,6 +123,8 @@ export default defineConfig({
       includeAssets: ["icon.svg", "favicon.svg", "favicon-16.png", "favicon-32.png", "apple-touch-icon.png"],
       manifest,
       injectManifest: {
+        // Register a classic worker with all imports bundled into sw.js.
+        rollupFormat: "iife",
         globPatterns: ["**/*.{js,css,html,svg,png,wasm,woff2}"],
         // Shiki's grammars and themes (hundreds of chunks, one per language) are not precached: sw.ts keeps each the
         // first time a file in that language opens (src/pwa/code-chunks.ts).

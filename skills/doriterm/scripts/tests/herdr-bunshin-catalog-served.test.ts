@@ -137,6 +137,6 @@ describe("listTools and tool() give exactly what is served", () => {
       true,
       true,
     ]);
-    expect(String(refused[1])).toContain("Bun 1.4");
+    expect(String(refused[1])).toContain("Bun 1.5");
   });
 });

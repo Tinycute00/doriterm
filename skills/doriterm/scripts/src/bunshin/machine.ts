@@ -45,7 +45,7 @@ const noExecutor = (name: string): CapabilityUnavailableError =>
   direct(
     new CapabilityUnavailableError(
       name,
-      "it needs the executor, which runs only where Bun 1.4 or newer is installed",
+      "it needs the executor, which runs only where Bun 1.5 or newer is installed",
     ),
   );
 

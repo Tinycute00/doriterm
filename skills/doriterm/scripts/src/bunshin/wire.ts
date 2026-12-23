@@ -159,8 +159,7 @@ export type WorkerInfo = {
 };
 
 export type Outcome =
-  | { readonly state: "in-flight" }
-  | { readonly state: "terminal"; readonly settled: Settled };
+  { readonly state: "in-flight" } | { readonly state: "terminal"; readonly settled: Settled };
 
 export type Settled =
   | { readonly ok: true; readonly result: unknown }

@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { type Browser, devices, type Locator, type Page } from "@playwright/test";
 import { agentRow, IDLE_SHELL } from "./agents.ts";
 import { E2E_HOST_PORT, E2E_TOKEN } from "./config.ts";
+import { countPanes } from "./core-tabs.ts";
 import { getCoreDoc } from "./core-doc.ts";
 import { expect, laidOutBox, opened, test, pressNewTab } from "./fixtures.ts";
 import { routeHcSocket } from "./hc-socket.ts";
@@ -52,12 +53,7 @@ function panesIn(id: string): number {
   const tab = saved()
     .flatMap((space) => space.tabs ?? [])
     .find((each) => each.id === id);
-  const count = (node: unknown): number => {
-    if (typeof node !== "object" || node === null) return 0;
-    const children = (node as { children?: unknown[] }).children;
-    return Array.isArray(children) ? children.reduce<number>((sum, child) => sum + count(child), 0) : 1;
-  };
-  return count(tab?.root);
+  return countPanes(tab?.root);
 }
 
 /** Whether hc still lists the terminal live. */
@@ -340,6 +336,8 @@ test("6 (B, D): every tab has its close button, so selecting one resizes no tab;
   await page.goto("/");
   await spaceRow(page, "beta").click();
   await tabBar(page).filter({ hasText: "b-one" }).click();
+  await expect(tabItem(page, "b-one")).toHaveAttribute("role", "presentation");
+  await expect(tabItem(page, "b-one").getByRole("tab", { name: "b-one" })).toHaveCount(1);
   await expect(tabItem(page, "b-one").getByRole("button", { name: /^Close / })).toHaveCount(1);
   await expect(tabItem(page, "b-two").getByRole("button", { name: /^Close / })).toHaveCount(1);
   const widths = async (): Promise<number[]> =>

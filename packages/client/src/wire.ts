@@ -45,9 +45,9 @@ export class Wire {
   readonly #channels = new Map<number, ChannelHandler>();
   readonly #helloSettle: PromiseWithResolvers<HelloResult>;
   readonly #linkListeners: readonly Unsubscribe[];
-  readonly #rpcBatch: Uint8Array[] = [];
-  #rpcBatchBytes = 0;
-  #rpcFlushScheduled = false;
+  readonly #batch: Uint8Array[] = [];
+  #batchBytes = 0;
+  #flushScheduled = false;
   #framed = false;
   #closeState: { readonly error: Error | undefined } | undefined;
 
@@ -82,19 +82,20 @@ export class Wire {
     this.sendBytes(encodeFrame(channel, kind, payload));
   }
 
-  /** Sends bytes that already form whole frames. Preserves exact order relative to queued microtask RPC frames. */
-  sendBytes(bytes: Uint8Array): void {
+  /** Sends bytes that already form whole frames. Preserves exact order relative to queued credits and RPCs. */
+  sendBytes(bytes: Uint8Array, timing: "immediate" | "microtask" = "immediate"): void {
+    if (timing === "microtask") return this.#enqueue(bytes);
     if (this.#closeState !== undefined) throw new HcConnectionClosedError("connection is closed");
-    if (this.#rpcBatch.length === 0) {
+    if (this.#batch.length === 0) {
       this.#writeLink(bytes);
       return;
     }
-    if (this.#rpcBatchBytes + bytes.byteLength <= MAX_COALESCED_RPC_BYTES) {
-      const combined = this.#takeRpcBatch(bytes);
+    if (this.#batchBytes + bytes.byteLength <= MAX_COALESCED_RPC_BYTES) {
+      const combined = this.#takeBatch(bytes);
       this.#writeLink(combined);
       return;
     }
-    this.#flushRpcBatch();
+    this.#flushBatch();
     if (this.#closeState !== undefined) throw new HcConnectionClosedError("connection is closed");
     this.#writeLink(bytes);
   }
@@ -117,23 +118,27 @@ export class Wire {
    * turn into a single link write up to {@link MAX_COALESCED_RPC_BYTES}.
    */
   sendRpc(text: string): void {
+    this.#enqueue(encodeFrame(RPC_CHANNEL, FrameKind.Data, utf8.encode(text)));
+  }
+
+  /** Credits and RPCs on this wire can share a write. Input drains them in order before the turn ends. */
+  #enqueue(frame: Uint8Array): void {
     if (this.#closeState !== undefined) throw new HcConnectionClosedError("connection is closed");
-    const frame = encodeFrame(RPC_CHANNEL, FrameKind.Data, utf8.encode(text));
-    if (this.#rpcBatch.length > 0 && this.#rpcBatchBytes + frame.byteLength > MAX_COALESCED_RPC_BYTES) {
-      this.#flushRpcBatch();
+    if (this.#batch.length > 0 && this.#batchBytes + frame.byteLength > MAX_COALESCED_RPC_BYTES) {
+      this.#flushBatch();
       if (this.#closeState !== undefined) throw new HcConnectionClosedError("connection is closed");
     }
     if (frame.byteLength >= MAX_COALESCED_RPC_BYTES) {
       this.sendBytes(frame);
       return;
     }
-    this.#rpcBatch.push(frame);
-    this.#rpcBatchBytes += frame.byteLength;
-    if (!this.#rpcFlushScheduled) {
-      this.#rpcFlushScheduled = true;
+    this.#batch.push(frame);
+    this.#batchBytes += frame.byteLength;
+    if (!this.#flushScheduled) {
+      this.#flushScheduled = true;
       queueMicrotask(() => {
-        this.#rpcFlushScheduled = false;
-        this.#flushRpcSafely();
+        this.#flushScheduled = false;
+        this.#flushSafely();
       });
     }
   }
@@ -244,10 +249,10 @@ export class Wire {
     }
   }
 
-  #takeRpcBatch(tail?: Uint8Array): Uint8Array {
-    const chunks = this.#rpcBatch.splice(0);
-    const total = this.#rpcBatchBytes + (tail?.byteLength ?? 0);
-    this.#rpcBatchBytes = 0;
+  #takeBatch(tail?: Uint8Array): Uint8Array {
+    const chunks = this.#batch.splice(0);
+    const total = this.#batchBytes + (tail?.byteLength ?? 0);
+    this.#batchBytes = 0;
     if (tail === undefined && chunks.length === 1 && chunks[0] !== undefined) return chunks[0];
     const out = new Uint8Array(total);
     let offset = 0;
@@ -259,14 +264,14 @@ export class Wire {
     return out;
   }
 
-  #flushRpcBatch(): void {
-    if (this.#closeState !== undefined || this.#rpcBatch.length === 0) return;
-    this.#writeLink(this.#takeRpcBatch());
+  #flushBatch(): void {
+    if (this.#closeState !== undefined || this.#batch.length === 0) return;
+    this.#writeLink(this.#takeBatch());
   }
 
-  #flushRpcSafely(): void {
+  #flushSafely(): void {
     try {
-      this.#flushRpcBatch();
+      this.#flushBatch();
     } catch (error) {
       if (!(error instanceof HcConnectionClosedError)) throw error;
     }
@@ -275,8 +280,8 @@ export class Wire {
   #shutdown(error: Error | undefined): void {
     if (this.#closeState !== undefined) return;
     this.#closeState = { error };
-    this.#rpcBatch.length = 0;
-    this.#rpcBatchBytes = 0;
+    this.#batch.length = 0;
+    this.#batchBytes = 0;
     for (const unsubscribe of this.#linkListeners) unsubscribe();
     const reason = error ?? new HcConnectionClosedError("connection closed");
     this.#helloSettle.reject(reason);

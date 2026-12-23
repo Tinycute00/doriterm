@@ -32,7 +32,7 @@ export type FleetEventsDeps = {
 const noExecutor = (alias: string): CapabilityUnavailableError =>
   new CapabilityUnavailableError(
     `events:${alias}`,
-    "job and message events come from the executor, which runs only where Bun 1.4 or newer is installed; this machine sends none",
+    "job and message events come from the executor, which runs only where Bun 1.5 or newer is installed; this machine sends none",
   );
 
 const closeAll = (callbacks: readonly (() => void)[]): void => {

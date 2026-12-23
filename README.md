@@ -102,16 +102,24 @@ app; and the **relay** between them, which is already deployed. The shortest pat
 ### The desktop app
 
 [get.doriterm.com](https://get.doriterm.com) carries the app for every supported platform, one link each that always
-answers with the current release (every release is also on [GitHub Releases](https://github.com/sisyphuslabs/doriterm/releases/latest)):
+answers with the current release:
 
 | Platform                          | Download                                                                                                                                                                                                                                           |
 | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | macOS, Apple silicon              | [dmg](https://get.doriterm.com/dl/mac-arm64.dmg), [zip](https://get.doriterm.com/dl/mac-arm64.zip)                                                                                                                                                 |
 | macOS, Intel                      | [dmg](https://get.doriterm.com/dl/mac-x64.dmg), [zip](https://get.doriterm.com/dl/mac-x64.zip)                                                                                                                                                     |
 | Windows, Intel or AMD (x64)       | [x64 installer](https://get.doriterm.com/dl/win-x64.exe)                                                                                                                                                                                           |
-| Windows on ARM (arm64)            | [arm64 installer](https://get.doriterm.com/dl/win-arm64.exe)                                                                                                                                                                                       |
+| Windows on ARM (arm64)            | [x64 installer](https://get.doriterm.com/dl/win-x64.exe)                                                                                                                                                                                           |
 | Linux, x64 and arm64              | [x64 AppImage](https://get.doriterm.com/dl/linux-x64.AppImage), [arm64 AppImage](https://get.doriterm.com/dl/linux-arm64.AppImage), [x64 deb](https://get.doriterm.com/dl/linux-x64.deb), [arm64 deb](https://get.doriterm.com/dl/linux-arm64.deb) |
 | The web client, to serve yourself | [zip](https://get.doriterm.com/dl/web.zip)                                                                                                                                                                                                         |
+
+On a Mac with [Homebrew](https://brew.sh), one command installs the same app, on Apple silicon or Intel:
+
+```sh
+brew install --cask code-yeongyu/tap/doriterm
+```
+
+If a download stops in Safari, press the resume button beside it in the downloads list.
 
 The macOS app is signed with a Developer ID certificate and notarized, and its disk image is stapled. The Windows installers
 are not code signed yet, so SmartScreen warns about an unknown publisher: choose **More info**, then **Run anyway**.
@@ -119,9 +127,9 @@ are not code signed yet, so SmartScreen warns about an unknown publisher: choose
 it is its Ed25519 signature by the release key in `packages/crypto/src/release.ts`. The app updates itself from the same
 host: Settings > This device > Update channel picks Stable or Beta.
 
-On Windows, check **Settings > System > About > System type** before downloading. The arm64 setup requires an ARM64
-machine and refuses x64 Windows. The x64 setup also works on Windows on ARM through x64 emulation; prefer the native arm64
-setup there.
+**On Windows, take the x64 installer, on Windows on ARM too**: Windows runs the x64 app there, terminals included. The
+[arm64 installer](https://get.doriterm.com/dl/win-arm64.exe) requires an ARM64 machine, and its app cannot open this
+computer's own terminal yet ([#4744](https://github.com/sisyphuslabs/doriterm/issues/4744)).
 
 The desktop app starts a host on the computer it runs on, so that computer's terminals appear as soon as it opens.
 
@@ -292,7 +300,7 @@ This table describes `dev`. [Download the latest release](https://get.doriterm.c
 
 ## Development
 
-Requires [Bun](https://bun.sh) 1.4.5 or newer, and [herdr-core](https://github.com/herdrdev/herdr-core) (`hc`) 0.1.22 on
+Requires [Bun](https://bun.sh) 1.5.0 or newer, and [herdr-core](https://github.com/herdrdev/herdr-core) (`hc`) 0.1.22 on
 `PATH` to run the host, the desktop app, `bun run check` and the end-to-end tests. On a machine with neither, follow
 [CONTRIBUTING.md, "From zero"](CONTRIBUTING.md#from-zero): every step is public, and the `From zero` workflow runs it as
 written on a clean runner with no secrets.

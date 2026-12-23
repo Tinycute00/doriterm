@@ -23,8 +23,8 @@ test("status, diff and worktrees read a folder's git through machine.exec", asyn
 
 test("a folder that is not a repository refuses as wrong_state, and an agent commit asks for a newer core", async () => {
   const git = gitCalls(localExec, {});
-  expect(git.status(temp("box-git-plain-"))).rejects.toMatchObject({ kind: "wrong_state" });
-  expect(git.commit(repo(), { message: "m" })).rejects.toMatchObject({
+  await expect(git.status(temp("box-git-plain-"))).rejects.toMatchObject({ kind: "wrong_state" });
+  await expect(git.commit(repo(), { message: "m" })).rejects.toMatchObject({
     kind: "unsupported",
     code: "needs_hc",
   });

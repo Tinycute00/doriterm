@@ -1,6 +1,7 @@
 import { Notice } from "@doriface/ui";
 import { machineCause } from "./machine-cause.ts";
-import { RemoveMachineButton, removable } from "./remove-machine.tsx";
+import { RemoveMachineButton } from "./remove-machine.tsx";
+import { removable } from "./machine-removal.ts";
 import { RetryButton } from "./retry-button.tsx";
 import { useMachinesContext } from "./use-machines.ts";
 

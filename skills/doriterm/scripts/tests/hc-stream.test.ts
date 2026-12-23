@@ -157,6 +157,13 @@ describe("a stream channel to hc", () => {
     forward.close();
   });
 
+  test("a forward can request a specific local port", async () => {
+    const unix = fakeCore({ result: { id: 3, url: "http://127.0.0.1:41000", port: 41000 } });
+    const forward = await netApi(() => unix, "t4").forward(3000, { localPort: 41000 });
+    expect(forward.port).toBe(41000);
+    forward.close();
+  });
+
   test("a core that predates a capability is unsupported, naming the update", async () => {
     const unix = fakeCore({
       error: { code: -32601, message: "unknown method", data: { kind: "unknown_method" } },

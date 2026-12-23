@@ -142,6 +142,15 @@ describe("filterMachineGroups", () => {
     { machine: machine("laptop"), spaces: [space("s3", "docs", "laptop")], tabs: 1 },
   ];
 
+  test("a matching or selected space cannot supply an unread machine's tab count", () => {
+    const unread = groups.map((one) => ({ ...one, tabs: undefined }));
+    const filtered = filterMachineGroups(unread, "web", "s3");
+    expect(filtered.map((one) => [one.machine.name, one.tabs])).toEqual([
+      ["studio", undefined],
+      ["laptop", undefined],
+    ]);
+  });
+
   test("a cleared query gives back the very same groups", () => {
     expect(filterMachineGroups(groups, "", null)).toBe(groups);
   });

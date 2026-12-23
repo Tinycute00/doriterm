@@ -27,6 +27,8 @@ export interface PendingPairing extends PairingOffer {
   readonly mesh: boolean;
   /** An agent offer (#2939): a device that redeems it waits for an owner's approval before it is stored. */
   readonly agent: boolean;
+  /** Optional capability label shown to callers; it never grants access by itself. */
+  readonly scope?: string | undefined;
 }
 
 export const codeRetired = (pending: PendingPairing): boolean => pending.codeAttempts >= PAIRING_CODE_ATTEMPTS;
@@ -40,6 +42,7 @@ export const pendingToWire = (pending: PendingPairing) => ({
   codeAttempts: pending.codeAttempts,
   mesh: pending.mesh,
   agent: pending.agent,
+  ...(pending.scope === undefined ? {} : { scope: pending.scope }),
 });
 
 export function pendingFromWire(value: unknown): PendingPairing {
@@ -65,6 +68,7 @@ export function pendingFromWire(value: unknown): PendingPairing {
     codeAttempts,
     mesh: mesh === true,
     agent: agent === true,
+    ...(typeof value["scope"] === "string" ? { scope: value["scope"] } : {}),
   };
 }
 
@@ -123,7 +127,7 @@ export class PairingStore {
   }
 
   /** `ttlMs` shortens the offer's life below the default (`PAIRING_TTL_MS`), never lengthens it. */
-  offer(now = Date.now(), mesh = false, agent = false, ttlMs?: number): PendingPairing {
+  offer(now = Date.now(), mesh = false, agent = false, ttlMs?: number, scope?: string): PendingPairing {
     const created = createPairingOffer(now);
     const pending = {
       ...created,
@@ -132,6 +136,7 @@ export class PairingStore {
       codeAttempts: 0,
       mesh,
       agent: agent && !mesh,
+      ...(scope === undefined ? {} : { scope }),
     };
     this.#locked(() => this.#write(pending));
     return pending;
