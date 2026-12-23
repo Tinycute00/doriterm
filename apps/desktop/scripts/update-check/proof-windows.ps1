@@ -197,8 +197,8 @@ $visible = @('--updated', '--force-run')
 $silent = @('--updated', '/S', '--force-run')
 $cases = @(
   @{ name = '500-visible'; free = 500; refused = $true; arguments = $visible },
-  @{ name = '500-silent-while-the-app-still-quits'; free = 500; refused = $true; arguments = $silent; quitting = $true },
   @{ name = '250-visible'; free = 250; refused = $true; arguments = $visible },
+  @{ name = '500-silent-while-the-app-still-quits'; free = 500; refused = $true; arguments = $silent; quitting = $true },
   @{ name = '250-silent'; free = 250; refused = $true; arguments = $silent },
   @{ name = '500-silent-on-quit'; free = 500; refused = $true; arguments = @('--updated', '/S'); start = $false },
   @{ name = 'just-below-the-limit-visible'; limit = -8; refused = $true; arguments = $visible },
@@ -207,8 +207,11 @@ $cases = @(
   @{ name = 'whole-disk-visible'; whole = $true; refused = $false; arguments = $visible },
   @{ name = 'whole-disk-silent'; whole = $true; refused = $false; arguments = $silent }
 )
-# Both parts start with the visible refusal, which names the limit.
-$cases = @($cases | Where-Object { $_.name -eq '500-visible' -or ($_.name -like '*visible*') -eq ($Part -eq 'visible') })
+# "window" answers the question that matters most and has a machine of its own. The other part shows the window once as
+# well, because only it names the limit.
+$first = '500-visible', '250-visible'
+$cases = @($cases | Where-Object { $_.name -eq '500-visible' -or ($_.name -in $first) -eq ($Part -eq 'window') })
+Write-Host "CASES of ${Part}: $(($cases | ForEach-Object { $_.name }) -join ', ')"
 $failed = 0
 # What the installer itself says it needs, from the first message.
 $needs = $null
@@ -283,10 +286,14 @@ foreach ($case in $cases) {
   if ($runs -notlike 'starts*') { $problems += $runs }
   $person = Use-App 'check' $name
   if ($person -notlike '*the setting is there*') { $problems += $person }
-  $line = "$(if ($problems) { 'FAILED' } else { 'PASS' }) $name | $start MB free, $least MB at the lowest | exit code $code | $(Get-Version) | came by itself: $came | $runs | $person$(if ($problems) { " | PROBLEMS: $($problems -join '; ')" })"
+  $line = "RESULT $(if ($problems) { 'FAILED' } else { 'PASS' }) $name | $start MB free, $least MB at the lowest | exit code $code | $(Get-Version) | came by itself: $came | $runs | $person$(if ($problems) { " | PROBLEMS: $($problems -join '; ')" })"
   Write-Host $line
   Add-Content $env:GITHUB_STEP_SUMMARY "- $line"
   if ($problems) { $failed++ }
+}
+if ($Part -eq 'window') {
+  if ($failed -gt 0) { throw "$failed case(s) failed" }
+  exit 0
 }
 Write-Host '== a first install that does not fit'
 Stop-All
@@ -302,7 +309,7 @@ $setup = Start-Process $setupNew -ArgumentList '/S' -PassThru
 $ended = $setup.WaitForExit(120000)
 Remove-Item $filler -Force
 $ok = $gone -and $ended -and $setup.ExitCode -eq 112 -and -not (Test-Path $folder)
-$line = "$(if ($ok) { 'PASS' } else { 'FAILED' }) first-install-500-silent | the old one was uninstalled: $gone | exit code $($setup.ExitCode) | a folder is left: $(Test-Path $folder)"
+$line = "RESULT $(if ($ok) { 'PASS' } else { 'FAILED' }) first-install-500-silent | the old one was uninstalled: $gone | exit code $($setup.ExitCode) | a folder is left: $(Test-Path $folder)"
 Write-Host $line
 Add-Content $env:GITHUB_STEP_SUMMARY "- $line"
 if (-not $ok) { $failed++ }
