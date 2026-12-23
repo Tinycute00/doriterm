@@ -65,6 +65,12 @@ async function fetchSource(into: string): Promise<string> {
   if ((await unpack.exited) !== 0) throw new Error("whisper.cpp source: tar failed");
   const cmake = join(source, "ggml", "src", "CMakeLists.txt");
   await Bun.write(cmake, withWindowsArm((await Bun.file(cmake).text()).replaceAll("\r\n", "\n")));
+  // Experiment (#749), never merged: a thread pool that lasts, in place of new threads for every word.
+  const program = join(source, "src", "whisper.cpp");
+  const [before = "", after = ""] = (await Bun.file(join(import.meta.dir, "whisper-pool.json")).json()) as string[];
+  const parts = (await Bun.file(program).text()).replaceAll("\r\n", "\n").split(before);
+  if (parts.length !== 2) throw new Error("whisper.cpp: the place for the thread pool moved");
+  await Bun.write(program, parts.join(after));
   return source;
 }
 

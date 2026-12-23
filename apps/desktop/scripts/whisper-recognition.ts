@@ -79,10 +79,11 @@ async function dictate(
   detector: string,
   recording: string,
   extra: string[],
+  env: Record<string, string>,
 ): Promise<Dictation> {
   const child = Bun.spawn(
     [program, "--model", model, "--vad", detector, "--lang", "ko", "--wav", recording, ...threads, ...extra],
-    { stdin: "pipe", stdout: "pipe", stderr: "pipe" },
+    { stdin: "pipe", stdout: "pipe", stderr: "pipe", env: { ...process.env, ...env } },
   );
   const [out, log, code] = await Promise.all([
     new Response(child.stdout).text(),
@@ -146,12 +147,9 @@ const plain = sentences.filter(({ text }) => isPlain(text));
 const every = Math.floor(plain.length / COUNT);
 const chosen = options.all ? sentences : plain.filter((_, index) => index % every === 0).slice(0, COUNT);
 // One at a time, as a person dictates: the times count.
-const turns = chosen.flatMap((sentence, index) =>
-  (index % 2 ? ["normal", "urgent"] : ["urgent", "normal"]).map((mode) => ({
-    name: sentence.name,
-    text: sentence.text,
-    mode,
-  })),
+const modes = ["now", "pool", "pin"];
+const turns = chosen.flatMap(({ name, text }, index) =>
+  modes.map((_, turn) => ({ name, text, mode: modes[(index + turn) % modes.length] ?? "now" })),
 );
 const results = await Array.fromAsync(turns, async ({ name, text, mode }) => {
   const result = await dictate(
@@ -159,7 +157,8 @@ const results = await Array.fromAsync(turns, async ({ name, text, mode }) => {
     model,
     detector,
     join(dir, "test", name),
-    mode === "urgent" ? ["--urgent", "1"] : [],
+    mode === "pin" ? ["--urgent", "1"] : [],
+    mode === "now" ? {} : { WHISPER_POOL: mode },
   );
   const expected = characters(text);
   const wrong = distance(expected, characters(result.text));

@@ -47,7 +47,7 @@ jobs:
           - { arch: arm64, runner: windows-11-arm, pass: 4 }
           - { arch: arm64, runner: windows-11-arm, pass: 5 }
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    timeout-minutes: 58
     defaults:
       run:
         shell: bash
