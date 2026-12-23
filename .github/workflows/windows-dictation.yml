@@ -95,4 +95,4 @@ jobs:
           enableCrossOsArchive: true
       - name: Korean speech is recognized
         working-directory: apps/desktop
-        run: bun scripts/whisper-recognition.ts dist/native/speech-whisper.exe "$RUNNER_TEMP/speech"
+        run: bun scripts/whisper-recognition.ts dist/native/speech-whisper.exe "$RUNNER_TEMP/speech" --all
