@@ -1,3 +1,0 @@
-### Phone
-
-- A new terminal that takes a while to start no longer opens over the screen you went to meanwhile.
