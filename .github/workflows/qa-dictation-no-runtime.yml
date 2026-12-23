@@ -1,0 +1,108 @@
+name: QA dictation without the Visual C++ runtime
+
+# Evidence for #749 (point 4), never merged: the public v0.1.139 on a Windows without the Visual C++ runtime, beside the
+# public v0.1.138, which still needs it.
+on:
+  push:
+    branches: ["qa/v0.1.139-no-runtime"]
+
+permissions:
+  contents: read
+
+env:
+  RELEASES: https://github.com/sisyphuslabs/doriterm/releases/download
+
+jobs:
+  container:
+    name: Never had the runtime (x64 container)
+    runs-on: windows-2022
+    timeout-minutes: 30
+    defaults: { run: { shell: pwsh } }
+    env: { IMAGE: "mcr.microsoft.com/windows/servercore:ltsc2022" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Install both published apps and take their addons
+        run: |
+          $ErrorActionPreference = "Stop"
+          curl.exe -fsSL --create-dirs -o C:\setup\node.zip https://nodejs.org/dist/v24.24.0/node-v24.24.0-win-x64.zip
+          if ((Get-FileHash C:\setup\node.zip).Hash -ne "97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc") { throw "node.zip has another hash" }
+          Expand-Archive C:\setup\node.zip C:\setup\node
+          foreach ($version in "0.1.138", "0.1.139") {
+            tests/qa/speech-container/install.ps1 $version x64 C:\case\$version
+            Copy-Item C:\setup\node\node-v24.24.0-win-x64\node.exe, tests\qa\speech-container\probe.ps1, tests\qa\speech-container\start.mjs C:\case\$version
+          }
+      - name: Load each addon in its own container
+        run: |
+          $ErrorActionPreference = "Stop"
+          docker pull $env:IMAGE
+          if ($LASTEXITCODE -ne 0) { throw "docker pull failed" }
+          $exit = @{}; $text = @{}
+          foreach ($version in "0.1.138", "0.1.139") {
+            "===== v$version"
+            docker run --rm -v "C:\case\$($version):C:\t:ro" $env:IMAGE powershell -NoProfile -ExecutionPolicy Bypass -File C:\t\probe.ps1 2>&1 | Tee-Object -Variable out | ForEach-Object { "$_" }
+            $exit[$version] = $LASTEXITCODE; $text[$version] = $out -join [Environment]::NewLine
+            "exit $($exit[$version])"
+          }
+          if ($exit["0.1.138"] -ne 3 -or $text["0.1.138"] -notmatch "The specified module could not be found") { throw "v0.1.138 did not fail with module not found" }
+          if ($exit["0.1.139"] -ne 0) { throw "v0.1.139 did not load and start" }
+          "VERDICT container: v0.1.138 module not found, v0.1.139 loads and starts"
+  windows:
+    name: Runtime taken away, words recognized (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, runner: windows-2025 }
+          - { arch: arm64, runner: windows-11-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    defaults: { run: { shell: pwsh } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with: { bun-version: 1.5.0, no-cache: "${{ matrix.arch == 'arm64' }}" }
+      - run: bun install --frozen-lockfile
+      - name: Install both published apps, the public v0.1.139 last
+        run: |
+          foreach ($version in "0.1.138", "0.1.139") { tests/qa/speech-container/install.ps1 $version ${{ matrix.arch }} C:\case\$version }
+      - name: Take the runtime away and dictate a recorded sentence
+        working-directory: apps/desktop
+        run: |
+          $ErrorActionPreference = "Stop"
+          bun -e 'require("electron")'
+          $electron = "$(bun -e 'console.log(require("electron"))')".Trim()
+          # Making the sentence is slow on ARM; the time says nothing about dictation.
+          (Get-Content scripts/speech-smoke-win.mjs -Raw).Replace("timeout: 30_000 }", "timeout: 300_000 }") | Set-Content scripts/speech-smoke-win.mjs
+          $names = "msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"
+          foreach ($folder in "$env:windir\System32", "$env:windir\SysWOW64") {
+            foreach ($name in $names) {
+              $file = Join-Path $folder $name
+              if (Test-Path -LiteralPath $file) {
+                takeown.exe /f $file | Out-Null
+                icacls.exe $file /grant "*S-1-5-32-544:F" | Out-Null
+                Rename-Item -LiteralPath $file "$name.away"
+                "taken away: $file"
+              }
+            }
+          }
+          # Only Windows' own folders: other programs on the runner bring copies along.
+          $env:Path = "$env:windir\System32;$env:windir;$env:windir\System32\WindowsPowerShell\v1.0"
+          foreach ($folder in ($env:Path -split ";") + "C:\case\0.1.138" + "C:\case\0.1.139" + (Get-Location).Path + (Split-Path $electron)) {
+            foreach ($name in $names) { if (Test-Path -LiteralPath (Join-Path $folder $name)) { throw "$name is still in $folder" } }
+          }
+          "RUNTIME absent from every folder Windows searches"
+          $env:ELECTRON_RUN_AS_NODE = "1"
+          $exit = @{}; $text = @{}
+          foreach ($version in "0.1.138", "0.1.139") {
+            "===== v$version"
+            $ErrorActionPreference = "Continue"
+            & $electron scripts/speech-smoke-win.mjs "C:\case\$version\speech.node" 2>&1 | Tee-Object -Variable out | ForEach-Object { "$_" }
+            $exit[$version] = $LASTEXITCODE; $text[$version] = $out -join [Environment]::NewLine
+            $ErrorActionPreference = "Stop"
+            "exit $($exit[$version])"
+          }
+          if ($exit["0.1.138"] -eq 0 -or $text["0.1.138"] -notmatch "The specified module could not be found") { throw "v0.1.138 did not fail with module not found" }
+          if ($exit["0.1.139"] -ne 0 -or $text["0.1.139"] -notmatch "dictation grammar -> final text") { throw "v0.1.139 did not dictate" }
+          "VERDICT ${{ matrix.arch }}: v0.1.138 module not found, v0.1.139 recognized the sentence"
