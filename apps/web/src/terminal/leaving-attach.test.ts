@@ -1,9 +1,12 @@
-import { describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { TerminalStream } from "@doriface/client";
 import { FrameKind } from "@doriface/protocol";
 import { terminal } from "../roster/fake-core.test-support.ts";
 import { afterLeaving, dropOpeningAttach, leaveUnopened, noteLeaving } from "./leaving-attach.ts";
-import { attachAhead } from "./opening-attach.ts";
+import { attachAhead, noteViewSize } from "./opening-attach.ts";
+
+// A page that has shown a terminal: with no size known yet nothing is attached ahead (#4695).
+beforeEach(() => noteViewSize(100, 30));
 
 /** The attach reply and the core's CLOSE frame arrive separately, under the test's control. */
 function pendingAttach(connection: object) {

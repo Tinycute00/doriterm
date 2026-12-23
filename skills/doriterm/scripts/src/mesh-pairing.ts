@@ -10,8 +10,15 @@ export type Offer = {
   readonly link: string;
   readonly fingerprint: string;
   readonly expires: string;
+  readonly scope?: string;
 };
 export type Invite = Omit<Offer, "link"> & { readonly file: string };
+/** A secret that can be pasted once as a complete `doriterm join …` command. */
+export type OneLineInvite = Offer & {
+  readonly token: string;
+  readonly command: string;
+  readonly expiresAt: number;
+};
 export type Joined = { readonly meshId: string; readonly hostId: string };
 
 const JOIN_TIMEOUT_MS = 120_000;
@@ -51,9 +58,21 @@ const keyPair = async (stateDir: string) => {
 
 const encoded = (bytes: Uint8Array): string => Buffer.from(bytes).toString("base64url");
 
-export const openOffer = async (control: Control, stateDir: string, relay: string) => {
+export const openOffer = async (
+  control: Control,
+  stateDir: string,
+  relay: string,
+  options: { readonly ttlMs?: number; readonly scope?: string } = {},
+) => {
   const { noise, sign } = await keyPair(stateDir);
-  const pending = rawOf(await control({ op: "mesh-pair", auto: true }));
+  const pending = rawOf(
+    await control({
+      op: "mesh-pair",
+      auto: true,
+      ...(options.ttlMs === undefined ? {} : { ttlMs: options.ttlMs }),
+      ...(options.scope === undefined ? {} : { scope: options.scope }),
+    }),
+  );
   const linkSecret = text(pending, "linkSecret");
   const expiresAt = count(pending, "expiresAt");
   if (linkSecret?.length !== KEY_CHARS || expiresAt === undefined)
@@ -74,6 +93,7 @@ export const openOffer = async (control: Control, stateDir: string, relay: strin
     link: `doriface://pair#${fragment.toString()}`,
     fingerprint: fingerprintOf(noise),
     expires: new Date(expiresAt).toISOString(),
+    ...(typeof pending["scope"] === "string" ? { scope: pending["scope"] } : {}),
   } satisfies Offer;
 };
 
@@ -113,6 +133,22 @@ export const writeInvite = async (offer: () => Promise<Offer>, file: string): Pr
     );
   }
   return { fingerprint: opened.fingerprint, expires: opened.expires, file };
+};
+
+const shellQuote = (value: string): string => `'${value.replaceAll("'", "'\\''")}'`;
+
+/** Turns the existing single-use mesh offer into the agent-native one-line form. */
+export const oneLineInvite = async (offer: () => Promise<Offer>): Promise<OneLineInvite> => {
+  const opened = await offer();
+  const expiresAt = Date.parse(opened.expires);
+  if (!Number.isSafeInteger(expiresAt))
+    throw new DoritermError("bad_reply", "mesh-pair returned an invalid expiry", "retry");
+  return {
+    ...opened,
+    token: opened.link,
+    command: `doriterm join ${shellQuote(opened.link)}`,
+    expiresAt,
+  };
 };
 
 // What the host accepts to join: a mesh link, or a pairing code as the product normalises one
@@ -184,5 +220,35 @@ export const joinFromFile = async (control: Control, file: string): Promise<Join
     await Promise.all([rm(real, { force: true }), rm(file, { force: true })]).catch(
       () => undefined,
     );
+  }
+};
+
+/** Joins directly from the one-line token; unlike the file form, it never leaves a secret on disk. */
+export const joinFromToken = async (control: Control, token: string): Promise<Joined> => {
+  const target = token.trim();
+  if (target === "" || target.length > INVITE_MAX_BYTES || /\s/.test(target)) {
+    throw new DoritermError(
+      "usage",
+      "the join token is empty or malformed",
+      "paste the complete one-line invite",
+    );
+  }
+  try {
+    const joined = rawOf(
+      await control(
+        {
+          op: "mesh-join",
+          target,
+          fingerprint: undefined,
+          name: undefined,
+          relay: undefined,
+          yes: true,
+        },
+        JOIN_TIMEOUT_MS,
+      ),
+    );
+    return { meshId: text(joined, "meshId") ?? "", hostId: text(joined, "hostId") ?? "" };
+  } catch (error) {
+    throw redactError(error, redactor(target));
   }
 };

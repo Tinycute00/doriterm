@@ -145,7 +145,7 @@ export const TabItem = memo(function TabItem(props: TabItemProps) {
       }}
       style={props.offset === 0 ? undefined : { translate: `${props.offset}px 0` }}
       className={cn(
-        "group relative motion-arrive flex h-[29px] shrink-0 items-center gap-[7px] rounded-[7px] border pl-2.5 text-[0.8rem] [--arrive-duration:var(--duration-micro)]",
+        "group relative motion-arrive flex h-[29px] shrink-0 items-center gap-[7px] rounded-workspace border pl-2.5 text-[0.8rem] [--arrive-duration:var(--duration-micro)]",
         // The hover wash comes on at once and fades over --duration-micro (DESIGN.md 6). The list keeps the arrival's
         // opacity and transform, which .motion-arrive would otherwise lose to this utility.
         "transition-[background-color,color,opacity,transform] duration-(--duration-micro) ease-out",

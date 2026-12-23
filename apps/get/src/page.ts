@@ -9,6 +9,9 @@ interface Section {
   readonly id: "mac" | "win" | "linux";
   readonly title: string;
   readonly links: readonly Link[];
+  readonly homebrew?: string;
+  /** What does not work there yet, and the issue that tracks it. */
+  readonly notYet?: { readonly text: string; readonly issue: number };
 }
 
 const SECTIONS: readonly Section[] = [
@@ -21,15 +24,20 @@ const SECTIONS: readonly Section[] = [
       { key: "mac-arm64.zip", label: "Apple silicon (.zip)" },
       { key: "mac-x64.zip", label: "Intel (.zip)" },
     ],
+    homebrew: "brew install --cask code-yeongyu/tap/doriterm",
   },
   {
     // Both builds, named by CPU: a user agent does not say which one this PC needs (#1298).
     id: "win",
     title: "Windows",
     links: [
-      { key: "win-x64.exe", label: "x64 (Intel or AMD)" },
+      { key: "win-x64.exe", label: "x64 (Intel, AMD and Windows on ARM)" },
       { key: "win-arm64.exe", label: "ARM64 (Snapdragon)" },
     ],
+    notYet: {
+      text: "On Windows on ARM, take the x64 app. The ARM64 app cannot open this computer's own terminal yet.",
+      issue: 4744,
+    },
   },
   {
     id: "linux",
@@ -62,7 +70,15 @@ export function downloadPage(origin: string, version: string | null, userAgent: 
       (section) =>
         `<section><h2>${section.title}</h2><ul>${section.links
           .map((link) => `<li><a href="/dl/${link.key}">${escapeHtml(link.label)}</a></li>`)
-          .join("")}</ul></section>`,
+          .join("")}</ul>${
+          section.homebrew === undefined
+            ? ""
+            : `<p>Or with <a href="https://brew.sh">Homebrew</a>:</p><pre><code>${escapeHtml(section.homebrew)}</code></pre>`
+        }${
+          section.notYet === undefined
+            ? ""
+            : `<p>${escapeHtml(section.notYet.text)} <a href="https://github.com/sisyphuslabs/doriterm/issues/${section.notYet.issue}">Issue #${section.notYet.issue}</a></p>`
+        }</section>`,
     )
     .join("");
   const title = version === null ? "Download Doriterm" : `Download Doriterm ${escapeHtml(version)}`;
@@ -75,7 +91,7 @@ export function downloadPage(origin: string, version: string | null, userAgent: 
 <style>
 body{font:16px/1.5 system-ui,sans-serif;max-width:40rem;margin:3rem auto;padding:0 1rem;color:#1a1a1a;background:#fafafa}
 @media (prefers-color-scheme:dark){body{color:#e8e8e8;background:#141414}a{color:#8ab4ff}}
-h1{font-size:1.6rem}h2{font-size:1.1rem;margin-top:1.6rem}code{font-size:.95em}pre{overflow-x:auto}
+h1{font-size:1.6rem}h2{font-size:1.1rem;margin-top:1.6rem}code{font-size:.95em}pre{white-space:pre-wrap}
 </style>
 </head>
 <body>

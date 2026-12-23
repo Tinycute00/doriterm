@@ -13,6 +13,7 @@ import { clearLayout, seedLayout } from "../e2e/layout-doc.ts";
 import { setConfirmClose } from "../e2e/close-confirm.ts";
 import { hcOn } from "../e2e/machine-switch.ts";
 import { CLOSE_CLICKS, closePrompt } from "./close-prompt.ts";
+import { installRenderProbe, recording } from "./render-probe.ts";
 import { type BenchRun, type Workload, frameStats, gridTree, workloadBytes } from "./render-stats.ts";
 
 const PANES = (process.env["BENCH_PANES"] ?? "1,15,50").split(",").map(Number);
@@ -55,41 +56,6 @@ const program = (dir: string, pane: number): string[] => [
     "exec sleep 3600",
   ].join("\n"),
 ];
-
-/** The page's frames and long tasks while recording, from a probe that runs before any of the app's scripts. */
-async function addProbe(page: Page): Promise<void> {
-  await page.addInitScript(() => {
-    const probe = { recording: false, frames: [] as number[], longTasks: [] as number[] };
-    // Each terminal registers its core's screen in __dorifaceTerminalScreens (use-terminal-attach.ts): a build drawing
-    // with WebGL keeps no row text in the DOM (#2810). A pane's text is its DOM rows, then that screen where registered.
-    const screens: Record<string, () => string> = {};
-    const benchPaneText = (address: string): string => {
-      const shown = document.querySelector(`[data-terminal="${address}"]`)?.textContent ?? "";
-      const screen = screens[address];
-      return screen === undefined ? shown : `${shown}\n${screen()}`;
-    };
-    Object.assign(window, { benchProbe: probe, benchPaneText, __dorifaceTerminalScreens: screens });
-    const tick = (stamp: number): void => {
-      if (probe.recording) probe.frames.push(stamp);
-      requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
-    new PerformanceObserver((list) => {
-      if (probe.recording) for (const entry of list.getEntries()) probe.longTasks.push(entry.duration);
-    }).observe({ type: "longtask" });
-  });
-}
-
-const recording = (page: Page, on: boolean) =>
-  page.evaluate((value) => {
-    const probe = Reflect.get(window, "benchProbe") as { recording: boolean; frames: number[]; longTasks: number[] };
-    if (value) {
-      probe.frames.length = 0;
-      probe.longTasks.length = 0;
-    }
-    probe.recording = value;
-    return { frames: [...probe.frames], longTasks: [...probe.longTasks] };
-  }, on);
 
 type Metrics = Readonly<Record<string, number>>;
 async function metrics(cdp: CDPSession): Promise<Metrics> {
@@ -186,7 +152,7 @@ for (const panes of PANES) {
         { id: "tb-bench", name: "bench", root: gridTree(addresses) },
         { id: "tb-idle", name: "idle", root: [{ pane: "bench-idle", terminal: idle }] },
       ]);
-      await addProbe(page);
+      await page.addInitScript(installRenderProbe);
       // The question comes every time, whatever hc last reported running in the panes (confirm-close-surface).
       await setConfirmClose(page, "always");
       await allShow(page, addresses, "bench-ready-");
@@ -194,7 +160,7 @@ for (const panes of PANES) {
       await cdp.send("Performance.enable");
 
       // Visible: every pane in view while the programs write.
-      await recording(page, true);
+      await page.evaluate(recording, true);
       const before = await metrics(cdp);
       writeFileSync(join(dir, "go1"), "");
       await producersDone(dir, panes, 1);
@@ -202,7 +168,7 @@ for (const panes of PANES) {
       await allShow(page, addresses, "bench-end-1-");
       const caughtUpVisible = performance.now();
       const after = await metrics(cdp);
-      const probe = await recording(page, false);
+      const probe = await page.evaluate(recording, false);
       // Heap and DOM nodes after a full collection: what the page keeps, not what garbage collection had not reached yet.
       // Read at the end of the workload they swung 30 MB and 50,000 nodes between runs of one build (#1037).
       await cdp.send("HeapProfiler.collectGarbage");

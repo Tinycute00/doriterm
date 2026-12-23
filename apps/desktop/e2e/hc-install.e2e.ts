@@ -1,6 +1,6 @@
 import { signRelease } from "@doriface/crypto";
 import { hcTarget } from "@doriface/host/hc-install";
-import { _electron as electron, expect, test } from "@playwright/test";
+import { _electron as electron, expect, type Page, test } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -72,7 +72,22 @@ async function releaseServer(archive: Buffer, version: string, target: string) {
   };
 }
 
-test("with no hc anywhere, Install herdr-core refuses a damaged download, then installs a verified one and attaches", async () => {
+/** Every alert and install step the page shows from now on, so a screen that came and went is seen too. */
+const recordScreens = (page: Page): Promise<void> =>
+  page.evaluate(() => {
+    const seen = { alerts: [] as string[], steps: [] as string[] };
+    Object.assign(window, { seenScreens: seen });
+    new MutationObserver(() => {
+      for (const alert of document.querySelectorAll("[role=alert]")) seen.alerts.push(alert.textContent ?? "");
+      const step = document.querySelector("[data-hc-install-phase]")?.getAttribute("data-hc-install-phase");
+      if (step != null && seen.steps.at(-1) !== step) seen.steps.push(step);
+    }).observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+  });
+
+/** A computer with no hc anywhere, the release server it would install from, and the app on its first run. */
+async function newComputer(
+  use: (it: { readonly page: Page; readonly bin: string; readonly serveIntact: () => void }) => Promise<void>,
+): Promise<void> {
   test.setTimeout(120_000);
   const target = hcTarget(process.platform, process.arch);
   test.skip(
@@ -120,7 +135,45 @@ test("with no hc anywhere, Install herdr-core refuses a damaged download, then i
   );
   const app = await electron.launch(await launchOptions([`--user-data-dir=${join(dir, "profile")}`], { env }));
   try {
-    const page = await app.firstWindow();
+    await use({
+      page: await app.firstWindow(),
+      bin,
+      serveIntact: () => (release.state.sha256 = createHash("sha256").update(archive).digest("hex")),
+    });
+  } finally {
+    await app.close();
+    await release.close();
+    await hc.dispose();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** Installed, then the host started again on its own: the workspace is there and its terminal attaches. */
+async function expectWorkspace(page: Page, bin: string): Promise<void> {
+  await pressNewTab(page, { timeout: 45_000 });
+  await expect(page.locator('[data-focused="true"] [data-terminal]')).toContainText("$", { timeout: 30_000 });
+  expect(readFileSync(join(bin, "herdr-core")).equals(readFileSync(realHc))).toBe(true);
+  expect(readlinkSync(join(bin, "hc"))).toBe("herdr-core");
+}
+
+test("with no hc anywhere, Use this computer installs it and opens the workspace, with no error and no second click (#4720)", async () => {
+  await newComputer(async ({ page, bin, serveIntact }) => {
+    serveIntact();
+    await recordScreens(page);
+    await page.getByRole("button", { name: "Use this computer" }).click();
+    await expectWorkspace(page, bin);
+    const seen = (await page.evaluate(() => Reflect.get(window, "seenScreens") as unknown)) as {
+      alerts: string[];
+      steps: string[];
+    };
+    expect(seen.alerts).toEqual([]);
+    expect(seen.steps).toContain("download");
+    expect(seen.steps).toContain("install");
+  });
+});
+
+test("with no hc anywhere, a damaged download is refused with its cause, and Retry install installs a verified one", async () => {
+  await newComputer(async ({ page, bin, serveIntact }) => {
     await page.getByRole("button", { name: "Use this computer" }).click();
     const notice = page.getByRole("alert").filter({ hasText: "This computer's host did not start" });
     await expect(notice.locator("[data-host-start-code]")).toHaveAttribute(
@@ -132,25 +185,14 @@ test("with no hc anywhere, Install herdr-core refuses a damaged download, then i
     );
 
     // The manifest's sha256 is not the archive's: refused, with the cause, and nothing lands in ~/.local/bin.
-    await notice.getByRole("button", { name: "Install herdr-core" }).click();
     const refused = notice.locator("[data-hc-install-error]");
     await expect(refused).toContainText("the download is damaged (checksum mismatch", { timeout: 20_000 });
     expect(existsSync(join(bin, "herdr-core"))).toBe(false);
     await page.screenshot({ path: test.info().outputPath("hc-install-refused.png") });
 
-    release.state.sha256 = createHash("sha256").update(archive).digest("hex");
+    serveIntact();
     await notice.getByRole("button", { name: "Retry install" }).click();
-    // Installed, then the host started again on its own: the workspace replaces the notice.
-    await pressNewTab(page, { timeout: 45_000 });
-    const terminal = page.locator('[data-focused="true"] [data-terminal]');
-    await expect(terminal).toContainText("$", { timeout: 30_000 });
-    expect(readFileSync(join(bin, "herdr-core")).equals(readFileSync(realHc))).toBe(true);
-    expect(readlinkSync(join(bin, "hc"))).toBe("herdr-core");
+    await expectWorkspace(page, bin);
     await page.screenshot({ path: test.info().outputPath("hc-installed-terminal.png") });
-  } finally {
-    await app.close();
-    await release.close();
-    await hc.dispose();
-    rmSync(dir, { recursive: true, force: true });
-  }
+  });
 });

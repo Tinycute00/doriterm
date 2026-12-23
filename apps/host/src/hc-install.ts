@@ -77,7 +77,7 @@ export async function installHc(options: HcInstallOptions): Promise<HcInstalled>
   const { env, home } = options;
   const phase = (next: HcInstallPhase): void => options.onPhase?.(next);
   const target = hcTarget(platform, arch);
-  if (target === undefined) throw new HcInstallError("manifest", `herdr-core has no build for ${platform} ${arch}`);
+  if (target === undefined) throw new HcInstallError("target", `herdr-core has no build for ${platform} ${arch}`);
   const windows = platform === "win32";
   const exe = windows ? "herdr-core.exe" : "herdr-core";
   const bin = hcInstallDir(platform, home, env);
@@ -170,6 +170,10 @@ export async function installHc(options: HcInstallOptions): Promise<HcInstalled>
     if (error instanceof HcInstallError) throw error;
     throw new HcInstallError("install", error instanceof Error ? error.message : String(error), { cause: error });
   } finally {
-    await rm(tmp, { recursive: true, force: true });
+    // Windows on ARM refused to delete the herdr-core.exe that had just answered --version (EPERM). What stays behind is
+    // a folder in the temporary directory, never a reason to call the install failed (#4744).
+    await rm(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch((error: unknown) =>
+      console.error(`doriface-host: ${tmp} was not removed: ${error instanceof Error ? error.message : String(error)}`),
+    );
   }
 }

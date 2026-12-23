@@ -177,7 +177,19 @@ export class Roster {
     };
   };
 
-  readonly subscribeDisplay = displaySubscription(this.subscribe);
+  // A terminal.run reply can immediately follow a layout read. Placement must see the writable layout
+  // before that reply, or it remounts the transient view as a loose tab (#4497). A move can also finish
+  // saving before the next batch. Its announcement needs the new machine order at that point (#4245).
+  readonly subscribeDisplay = displaySubscription((defer, publishNow) => {
+    let { docsLanded, order } = this.#snapshot;
+    return this.subscribe(() => {
+      const next = this.#snapshot;
+      if (docsLanded === next.docsLanded && order === next.order) return defer();
+      docsLanded = next.docsLanded;
+      order = next.order;
+      publishNow();
+    });
+  });
 
   onChange(listener: (change: RosterChange) => void): () => void {
     this.#changes.add(listener);

@@ -15,6 +15,7 @@ export function registerIpc(deps: IpcDeps): void {
   ipcMain.handle(Channel.setWindowBackground, (event, candidate: unknown) =>
     handlers.setWindowBackground(event, candidate),
   );
+  ipcMain.handle(Channel.setWindowOpacity, (event, candidate: unknown) => handlers.setWindowOpacity(event, candidate));
   ipcMain.handle(Channel.closeWindow, (event) => handlers.closeWindow(event));
   ipcMain.handle(Channel.runInBackground, (event) => handlers.runInBackground(event));
   ipcMain.handle(Channel.setRunInBackground, (event, candidate: unknown) =>
@@ -33,6 +34,12 @@ export function registerIpc(deps: IpcDeps): void {
   ipcMain.handle(Channel.directForward, (event) => handlers.forwardDirect(event));
   ipcMain.handle(Channel.cancelDirectForward, (event, candidate: unknown) =>
     handlers.cancelDirectForward(event, candidate),
+  );
+  ipcMain.handle(Channel.remoteForward, (event, machine: unknown, port: unknown) =>
+    handlers.forwardLoopback(event, machine, port),
+  );
+  ipcMain.handle(Channel.remoteForwardClose, (event, machine: unknown, localPort: unknown) =>
+    handlers.closeLoopback(event, machine, localPort),
   );
   ipcMain.handle(Channel.dictationAvailable, (event, candidate: unknown) =>
     handlers.dictationAvailable(event, candidate),

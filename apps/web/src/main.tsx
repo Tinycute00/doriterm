@@ -43,6 +43,7 @@ import { currentContainer, markWhenOpen, readStorageMark } from "./storage/stora
 import { recoverChunk, reloadAfterChunkFailure, trackPageExit } from "./update/chunk-recovery.ts";
 import { reloadIntoWaitingWorker, resumeUpdate } from "./update/reload-into-waiting.ts";
 import { updateStore } from "./update/update-store.ts";
+import { DesktopUpdateToasts } from "./update/desktop-update-toasts.tsx";
 import { startCrashReporting, startTelemetry } from "./telemetry/track.ts";
 import { reportCrash } from "./telemetry/crash-sink.ts";
 import { stepTerminalFont } from "./workspace/terminal-text-size.ts";
@@ -219,6 +220,7 @@ createRoot(container).render(
         <ToastProvider>
           <TerminalStyle />
           <Keys />
+          <DesktopUpdateToasts />
           <RouterProvider router={router} />
           <ToastViewport />
         </ToastProvider>

@@ -2,10 +2,15 @@
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
-import * as NodeUtil from "node:util";
 
-const execFileAsync = NodeUtil.promisify(NodeChildProcess.execFile);
 const STICKY_MARKER = "<!-- sisyphus-verify-card -->";
+const DEFAULT_TLA_TIMEOUT_MS = 120_000;
+/** How long a TLA child that exited or was stopped may keep its output open before the run stops reading it. */
+const TLA_REAP_MS = 1_000;
+/** Marks the protocol lines of the TLA child, so anything else a spec prints to stdout is ignored. */
+const TLA_LINE_PREFIX = "@@tla ";
+
+const TLA_WORKER = NodePath.join(import.meta.dirname, "review-evidence-worker.mjs");
 
 function globToRegex(pattern) {
   const normalized = pattern.replace(/\\/g, "/").replace(/^\.\//, "");
@@ -92,6 +97,10 @@ function parseTlaManifest(rawJson, manifestPath) {
       checkDeadlock: typeof item.checkDeadlock === "boolean" ? item.checkDeadlock : false,
       workers:
         typeof item.workers === "number" && Number.isInteger(item.workers) && item.workers >= 1 ? item.workers : 1,
+      timeoutMs:
+        typeof item.timeoutMs === "number" && Number.isInteger(item.timeoutMs) && item.timeoutMs >= 1
+          ? item.timeoutMs
+          : DEFAULT_TLA_TIMEOUT_MS,
       description:
         typeof item.description === "string" && item.description.trim().length > 0
           ? item.description.trim()
@@ -161,164 +170,189 @@ function buildTraceSteps(rawTrace) {
   return steps;
 }
 
-async function runSingleTlaModelViaNode(specPath, tlaModulePath, opts) {
-  const runnerCode = [
-    'import { readFileSync } from "node:fs";',
-    'import { pathToFileURL } from "node:url";',
-    "const specPath = process.argv[1];",
-    "const tlaModPath = process.argv[2];",
-    'const checkDeadlock = process.argv[3] === "true";',
-    'const workers = Number(process.argv[4] || "1");',
-    'const mod = await import(tlaModPath.startsWith("/") ? pathToFileURL(tlaModPath).href : tlaModPath);',
-    'const source = readFileSync(specPath, "utf8");',
-    "const compiled = await mod.compile({ source, fileName: specPath });",
-    "const checkOpts = { ...compiled, workers };",
-    "if (checkDeadlock) checkOpts.checkDeadlock = true;",
-    "const res = await mod.check(checkOpts);",
-    "const out = {",
-    '  status: String(res.status ?? "error"),',
-    "  generatedStates: Number(res.generatedStates ?? 0),",
-    "  distinctStates: Number(res.distinctStates ?? 0),",
-    "  depth: Number(res.depth ?? 0),",
-    "};",
-    "if (res.violation) {",
-    '  out.violationName = String(res.violation.name ?? "invariant");',
-    "  out.violationTrace = (res.violation.trace ?? []).map((s) => {",
-    "    const state = {};",
-    "    for (const [k, v] of Object.entries(s.state ?? {})) {",
-    "      state[k] = mod.formatValue(v);",
-    "    }",
-    '    return { action: String(s.action ?? "Init"), state };',
-    "  });",
-    "}",
-    "if (res.failure?.message) out.error = String(res.failure.message);",
-    "process.stdout.write(JSON.stringify(out));",
-  ].join("\n");
-
-  const { stdout } = await execFileAsync(
-    "node",
-    [
-      "--input-type=module",
-      "-e",
-      runnerCode,
-      specPath,
-      tlaModulePath,
-      String(Boolean(opts.checkDeadlock)),
-      String(opts.workers ?? 1),
-    ],
-    { maxBuffer: 10 * 1024 * 1024, timeout: 120_000 },
-  );
-  return JSON.parse(stdout);
+/** A protocol line's message, or undefined when the line is not JSON. */
+function readTlaMessage(json) {
+  try {
+    return JSON.parse(json);
+  } catch {
+    return undefined;
+  }
 }
 
-async function evaluateModelEntry(entry, params, changedSet, normalizedChanged, tlaMod) {
+function isTlaResult(value) {
+  return typeof value === "object" && value !== null && typeof value.status === "string";
+}
+
+/**
+ * Runs `batch` in one child, one model after another, and reports back what it got. The child prints a protocol
+ * line when TLA-ts is loaded and one per model as it finishes. Each model has its own time limit, counted from the
+ * moment the previous one finished. When the child hangs past it, writes a line that is not part of the protocol,
+ * exits or dies, `failure` says why and `results` holds the models that finished before; the model that was running is
+ * the one at `results.length`. Nothing waits on a child that has reported every model: a spec can leave a timer that
+ * keeps it alive, so it is stopped then. A child that exited or was stopped has TLA_REAP_MS to close its output, so a
+ * process it started that still holds the pipes cannot hold the run.
+ */
+function runTlaChild(batch, tlaModulePath) {
+  return new Promise((resolve) => {
+    const child = NodeChildProcess.spawn(
+      process.execPath,
+      [TLA_WORKER, tlaModulePath, JSON.stringify(batch), TLA_LINE_PREFIX],
+      { stdio: ["ignore", "pipe", "pipe"] },
+    );
+    const results = [];
+    let loaded = false;
+    let settled = false;
+    let reaping = false;
+    let pending = "";
+    let stderr = "";
+    let timer;
+    let startedAt = Date.now();
+    let killReason;
+
+    const settle = (failure) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      child.kill("SIGKILL");
+      child.stdout.destroy();
+      child.stderr.destroy();
+      resolve({ results, loaded, failure, elapsedMs: Date.now() - startedAt });
+    };
+    const reasonFor = (code, signal) => {
+      if (killReason !== undefined) return killReason;
+      const how = signal === null ? `exited with code ${code}` : `was killed by ${signal}`;
+      const errorLine = stderr.split("\n").find((line) => /error/i.test(line)) ?? stderr.trim().split("\n").at(-1);
+      const detail = errorLine ? `: ${errorLine.trim().slice(0, 300)}` : "";
+      return `The TLA-ts process ${how} before reporting a result${detail}`;
+    };
+    const reap = (code, signal) => {
+      if (settled || reaping) return;
+      reaping = true;
+      clearTimeout(timer);
+      timer = setTimeout(() => settle(reasonFor(code, signal)), TLA_REAP_MS);
+    };
+    const stop = (reason) => {
+      if (killReason !== undefined) return;
+      killReason = reason;
+      child.kill("SIGKILL");
+      reap();
+    };
+    const arm = () => {
+      if (reaping) return;
+      clearTimeout(timer);
+      startedAt = Date.now();
+      const limit = loaded ? batch[results.length].timeoutMs : DEFAULT_TLA_TIMEOUT_MS;
+      timer = setTimeout(() => {
+        stop(
+          loaded
+            ? `Timed out after ${limit} ms and was stopped; set "timeoutMs" on the manifest entry if it needs longer`
+            : `TLA-ts did not load within ${limit} ms`,
+        );
+      }, limit);
+    };
+    const onLine = (line) => {
+      if (settled || killReason !== undefined || !line.startsWith(TLA_LINE_PREFIX)) return;
+      const message = readTlaMessage(line.slice(TLA_LINE_PREFIX.length));
+      if (!loaded && message?.ready === true) {
+        loaded = true;
+        arm();
+      } else if (loaded && isTlaResult(message?.result)) {
+        results.push(message.result);
+        if (results.length === batch.length) settle(undefined);
+        else arm();
+      } else {
+        stop("The TLA-ts process wrote an unreadable result");
+      }
+    };
+
+    arm();
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (chunk) => {
+      pending += chunk;
+      const lines = pending.split("\n");
+      pending = lines.pop() ?? "";
+      lines.forEach(onLine);
+    });
+    child.stderr.setEncoding("utf8");
+    child.stderr.on("data", (chunk) => {
+      if (stderr.length < 8000) stderr += chunk;
+    });
+    child.on("error", (err) => settle(`Could not start TLA-ts worker: ${err.message}`));
+    child.on("exit", reap);
+    child.on("close", (code, signal) => settle(reasonFor(code, signal)));
+  });
+}
+
+/**
+ * Checks the runnable models in a child, one after another. TLA-ts brings the TypeScript compiler with it, and
+ * importing it costs seconds of CPU and hundreds of megabytes each time, so it is imported once however many models
+ * run. A model that throws is an error of its own. A model that hangs past its time limit, takes the child down or has
+ * it write an unreadable line is an error of its own too: the child is replaced and the remaining models run in the new
+ * one. When TLA-ts itself will not load, every model that has not run is an error with that message.
+ */
+async function runTlaModels(specs, tlaModulePath) {
+  const { results, loaded, failure, elapsedMs } = await runTlaChild(specs, tlaModulePath);
+  if (failure === undefined) return results;
+  if (!loaded) return [...results, ...specs.slice(results.length).map(() => ({ status: "error", error: failure }))];
+  const failed = { status: "error", error: failure, durationMs: elapsedMs };
+  const rest = specs.slice(results.length + 1);
+  return [...results, failed, ...(rest.length > 0 ? await runTlaModels(rest, tlaModulePath) : [])];
+}
+
+/** A model that needs no run (skipped, or its spec is missing) has its outcome; one that runs has where and why. */
+function planModelEntry(entry, params, changedSet, normalizedChanged) {
   const specChanged = changedSet.has(entry.spec);
   const matchedFiles = normalizedChanged.filter((f) => f !== entry.spec && matchesAnyGlob(f, entry.watch));
   const shouldRun = params.runAll || specChanged || matchedFiles.length > 0;
   const drift = !params.runAll && matchedFiles.length > 0 && !specChanged;
-
-  if (!shouldRun) {
-    return {
-      id: entry.id,
-      spec: entry.spec,
-      description: entry.description,
-      status: "skipped",
-      generatedStates: 0,
-      distinctStates: 0,
-      depth: 0,
-      durationMs: 0,
-      drift: false,
-      matchedFiles: [],
-    };
-  }
-
+  const base = {
+    id: entry.id,
+    spec: entry.spec,
+    description: entry.description,
+    generatedStates: 0,
+    distinctStates: 0,
+    depth: 0,
+    durationMs: 0,
+  };
+  if (!shouldRun) return { outcome: { ...base, status: "skipped", drift: false, matchedFiles: [] } };
   const absSpec = NodePath.resolve(params.cwd, entry.spec);
-  const t0 = Date.now();
   if (!NodeFS.existsSync(absSpec)) {
     return {
-      id: entry.id,
-      spec: entry.spec,
-      description: entry.description,
-      status: "error",
-      generatedStates: 0,
-      distinctStates: 0,
-      depth: 0,
-      durationMs: Date.now() - t0,
-      drift,
-      matchedFiles,
-      error: `Spec file not found: ${entry.spec}`,
+      outcome: { ...base, status: "error", drift, matchedFiles, error: `Spec file not found: ${entry.spec}` },
     };
   }
+  return { run: { absSpec, drift, matchedFiles } };
+}
 
-  try {
-    const result = await runSingleTlaModelViaNode(absSpec, tlaMod, {
-      checkDeadlock: entry.checkDeadlock,
-      workers: entry.workers,
-    });
-    const durationMs = Date.now() - t0;
-    if (result.status === "success") {
-      return {
-        id: entry.id,
-        spec: entry.spec,
-        description: entry.description,
-        status: "pass",
-        generatedStates: result.generatedStates,
-        distinctStates: result.distinctStates,
-        depth: result.depth,
-        durationMs,
-        drift,
-        matchedFiles,
-      };
-    }
-    if (result.violationTrace) {
-      const violation = {
-        kind: result.status,
-        name: result.violationName ?? result.status,
-        trace: buildTraceSteps(result.violationTrace),
-      };
-      return {
-        id: entry.id,
-        spec: entry.spec,
-        description: entry.description,
-        status: "violation",
-        generatedStates: result.generatedStates,
-        distinctStates: result.distinctStates,
-        depth: result.depth,
-        durationMs,
-        drift,
-        matchedFiles,
-        violation,
-        mermaid: renderMermaidCounterexample(entry.id, violation),
-      };
-    }
+function modelOutcome(entry, run, result) {
+  const base = {
+    id: entry.id,
+    spec: entry.spec,
+    description: entry.description,
+    generatedStates: Number(result.generatedStates ?? 0),
+    distinctStates: Number(result.distinctStates ?? 0),
+    depth: Number(result.depth ?? 0),
+    durationMs: Number(result.durationMs ?? 0),
+    drift: run.drift,
+    matchedFiles: run.matchedFiles,
+  };
+  if (result.status === "success" && !(base.distinctStates > 0)) {
     return {
-      id: entry.id,
-      spec: entry.spec,
-      description: entry.description,
+      ...base,
       status: "error",
-      generatedStates: result.generatedStates,
-      distinctStates: result.distinctStates,
-      depth: result.depth,
-      durationMs,
-      drift,
-      matchedFiles,
-      error: result.error ?? `TLA-ts exited with status: ${result.status}`,
-    };
-  } catch (err) {
-    return {
-      id: entry.id,
-      spec: entry.spec,
-      description: entry.description,
-      status: "error",
-      generatedStates: 0,
-      distinctStates: 0,
-      depth: 0,
-      durationMs: Date.now() - t0,
-      drift,
-      matchedFiles,
-      error: err instanceof Error ? err.message : String(err),
+      error: `TLA-ts explored ${base.distinctStates} distinct states, so no invariant was checked (vacuous Init or constraint)`,
     };
   }
+  if (result.status === "success") return { ...base, status: "pass" };
+  if (result.violationTrace) {
+    const violation = {
+      kind: result.status,
+      name: result.violationName ?? result.status,
+      trace: buildTraceSteps(result.violationTrace),
+    };
+    return { ...base, status: "violation", violation, mermaid: renderMermaidCounterexample(entry.id, violation) };
+  }
+  return { ...base, status: "error", error: result.error ?? `TLA-ts exited with status: ${result.status}` };
 }
 
 async function runTlaVerification(params) {
@@ -343,8 +377,24 @@ async function runTlaVerification(params) {
   const changedSet = new Set(normalizedChanged);
   const tlaMod = params.tlaModulePath ?? process.env.TLA_PACKAGE_PATH ?? "tla";
 
-  const outcomes = await Promise.all(
-    manifest.models.map((entry) => evaluateModelEntry(entry, params, changedSet, normalizedChanged, tlaMod)),
+  const plans = manifest.models.map((entry) =>
+    Object.assign({ entry }, planModelEntry(entry, params, changedSet, normalizedChanged)),
+  );
+  const runnable = plans.filter((plan) => plan.run !== undefined);
+  const results =
+    runnable.length > 0
+      ? await runTlaModels(
+          runnable.map(({ entry, run }) => ({
+            path: run.absSpec,
+            checkDeadlock: Boolean(entry.checkDeadlock),
+            workers: entry.workers ?? 1,
+            timeoutMs: entry.timeoutMs,
+          })),
+          tlaMod,
+        )
+      : [];
+  const outcomes = plans.map(
+    (plan) => plan.outcome ?? modelOutcome(plan.entry, plan.run, results[runnable.indexOf(plan)]),
   );
 
   return {

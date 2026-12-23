@@ -52,7 +52,8 @@ for (const { width, scheme } of cases) {
     await expect(pane.getByRole("textbox", { name: "Address" })).toHaveValue("localhost:5173", { timeout: 15_000 });
     await expect(pane.getByText("via build-box")).toBeVisible();
     // Another machine's localhost: a new tab would open this computer's page, so it is not offered.
-    await expect(pane.getByText("Needs a newer core")).toBeVisible();
+    await expect(pane.getByText("Remote localhost needs a forward")).toBeVisible();
+    await expect(pane.getByRole("button", { name: "Open through mesh" })).toBeVisible();
     await expect(pane.getByRole("button", { name: "Copy address" })).toBeVisible();
     await expect(pane.getByRole("button", { name: "Open in new tab" })).toHaveCount(0);
     // Alone in its tab the page has no close of its own: the tab closes it, as any pane alone in its tab (#3330).

@@ -121,6 +121,7 @@ export { Popover, type PopoverProps } from "./components/popover.tsx";
 export { QrCode, type QrCodeProps } from "./components/qr-code.tsx";
 export { ScrollArea, type ScrollAreaProps } from "./components/scroll-area.tsx";
 export { SegmentedControl, type SegmentOption, type SegmentedControlProps } from "./components/segmented-control.tsx";
+export { useSegmentHighlight } from "./components/segment-highlight.tsx";
 export {
   ShortcutList,
   type ShortcutGroup,

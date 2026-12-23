@@ -19,8 +19,7 @@ export const OUTSIDE_ROOT_EXIT = 6;
 
 /** Where a contained read may reach: a folder the opener named, or the project of the file it serves. */
 export type ReadRoot =
-  | { readonly kind: "folder"; readonly folder: string }
-  | { readonly kind: "project"; readonly file: string };
+  { readonly kind: "folder"; readonly folder: string } | { readonly kind: "project"; readonly file: string };
 
 /**
  * `BYTES_SCRIPT` for a file that must lie inside a root, both resolved on the machine to physical paths (`~/`, `..`,

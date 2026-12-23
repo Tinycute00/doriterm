@@ -156,6 +156,10 @@ describe("desktop local host", () => {
       doriface: { installHc: async () => ({ failed: { phase: "verify", message: "checksum mismatch" } }) },
     });
     expect(await failed?.(noop)).toEqual({ error: "checksum mismatch" });
+    const arm = desktopHcInstaller({
+      doriface: { installHc: async () => ({ failed: { phase: "target", message: "no build for win32 arm64" } }) },
+    });
+    expect(await arm?.(noop)).toEqual({ error: "no build for win32 arm64", noBuild: true });
     const odd = desktopHcInstaller({ doriface: { installHc: async () => 7 } });
     expect(await odd?.(noop)).toEqual({ error: "the desktop app gave no answer" });
   });

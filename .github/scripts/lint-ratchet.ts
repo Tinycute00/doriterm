@@ -112,9 +112,18 @@ export const lint = (root: string): Lint => {
     .filter((file) => NodeFS.existsSync(NodePath.join(root, file)));
   const diagnostics: Diagnostic[] = [];
   let skipped = 0;
-  // Batches keep each argv under the OS limit.
-  for (let start = 0; start < files.length; start += 2000) {
-    const batch = files.slice(start, start + 2000);
+  // Batches keep each argv under the OS limit (Windows CreateProcess caps the command line at 32 KiB).
+  const maxChars = NodeProcess.platform === "win32" ? 24_000 : Number.POSITIVE_INFINITY;
+  for (let start = 0; start < files.length;) {
+    const batch: string[] = [];
+    let chars = 0;
+    while (start < files.length && batch.length < 2000) {
+      const next = files[start];
+      if (next === undefined || (batch.length > 0 && chars + next.length + 1 > maxChars)) break;
+      batch.push(next);
+      chars += next.length + 1;
+      start += 1;
+    }
     // --no-ignore: no .eslintignore entry, --ignore-path or --ignore-pattern may hide a file and drop
     // its counts silently. The ratchet's only exclusions are its own file filter above.
     const result = run(root, "bun", ["lint", "--no-script", "--no-ignore", "-c", CONFIG, "--format", "json", ...batch]);

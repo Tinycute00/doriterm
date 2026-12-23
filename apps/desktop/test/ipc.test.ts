@@ -106,6 +106,11 @@ const setup = (
     },
     forwardDirect: async (windowId) => ({ url: `ws://127.0.0.1:1/${windowId}` }),
     cancelDirectForward: () => true,
+    forwardLoopback: async (machine, port) => ({
+      machine,
+      localPort: port + 1,
+      url: `http://127.0.0.1:${port + 1}`,
+    }),
     dictation,
     takeGesture: () => true,
     readClipboard: async () => {
@@ -423,6 +428,21 @@ describe("IPC sender gate", () => {
       refused.map(() => null),
     );
     expect(revokes).toEqual(["3FA94C0E"]);
+  });
+
+  test("remote loopback forwarding validates the machine and port at the IPC boundary", async () => {
+    const { handlers } = setup();
+    expect(await handlers.forwardLoopback(app, "build-box", 3000)).toEqual({
+      machine: "build-box",
+      localPort: 3001,
+      url: "http://127.0.0.1:3001",
+    });
+    expect(await handlers.forwardLoopback(app, "../../etc", 3000)).toEqual({
+      refused: "invalid remote loopback target",
+    });
+    expect(await handlers.forwardLoopback(app, "build-box", 0)).toEqual({
+      refused: "invalid remote loopback target",
+    });
   });
 });
 

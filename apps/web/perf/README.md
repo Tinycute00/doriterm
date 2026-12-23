@@ -43,8 +43,11 @@ bun run perf --build a=/tmp/perf-ab/dist-base --build b=/tmp/perf-ab/dist-base -
 PERF_VIDEO=1 bun run perf --build candidate=dist --rounds 1 --grep agents-fling
 ```
 
-`perf.md` in the out dir holds every run and the verdict; the run exits 1 when a gated median passes
-`max(ratio x base, base + floor)` (`gates` in budgets.json).
+`perf.md` in the out dir holds every run and the verdict; the run exits 1 when a gated metric regresses
+(`gates` in budgets.json): pairing each round with the baseline's, the median per-round ratio passes `ratio` and the
+median per-round difference passes `floor`, that is `max(ratio x base, base + floor)` round by round; with no round on
+both sides, the two medians. The verdict table shows those paired statistics, its pair count and both thresholds, beside
+the descriptive medians (#4587).
 
 ## In CI
 

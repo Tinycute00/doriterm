@@ -38,3 +38,38 @@ test("a burst has one deadline, reads the latest value and cannot notify after t
   expect(pending.size).toBe(0);
   expect(source.size).toBe(0);
 });
+
+function unsubscribed(): never {
+  throw new Error("the display has no subscriber");
+}
+
+test("an immediate publication consumes the pending burst and leaves the next burst batched", () => {
+  let defer: () => void = unsubscribed;
+  let publishNow: () => void = unsubscribed;
+  const pending = new Set<() => void>();
+  const subscribe = displaySubscription(
+    (later, now) => {
+      defer = later;
+      publishNow = now;
+      return () => undefined;
+    },
+    (run) => {
+      pending.add(run);
+      return () => pending.delete(run);
+    },
+  );
+  let reads = 0;
+  const leave = subscribe(() => reads++);
+  defer();
+  defer();
+  expect(pending.size).toBe(1);
+  publishNow();
+  expect(reads).toBe(1);
+  expect(pending.size).toBe(0);
+  defer();
+  defer();
+  expect(reads).toBe(1);
+  expect(pending.size).toBe(1);
+  leave();
+  expect(pending.size).toBe(0);
+});

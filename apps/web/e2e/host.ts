@@ -44,6 +44,9 @@ const own = {
 const env = {
   ...process.env,
   ...own,
+  // Web e2e hosts are test fixtures. They must not contact the signed release mirror in the
+  // background while browser workers are measuring terminal behavior.
+  DORIFACE_HC_AUTO_UPDATE: "0",
   // A plain shell and a neutral core name keep captures free of this machine's identity.
   ...shellEnv(dir),
 };

@@ -32,6 +32,7 @@ const policy = (concurrency: Concurrency, event: Event): { cancels: Value; queue
 
 test("the workflows a dev push starts are the ones this policy covers", () => {
   expect(onDevPush.map(({ file }) => file).toSorted()).toEqual([
+    "bench-cache.yml",
     "ci.yml",
     "deploy-get.yml",
     "deploy-landing.yml",
@@ -269,6 +270,7 @@ test("a draft pull request runs no job and reports no merge check; ready for rev
     "render-bench.yml",
     "review-evidence.yml",
     "via-cleanup.yml",
+    "windows-dictation.yml",
   ]);
   const reported: string[] = [];
   for (const { file, workflow } of pullRequestWorkflows) {

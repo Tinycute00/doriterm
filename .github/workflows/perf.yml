@@ -158,4 +158,4 @@ jobs:
             ${{ runner.temp }}/perf/perf.md
             ${{ runner.temp }}/perf/perf.json
           if-no-files-found: warn
-          retention-days: ${{ github.event_name == 'pull_request' && 7 || 90 }}
+          retention-days: 3

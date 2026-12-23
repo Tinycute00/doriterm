@@ -65,7 +65,7 @@ writeFileSync(
   JSON.stringify({ id: crypto.randomUUID().replace(/-/g, ""), name: "studio" }),
 );
 stage("session");
-const env = { ...hc.env, ...shellEnv(stateDir) };
+const env = { ...hc.env, DORIFACE_HC_AUTO_UPDATE: "0", ...shellEnv(stateDir) };
 let host: Awaited<ReturnType<typeof startHost>> | undefined;
 let stopMachine: (() => Promise<void>) | undefined;
 /** A second machine that joins this host's mesh (#668): its own core and host, on the same fake relay. */
@@ -86,7 +86,7 @@ async function joinWith(link: string): Promise<string> {
     token: `fake-relay-joiner-${crypto.randomUUID()}`,
     hc: session.hc,
     session: session.name,
-    env: { ...session.env, ...shellEnv(dir) },
+    env: { ...session.env, DORIFACE_HC_AUTO_UPDATE: "0", ...shellEnv(dir) },
     stateDir: dir,
     relay: { url: relay.url },
     log: () => {},

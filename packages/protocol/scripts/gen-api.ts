@@ -15,7 +15,6 @@ import {
 const PACKAGE_DIR = fileURLToPath(new URL("..", import.meta.url));
 export const SCHEMA_PATH = join(PACKAGE_DIR, "schema", "hc.openrpc.json");
 export const OUTPUT_PATH = join(PACKAGE_DIR, "src", "__generated__", "hc-api.ts");
-const FORMAT_CONFIG_PATH = join(PACKAGE_DIR, "..", "..", ".oxfmtrc.json");
 
 /**
  * Fields the vendored schema marks required that hc leaves out in practice. They are generated as
@@ -124,10 +123,12 @@ function methodShape(node: JsonValue): MethodShape {
 }
 
 export async function formatSource(source: string, fileName = "hc-api.ts"): Promise<string> {
-  const result = Bun.spawnSync(
-    [process.execPath, "fmt", "--no-script", "--config", FORMAT_CONFIG_PATH, "--stdin-filepath", fileName],
-    { stdin: Buffer.from(source), stdout: "pipe", stderr: "pipe" },
-  );
+  const result = Bun.spawnSync([process.execPath, "fmt", "--no-script", "--stdin-filepath", fileName], {
+    cwd: PACKAGE_DIR,
+    stdin: Buffer.from(source),
+    stdout: "pipe",
+    stderr: "pipe",
+  });
   if (!result.success) throw new SchemaShapeError(`generated code does not parse: ${result.stderr.toString()}`);
   return result.stdout.toString();
 }

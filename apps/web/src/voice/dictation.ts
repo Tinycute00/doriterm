@@ -217,7 +217,9 @@ export class Dictation {
     });
     session.addEventListener("result", (event) => {
       if (!current()) return;
-      text = transcriptOf(Reflect.get(event, "results"));
+      const heard = transcriptOf(Reflect.get(event, "results"));
+      // macOS can end an utterance with an empty result; the words already heard are still the transcript.
+      if (heard.trim() !== "") text = heard;
       if (this.#state.kind === "listening") this.#set({ ...this.#state, heard: true, text });
     });
     session.addEventListener("error", (event) => {

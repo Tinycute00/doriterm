@@ -108,6 +108,18 @@ export const parseFlags = async (
   let base: Readonly<Record<string, unknown>> = {};
   const given: Record<string, unknown> = {};
   let help = false;
+  // Agent-native commands such as `doriterm join <token>` intentionally have one required
+  // scalar. Keep the general flag surface unchanged, but accept that single positional form.
+  if (
+    argv.length === 1 &&
+    !argv[0]?.startsWith("-") &&
+    properties.length === 1 &&
+    properties[0]?.required === true &&
+    kindOf(properties[0].schema) === "string" &&
+    properties[0].schema["writeOnly"] !== true
+  ) {
+    return { input: { [properties[0].name]: argv[0] }, help: false };
+  }
   for (let at = 0; at < argv.length; at += 1) {
     const token = argv[at] ?? "";
     if (token === "--help" || token === "-h") {

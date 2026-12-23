@@ -2,6 +2,447 @@
 
 ## Unreleased
 
+## v0.1.137 - 2026-12-23
+
+### Terminal
+
+- Turning on "Draw omo natively" now takes effect in an omo session that is already running, instead of the next time omo
+  starts. Thanks to @rhdtl78. (#4681)
+
+### Phone
+
+- A phone in landscape shows terminal lines above the keys while the keyboard is open: the header makes room for them and
+  comes back when the keyboard closes. (#4745)
+
+### Native apps
+
+- The Android app no longer logs an error at every start, and saving notification settings works while notifications are
+  off. (#4740)
+
+### Windows
+
+- On Windows on ARM, **Use this computer** in the x64 app no longer reports a failed install when only the clean-up of
+  its download failed. The ARM64 app, which cannot run terminals there yet, says so and links the x64 setup. (#4744, #4746)
+
+### Website
+
+- get.doriterm.com shows the Homebrew command that installs the Mac app: `brew install --cask code-yeongyu/tap/doriterm`. (#4737)
+- The README and get.doriterm.com say that Doriterm cannot open the computer's own terminal on Windows on ARM yet. (#4744, #4748)
+
+### Desktop
+
+- Dictation in the Windows app starts. Every attempt used to end with "Speech recognition is turned off", whatever the
+  language. How well it hears a real microphone is still being tested, and Korean is not available there yet. (#749)
+- When the computer's speech recognizer fails to start, the app shows the recognizer's own message instead of saying that
+  speech recognition is turned off. (#749)
+
+## v0.1.136 - 2026-12-22
+
+### Machine mesh
+
+- Ending a session on another machine finishes sooner: its removal is sent together with the kill instead of after it,
+  once that machine runs this version too. (#1271)
+
+### Windows
+
+- Dictation is in the Windows app for the first time: every earlier release was missing the part that recognizes speech.
+  Speech stays on the computer. It is tested with recorded speech, not yet with a microphone. (#749, #4734)
+
+## v0.1.135 - 2026-12-22
+
+### Desktop window
+
+- On first start, the app no longer shows a "wants to join" card for itself for a moment. Another device that asks to join
+  still shows one. (#4731)
+
+### Windows
+
+- Known problem: dictation does not work in the Windows app, because the part that recognizes speech is missing from this
+  build, as it was from v0.1.133 and v0.1.134. The repair is planned for the next release. (#749)
+
+## v0.1.134 - 2026-12-22
+
+### Workspace
+
+- With Doriterm open in two tabs, changing a sidebar choice in one (a space colour, a folded machine or agent, the sort
+  order) no longer undoes what the other tab changed. Thanks to @Akarshkushwaha. (#4716)
+
+### Reliability
+
+- Reduced background process creation in the host by reusing one persistent `hc connect` connection for git-facts polling instead of spawning a new child every 5 s. Thanks to @jidohyun. (#4661)
+- Reduced background process creation in the host by reusing one persistent `hc connect` connection for mesh status publishing instead of spawning a new child every 10 s. Thanks to @jidohyun. (#4662)
+
+## v0.1.133 - 2026-12-22
+
+### Desktop window
+
+- When the app disconnects from the host on the same computer on purpose, the host now sees a normal close instead of one
+  without a reason. Thanks to @Akarshkushwaha. (#4718)
+
+## v0.1.132 - 2026-12-22
+
+### Desktop window
+
+- On a computer without herdr-core, **Use this computer** now installs it and opens the workspace, with the steps on screen,
+  instead of showing an error and asking for a second click. (#4720)
+
+### Settings
+
+- Settings > This device > Build no longer shows the last release's number for a newer build of the web app: it now says,
+  for example, `0.1.130-dev` with the commit. (#4697)
+
+## v0.1.131 - 2026-12-22
+
+### Terminal
+
+- The dock's tok/s meter no longer dips right after a new assistant message starts; it keeps the prior message's
+  final rate until the new one finishes and computes its own. Thanks to @rhdtl78. (#4679)
+- A long stat in the dock (a cost, a tok/s rate) at a narrow phone width now moves whole to a new line instead of
+  squeezing in place and breaking its own text mid-word. Thanks to @rhdtl78. (#4680)
+- Sending `/model` or `/thinking` in the native omo composer opens Doriterm's own picker instead of a panel that only the
+  plain terminal view could show. Thanks to @rhdtl78. (#4683)
+- The model picker's provider group list always shows an icon now - an unrecognized provider mark falls back to a
+  neutral glyph instead of a blank space. Thanks to @rhdtl78. (#4685)
+- A finished turn's own prompt and reply stay visible now; only a run of tool calls between messages folds, and
+  only once it is no longer the live turn. Thanks to @rhdtl78. (#4688)
+- An assistant reply's GFM table (a header row, a `| --- |` separator, then body rows) now renders as a real table
+  in the native omo composer instead of the raw pipe-and-dash syntax. Thanks to @rhdtl78. (#4694)
+- A new terminal no longer shrinks to 80 columns and 24 rows when its view opens before the machine has confirmed the
+  start: the page now opens one connection per new terminal, at its real size. (#4695)
+
+### Workspace
+
+- Dragging the line between two panes now shows both sides' shares, and the line lands on halves, thirds and the lines
+  of neighbouring rows and columns when it comes near them, so a 2x2 grid lines up. Hold Alt to move it freely. (#4703)
+
+### Desktop window
+
+- Dictation keeps the words it showed while listening when the recognizer ends with an empty result, instead of dropping
+  them with "Didn't catch anything". Thanks to @iamwoosunglee-boop. (#4706)
+
+## v0.1.130 - 2026-12-22
+
+### Terminal
+
+- The native omo composer's slash-command menu no longer stops at 8 matches: it sends every matching command and
+  scrolls vertically (with arrow keys, wheel, and touch), keeping the highlighted command in view. Follow-up to
+  #4676 by @rhdtl78. (#4684)
+- A pasted image in the native omo composer now shows as a labeled square card in a row above the input, instead
+  of sitting as bracket noise (`[Image #1]`) in the middle of the message; click a card to drop that one attachment. Thanks to @rhdtl78. (#4676)
+- The native omo composer now offers a slash-command menu: typing `/` and a few letters opens a live, filtered list
+  of omo's own commands and the session's own registered commands, navigable with the arrow keys and accepted with
+  Enter, Tab or a click. Thanks to @rhdtl78. (#4676)
+
+### Web app
+
+- Fix render-time ref mutations, repeated Popover document listener re-subscriptions, unmemoized list context values, and O(n^2) selection lookups in DSP components, and add fast-check property-based tests for terminal stream parsers and output pacing. Thanks to @jidohyun. (#4665)
+
+## v0.1.129 - 2026-12-22
+
+### CI
+
+- `Update the Homebrew cask` in `release.yml` now skips the cask update with a visible warning and a summary note
+  (`cask NOT updated`, #4653) when `vars.HOMEBREW_TAP_APP_ID` is not configured, so published releases end green
+  while staying fail-closed once the tap app is configured. (#4677)
+
+## v0.1.128 - 2026-12-22
+
+### Terminal
+
+- The native omo surface's transcript is quieter: a finished turn (a prompt and the assistant's full reply) folds to
+  one line, reopening on click; a running tool call or an in-progress Thought stays expanded and collapses on its own
+  once it finishes. The always-shown Goal row is now a small badge, visible only while a goal is active, with its
+  text in a popover on click; a new badge shows the count of the session's own subagent tool calls still running,
+  with each one's status in a popover on click. Thanks to @rhdtl78. (#4664)
+
+## v0.1.127 - 2026-12-22
+
+### Terminal
+
+- The native omo composer's cursor is visible again (a missing `--color-term-cursor` token had left it invisible),
+  and a pending question now surfaces as a card you can answer by picking a choice (it fills the composer; send it
+  to answer) or by typing your own reply. (#4660)
+
+## v0.1.126 - 2026-12-22
+
+### Settings
+
+- Desktop Settings ("Other devices", pairing offers, MCP clients, and mesh management) now talk directly to an already-running `doriface-host` service over its peer-uid-guarded control socket instead of failing with `already-running` or opening unused single-use pairing offers. (#4669)
+
+## v0.1.125 - 2026-12-22
+
+### Terminal
+
+- The native omo composer now tracks the real editor cursor position instead of staying pinned to the end of the text, and renders live Hangul and CJK IME preedit text inline at the cursor while composing. (#4658)
+- The terminal cell width probe now snaps sub-layout-unit (`2^-16 px`) rounding noise to the 1/64 px layout grid before storing `--term-cell-width`, keeping DOM preedit overlays aligned with the native WebGL atlas cell width. (#4667)
+
+### Reliability
+
+- Reduced background CPU and process-creation load in the host's resume watcher by checking owner processes in a single batch without spawning `lsof`. (#4656)
+
+### CI
+
+- `From zero` and `CI` now share the same core-bounded Playwright worker budget (`e2eWorkers`), `From zero` shards its clean-room contributor Web e2e suite across four parallel runners, and `direct-path.test.ts` decouples its direct-routing check from the 300 ms wall clock. (#4667)
+
+## v0.1.124 - 2026-12-22
+
+### Machine mesh
+
+- Shared the mesh log's 256-slot removal reserve across top-level invitation lineages (up to 32 slots per lineage) and
+  let removals fit wide concurrent heads once the open log is full. (#4122)
+
+## v0.1.123 - 2026-12-22
+
+### Desktop window
+
+- In light mode the lowest window opacity no longer washes out text: at 20% the sidebar, tab bar and terminals stay
+  93% opaque over the vibrancy or Mica, and higher settings scale up to fully opaque at 100%. Dark mode keeps the full
+  20% to 100% range, and the saved setting is the same in both modes. (#4617)
+
+### CI
+
+- Switched `Update the Homebrew cask` in `release.yml` from `HOMEBREW_TAP_TOKEN` to a short-lived GitHub App token (`actions/create-github-app-token`, scoped to `code-yeongyu/homebrew-tap` with `contents: write`) and omitted `--target` on `workflow_dispatch` in `Draft release`. (#4654)
+
+## v0.1.122 - 2026-12-21
+
+### Terminal
+
+- A program can now describe a panel in the Doriterm Surface Protocol and the pane draws it over the terminal instead of
+  as terminal cells: text, cards, tables, lists, tabs, trees, images, forms and icons, with clicks, picks and form
+  values sent back to the program. A `flow` surface sits in the scrollback on rows its program reserved. omo draws its
+  conversation this way, and the surface comes back after a reload or a reattach. It is off by default; turn on "Draw
+  omo natively" in Settings, then start the program again. (#4638)
+- Doriterm now installs the omo extension that makes omo draw this way, as `doriterm-dsp` under `~/.omo/agent/extensions`,
+  whenever it installs the agent skill and omo is set up on the machine. A running host updates it with itself, leaves
+  a copy you changed alone, and Settings lists it as "omo extension". (#4638)
+
+### Desktop updates
+
+- Show available updates as a thin, dismissible top banner on launch and connect with the version, an update action,
+  and a "Don't show again" option for that version. (#4056)
+
+### Settings
+
+- Added a Line loading limit setting under Terminal → Behavior to control how many scrollback lines load per batch when opening a terminal. (#4069)
+
+### CI
+
+- Supported Windows in `pre-push` and `check:fast`. (#4121)
+- Moved the Homebrew cask bump into each stable release workflow run. (#4596)
+- Omitted `--target "$GITHUB_SHA"` on tag pushes in `Draft release` so merging a workflow PR (such as #4596) during a release does not trigger GitHub's workflow-scope 403 (#4650). (#4651)
+
+## v0.1.121 - 2026-12-21
+
+### Terminal
+
+- A terminal panel that slides by a fraction of a pixel, as when a phone opens an agent, no longer re-measures its
+  font and restyles every row. (#4594)
+
+### Testing
+
+- Bound the shared `afterEach` cleanup hook in `machine.hc.test.ts` to `CORE_EXIT_BOUND_MS + DIAL_MARGIN_MS` instead of Bun's 5 s default. (#4578)
+- Reported the paired decision statistics directly in the web perf verdict table. (#4595)
+
+### CI
+
+- Enforced `import/no-cycle` in the standalone `skills/doriterm/scripts` oxlint configuration. (#4643)
+- Bumped `actions/setup-node` from v7.1.0 to v7.2.0 in the release workflow. (#4645)
+
+## v0.1.120 - 2026-12-21
+
+### Desktop
+
+- Rejected in-app render benchmark samples that record fewer than two frames instead of reporting 0 ms intervals. (#4640)
+- Detached the in-app render benchmark's CDP session in `finally` when a pane run fails so subsequent runs do not inherit a stale session. (#4644)
+
+## v0.1.119 - 2026-12-21
+
+### Testing
+
+- Probed browser IndexedDB key-storage behavior directly in `mesh-join-browser.e2e.ts` instead of guessing from browser name. (#4635)
+- Waited for the sidebar `ResizeObserver` `refit:end` mark before ending the CDP trace in `sidebar-refit-cost.e2e.ts`. (#4636)
+
+## v0.1.118 - 2026-12-21
+
+### Web app
+
+- Moved shared row layout classes out of `settings-layout.tsx` into `row-classes.ts` so class-only callers do not load Settings layout code. (#4581)
+- Stopped the web render benchmark sampler from requesting animation frames outside active measurement windows. (#4598)
+
+## v0.1.117 - 2026-12-21
+
+### CI
+
+- Batched TLA+ model checks run through a standalone worker file so argument handling stays identical under Bun and Node. (#4563)
+
+### Web app
+
+- Removed the unused `isAgentKind` alias in workspace agent-kind parsing. (#4588)
+
+## v0.1.116 - 2026-12-21
+
+### Terminal
+
+- Selected text stays readable when a theme or Ghostty configuration sets a selection colour close to the text's own.
+  (#4622)
+
+### Desktop window
+
+- An unfocused split pane keeps its card header in the macOS and Windows 11 desktop app instead of turning into a dark
+  band, and at 100% window opacity the workspace looks exactly as it does without the window material. (#4628)
+
+## v0.1.115 - 2026-12-21
+
+### Terminal
+
+- Drawing plain text creates less temporary data as output scrolls. (#4585)
+- Expanding tool results with inline PNG images in apps such as OmO now shows the images and the text that follows them sooner. (#4539)
+- Tabs and their drop targets now match the corners of terminal panes. (#4544)
+
+### Workspace
+
+- A slow Git refresh no longer switches a workspace back to an older branch or change count. (#4562)
+- The "an agent opened" offer is now a solid card, so the terminal's text no longer shows through its
+  title. (#4624)
+
+### Machine mesh
+
+- Stopping the host now keeps a pending machine retry from starting another check after shutdown. (#4589)
+
+### Web app
+
+- The PDF viewer uses PDF.js 6.5. (#4615)
+- The code and diff viewers run on @pierre/diffs 1.7.3. (#4618)
+
+### Desktop window
+
+- The desktop app is built on Electron 45.8.2. (#4615)
+
+### Settings
+
+- The selection slides between options without moving their labels. Theme names have more room, and switches stay round. (#4544)
+
+### Reliability
+
+- The host gateway runs on Hono 5, and the handshake, mesh and vault code use the 2.5 releases of the @noble
+  cryptography libraries. (#4615)
+- The post-quantum half of the handshake uses @noble/post-quantum 0.8.0, which does the same key exchange several times
+  faster; devices and hosts on older builds connect as before. (#4618)
+
+## v0.1.113 - 2026-12-20
+
+### Terminal
+
+- Lines an agent redraws in place, as after its pane was resized, no longer run into the line above them when copied
+  or after the next resize. (#4543)
+
+### Desktop window
+
+- On macOS and Windows 11 the window's vibrancy or Mica now shows through the whole workspace, not only the sidebar:
+  the tab bar, the status bar and the terminals let it through at one opacity, while colours a program draws stay
+  solid. Settings > Appearance > Window opacity sets it from 20% to 100% (72% by default) and keeps it for the next
+  launch. The setting appears only in a window drawn over the material, so not with Reduce transparency or high
+  contrast on. (#4548)
+
+### Desktop updates
+
+- Pressing Restart to update twice starts one installation. A late check or a repeated download notification no longer
+  dismisses a verified update. (#4545)
+- Turn on Install updates automatically in Settings to restart into a downloaded update after 15 minutes away.
+  Press a key or move the mouse during the one-minute warning to postpone the restart. The switch starts off. (#4546)
+
+### Telemetry
+
+- A tab that still sees yesterday no longer replaces today's usage counts, and a late write cannot resend a daily summary. (#4541)
+
+## v0.1.112 - 2026-12-20
+
+### CI
+
+- The WebKit QR camera cancellation test starts its capture when requested, avoiding a false timeout before the first detector frame. (#4466)
+
+## v0.1.111 - 2026-12-20
+
+### Workspace
+
+- The selected tab keeps keyboard focus when a split finishes opening in a background tab. (#3970, #4342)
+
+### Desktop updates
+
+- The Windows updater now uses full installers without logging a web installer warning. (#4089, #4338)
+
+### Render benchmark
+
+- The release report compares paired measurements from the same runner so a change in runner speed is less likely to
+  flag a rendering slowdown. (#4538)
+
+## v0.1.110 - 2026-12-20
+
+### Desktop performance benchmarks
+
+- On Windows, the benchmark now checks which processes belong to the app before quitting, so the detached terminal core can keep running. (#4411, #4412)
+- In the Linux 50-pane benchmark, narrow panes now keep the full readiness marker visible even when it wraps across both rows. (#3939, #4412)
+
+## v0.1.109 - 2026-12-20
+
+### Workspace
+
+- Screen readers now announce the new position of a machine when you reorder the list, even when the move saves immediately. (#4534)
+
+## v0.1.108 - 2026-12-20
+
+### Mobile
+
+- Phone keyboard controls keep their placement measurements with the shared placement rules. (#4344)
+
+## v0.1.107 - 2026-12-19
+
+### Terminal
+
+- Terminals that print a little at a time send fewer messages to acknowledge output. (#2398)
+
+### Build
+
+- Browser and core Sentry SDKs are aligned, with a typed transport fixture. (#4440)
+
+## v0.1.106 - 2026-12-19
+
+### CI and host
+
+- The Windows installer uses the refreshed NSIS and 7-Zip components. (#4521)
+- Local-only hosts stay offline during startup and do not contact the signed core release mirror. (#4523)
+- Agent-native mesh invites and remote localhost forwarding open in the embedded browser viewer with a visible route. (#4524)
+- Web e2e workers leave capacity for Chromium, host, and herdr-core processes during the full suite. (#4526)
+
+## v0.1.105 - 2026-12-19
+
+### Terminal
+
+- On macOS, typing consecutive Korean syllables with the 2-Set keyboard keeps the initial consonant of the next syllable. (#2734)
+- Terminals sharing a relay connection can send background output and flow-control updates in fewer messages. Keyboard input still goes out immediately. (#4490)
+
+## v0.1.104 - 2026-12-19
+
+### Terminal
+
+- Copying selected text in remote Codex now puts it on the clipboard of the device viewing the terminal. (#4494)
+
+## v0.1.103 - 2026-12-19
+
+### Terminal
+
+- Releasing a split divider while resizing the window sends each terminal its final size once, avoiding an extra redraw. (#4477)
+- Escape returns the keyboard to New tab after a click on a disabled menu item. (#4479)
+
+- Cmd+C with no terminal selection reaches programs using the Kitty keyboard protocol, so they can copy their own selection. (#4487)
+- Drop code into a terminal to paste it. Paste protection now also asks before a trailing newline can run a command. (#4487)
+- Copy on selection uses the final drag position even when you release outside the pane. (#4487)
+- Doriterm uses less CPU when several Codex sessions update their titles or a machine reconnects. (#4491)
+
+### Host install
+
+- Building from source, running host setup and using the Doriterm SDK now require Bun 1.5.0 or newer. (#4433)
+
 ## v0.1.102 - 2026-12-19
 
 ### Web app

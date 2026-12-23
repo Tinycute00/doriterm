@@ -124,7 +124,7 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-${{ hashFiles('bun.lock') }}
+          key: playwright-${{ runner.os }}-${{ github.workspace }}-${{ steps.playwright.outputs.version }}-${{ hashFiles('bun.lock') }}
       # The .deb files of the system packages Chromium is missing on the image (doriterm#1012), under ci.yml's key, so a
       # set its jobs saved serves this one too; the install step decides whether they are enough, so this only restores.
       - name: Restore the Playwright system packages
@@ -132,8 +132,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/playwright-apt
-          key: playwright-apt-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.distro }}-${{ steps.playwright.outputs.version }}-${{ hashFiles('.github/scripts/playwright-linux-deps.sh') }}-${{ github.run_id }}
-          restore-keys: playwright-apt-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.distro }}-${{ steps.playwright.outputs.version }}-${{ hashFiles('.github/scripts/playwright-linux-deps.sh') }}-
+          key: playwright-apt-${{ runner.os }}-${{ runner.arch }}-${{ github.workspace }}-${{ steps.playwright.outputs.distro }}-${{ steps.playwright.outputs.version }}-${{ hashFiles('.github/scripts/playwright-linux-deps.sh') }}-${{ github.run_id }}
+          restore-keys: playwright-apt-${{ runner.os }}-${{ runner.arch }}-${{ github.workspace }}-${{ steps.playwright.outputs.distro }}-${{ steps.playwright.outputs.version }}-${{ hashFiles('.github/scripts/playwright-linux-deps.sh') }}-
       - name: Install Chromium
         id: chromium
         working-directory: apps/web
@@ -298,7 +298,9 @@ jobs:
           name: render-bench
           path: ${{ runner.temp }}/results/*
           if-no-files-found: warn
-          retention-days: 90
+          # Only release.yml passes the required version label. Its report is copied onto the release by "Attach the
+          # render bench" in the same run, so the artifact itself is kept for 1 day.
+          retention-days: ${{ inputs.label && 1 || 3 }}
       - name: Every pane count's bench passed
         env:
           BENCH: ${{ needs.bench.result }}
@@ -366,7 +368,7 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-${{ hashFiles('bun.lock') }}
+          key: playwright-${{ runner.os }}-${{ github.workspace }}-${{ steps.playwright.outputs.version }}-${{ hashFiles('bun.lock') }}
       - name: Install Chromium
         working-directory: apps/web
         timeout-minutes: 12
@@ -391,7 +393,7 @@ jobs:
           name: relay-keystroke-latency
           path: apps/web/test-results
           if-no-files-found: warn
-          retention-days: 90
+          retention-days: 3
       - name: Workflow summary
         if: always()
         run: |

@@ -11,9 +11,15 @@ export const INTERACTIVE_WINDOW_MS = 500;
  */
 export const IDLE_COALESCE_WINDOW_MS = 75;
 
+/** Shared by relay pipes on one gateway. Only the deadline is shared. Each pipe owns its bytes and timer. */
+export interface IdleOutputWindow {
+  deadline: number;
+}
+
 export interface OutputCoalescerOptions<TTimer = ReturnType<typeof setTimeout>> {
   readonly windowMs?: number;
   readonly idleWindowMs?: number;
+  readonly idleWindow?: IdleOutputWindow | undefined;
   readonly interactiveWindowMs?: number;
   readonly maxBytes?: number;
   readonly now?: () => number;
@@ -36,6 +42,7 @@ export class OutputCoalescer<TTimer = ReturnType<typeof setTimeout>> {
   readonly #handler: DataHandler;
   readonly #windowMs: number;
   readonly #idleWindowMs: number;
+  readonly #idleWindow: IdleOutputWindow | undefined;
   readonly #interactiveWindowMs: number;
   readonly #maxBytes: number;
   readonly #now: () => number;
@@ -56,6 +63,7 @@ export class OutputCoalescer<TTimer = ReturnType<typeof setTimeout>> {
   constructor(handler: DataHandler, options: OutputCoalescerOptions<TTimer> = {}) {
     this.#handler = handler;
     this.#windowMs = options.windowMs ?? COALESCE_WINDOW_MS;
+    this.#idleWindow = options.idleWindow;
     this.#idleWindowMs = options.idleWindowMs ?? IDLE_COALESCE_WINDOW_MS;
     this.#interactiveWindowMs = options.interactiveWindowMs ?? INTERACTIVE_WINDOW_MS;
     this.#maxBytes = options.maxBytes ?? MAX_PLAINTEXT;
@@ -98,7 +106,7 @@ export class OutputCoalescer<TTimer = ReturnType<typeof setTimeout>> {
     this.#buffered += chunk.byteLength;
     await this.#drainFull();
     if (!this.#closed && this.#buffered > 0 && this.#timer === undefined) {
-      const delay = interactive ? Math.max(0, this.#windowMs - (this.#now() - this.#lastSentAt)) : this.#idleWindowMs;
+      const delay = interactive ? Math.max(0, this.#windowMs - (this.#now() - this.#lastSentAt)) : this.#idleDelay();
       this.#idleTimer = !interactive;
       this.#timer = this.#schedule(() => {
         this.#timer = undefined;
@@ -106,6 +114,15 @@ export class OutputCoalescer<TTimer = ReturnType<typeof setTimeout>> {
         void this.#onTimer();
       }, delay);
     }
+  }
+
+  /** Let staggered sessions reach the same uplink batch without extending the first byte's idle budget. */
+  #idleDelay(): number {
+    const window = this.#idleWindow;
+    if (window === undefined) return this.#idleWindowMs;
+    const now = this.#now();
+    if (window.deadline <= now) window.deadline = now + this.#idleWindowMs;
+    return window.deadline - now;
   }
 
   /** Flushes all buffered tail bytes cleanly (e.g. before EOF). */

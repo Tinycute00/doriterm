@@ -186,7 +186,7 @@ jobs:
           name: perf-${{ matrix.name }}
           path: perf-out/
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 1
 
   report:
     name: Report
@@ -211,4 +211,4 @@ jobs:
         with:
           name: windows-baseline
           path: windows-baseline.*
-          retention-days: 90
+          retention-days: 3

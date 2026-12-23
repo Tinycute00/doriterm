@@ -1,5 +1,6 @@
 import { type Schedule, timers } from "./feed.ts";
 
+type Source = (defer: () => void, publishNow: () => void) => () => void;
 type Subscribe = (listener: () => void) => () => void;
 
 /**
@@ -7,7 +8,7 @@ type Subscribe = (listener: () => void) => () => void;
  * burst. The first event sets the deadline so continuous output cannot postpone it. A timer also runs in hidden
  * windows where animation frames stop. Feed and lifecycle listeners still hear each event synchronously.
  */
-export function displaySubscription(subscribe: Subscribe, schedule: Schedule = timers): Subscribe {
+export function displaySubscription(subscribe: Source, schedule: Schedule = timers): Subscribe {
   const readers = new Set<() => void>();
   let release: (() => void) | undefined;
   let cancel: (() => void) | undefined;
@@ -17,9 +18,15 @@ export function displaySubscription(subscribe: Subscribe, schedule: Schedule = t
   };
   return (reader) => {
     readers.add(reader);
-    release ??= subscribe(() => {
-      cancel ??= schedule(flush, 16);
-    });
+    release ??= subscribe(
+      () => {
+        cancel ??= schedule(flush, 16);
+      },
+      () => {
+        cancel?.();
+        flush();
+      },
+    );
     return () => {
       readers.delete(reader);
       if (readers.size !== 0) return;

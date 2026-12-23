@@ -176,13 +176,17 @@ export class HostMesh {
    * Opens a mesh offer (replacing any pending offer, whose pending joins expire with it); with `auto`, its joins are
    * admitted without asking.
    */
-  async pair(auto: boolean): Promise<PendingPairing> {
+  async pair(auto: boolean, ttlMs?: number, scope?: string): Promise<PendingPairing> {
+    if (ttlMs !== undefined && (!Number.isSafeInteger(ttlMs) || ttlMs < 1 || ttlMs > PAIRING_TTL_MS))
+      throw new Error(`mesh invite ttl must be between 1 and ${PAIRING_TTL_MS} milliseconds`);
+    if (scope !== undefined && (scope.length === 0 || scope.length > 128))
+      throw new Error("mesh invite scope must be 1 to 128 characters");
     this.#refuseLocalOnly();
     const unreadable = this.#options.mesh.unreadable();
     if (unreadable !== undefined) throw new JoinRefused(unreadable);
     this.pending.expireAll();
     this.resumes.clear();
-    const offer = await this.#options.slots.open(true);
+    const offer = await this.#options.slots.open(true, false, ttlMs, scope);
     this.#offerExpiresAt = offer.expiresAt;
     this.pending.setAuto(auto ? offer.expiresAt : 0);
     return offer;
