@@ -93,7 +93,7 @@ export function Palette({
     panel: frame,
     surface,
     scrim,
-  } = useOverlayTransition("palette", () => router.state.location.pathname === "/");
+  } = useOverlayTransition<HTMLDialogElement>("palette", () => router.state.location.pathname === "/");
   useOverlayFocus(frame, '[role="combobox"]');
   const run = (id: string): void => {
     const changed = changeOfRow(id);
@@ -124,9 +124,9 @@ export function Palette({
         aria-hidden
         onClick={onClose}
       />
-      <div
-        role="dialog"
-        aria-modal
+      <dialog
+        open
+        aria-modal="true"
         aria-label="Command palette"
         ref={surface}
         onKeyDown={(event) => {
@@ -134,7 +134,7 @@ export function Palette({
           event.stopPropagation();
           onClose();
         }}
-        className="motion-arrive pointer-events-none fixed inset-x-0 top-0 z-50 flex justify-center px-3 pt-[calc(var(--safe-top)+0.75rem)] md:pt-[12vh] [&>*]:pointer-events-auto"
+        className="motion-arrive pointer-events-none fixed inset-x-0 top-0 z-50 m-0 flex w-full max-w-none justify-center overflow-visible border-0 bg-transparent p-0 px-3 pt-[calc(var(--safe-top)+0.75rem)] text-inherit md:pt-[12vh] [&>*]:pointer-events-auto"
       >
         <CommandPalette
           commands={commands}
@@ -143,7 +143,7 @@ export function Palette({
           onRun={run}
           onCancel={onClose}
         />
-      </div>
+      </dialog>
     </>
   ) : null;
 }

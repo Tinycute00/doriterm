@@ -48,9 +48,8 @@ const write = (core: GhosttyCore, text: string): Promise<void> =>
  * of its own. Known codepoints are answered without the core; `dispose` frees it.
  */
 export class CodepointWidths {
-  readonly #wide = new Map<number, boolean>();
+  readonly #wide = new Map<string, boolean>();
   #core: Promise<GhosttyCore> | null = null;
-  #disposed = false;
   readonly #load: () => Promise<GhosttyCore>;
 
   constructor(load: () => Promise<GhosttyCore> = () => loadGhosttyCore()) {
@@ -59,24 +58,28 @@ export class CodepointWidths {
 
   async of(text: string): Promise<PreeditCodepoint[]> {
     const codepoints = [...text];
-    const unknown = codepoints.filter((each) => !this.#wide.has(each.codePointAt(0) ?? 0));
-    if (unknown.length > 0) {
-      const core = await (this.#core ??= this.#load().then((made) => {
+    const unknown = new Set(codepoints.filter((each) => !this.#wide.has(each)));
+    if (unknown.size > 0) {
+      this.#core ??= this.#load().then((made) => {
         made.init(4, 1);
         return made;
-      }));
+      });
+      // Every composition shares one cell. Queue the read with its write, including across calls to of().
       for (const each of unknown) {
-        // oxlint-disable-next-line no-await-in-loop -- one core, one cell: each codepoint is written and read in turn
-        await write(core, `\u001B[H\u001B[2K${each}`);
-        this.#wide.set(each.codePointAt(0) ?? 0, core.getCell(0, 0).width === 2);
+        this.#core = this.#core.then(async (core) => {
+          if (!this.#wide.has(each)) {
+            await write(core, `\u001B[H\u001B[2K${each}`);
+            this.#wide.set(each, core.getCell(0, 0).width === 2);
+          }
+          return core;
+        });
       }
-      if (this.#disposed) core.dispose();
+      await this.#core;
     }
-    return codepoints.map((each) => ({ text: each, wide: this.#wide.get(each.codePointAt(0) ?? 0) === true }));
+    return codepoints.map((each) => ({ text: each, wide: this.#wide.get(each) === true }));
   }
 
   dispose(): void {
-    this.#disposed = true;
     void this.#core?.then((core) => core.dispose());
     this.#core = null;
   }

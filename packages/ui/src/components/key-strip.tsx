@@ -1,4 +1,4 @@
-import { type ReactNode, type UIEvent, useCallback, useEffect, useState } from "react";
+import type { ReactNode, UIEvent } from "react";
 
 export interface KeyStripProps {
   readonly children: ReactNode;
@@ -18,41 +18,34 @@ const FADES = [
  * reports that as the strip scrolls, so a swipe reads no layout (#3180); a pixel of slack keeps a fractional width from
  * leaving a fade at rest.
  */
-function useOverflow(): [{ start: boolean; end: boolean }, (element: HTMLDivElement | null) => void] {
-  const [node, setNode] = useState<HTMLDivElement | null>(null);
-  const [edges, setEdges] = useState({ start: false, end: false });
-  const ref = useCallback((element: HTMLDivElement | null) => setNode(element), []);
-  useEffect(() => {
-    if (node === null) return undefined;
-    const hidden = new Map<Element, boolean>();
-    const publish = (): void => {
-      const start = hidden.get(node.firstElementChild ?? node) ?? false;
-      const end = hidden.get(node.lastElementChild ?? node) ?? false;
-      setEdges((was) => (was.start === start && was.end === end ? was : { start, end }));
-    };
-    const seen = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) hidden.set(entry.target, entry.intersectionRatio < 1);
-        publish();
-      },
-      { root: node, rootMargin: "0px 1px", threshold: 1 },
-    );
-    // The keys can change (a pinned set, a layout from Settings): the observed ends follow the first and last.
-    const watchEnds = (): void => {
-      seen.disconnect();
-      hidden.clear();
-      for (const end of new Set([node.firstElementChild, node.lastElementChild])) if (end !== null) seen.observe(end);
-      publish();
-    };
-    watchEnds();
-    const keys = new MutationObserver(watchEnds);
-    keys.observe(node, { childList: true });
-    return () => {
-      keys.disconnect();
-      seen.disconnect();
-    };
-  }, [node]);
-  return [edges, ref];
+function watchOverflow(node: HTMLDivElement | null): (() => void) | undefined {
+  if (node === null) return;
+  const seen = new IntersectionObserver(
+    (entries) => {
+      for (const { target, intersectionRatio } of entries) {
+        if (target === node.firstElementChild) node.toggleAttribute("data-overflow-start", intersectionRatio < 1);
+        if (target === node.lastElementChild) node.toggleAttribute("data-overflow-end", intersectionRatio < 1);
+      }
+    },
+    { root: node, rootMargin: "0px 1px", threshold: 1 },
+  );
+  // A pinned set or a layout from Settings can replace either outer key.
+  const watchEnds = (): void => {
+    seen.disconnect();
+    seen.takeRecords();
+    node.removeAttribute("data-overflow-start");
+    node.removeAttribute("data-overflow-end");
+    if (node.firstElementChild !== null) seen.observe(node.firstElementChild);
+    if (node.lastElementChild !== null) seen.observe(node.lastElementChild);
+  };
+  watchEnds();
+  const keys = new MutationObserver(watchEnds);
+  keys.observe(node, { childList: true });
+  return () => {
+    keys.disconnect();
+    seen.disconnect();
+    seen.takeRecords();
+  };
 }
 
 /**
@@ -61,13 +54,10 @@ function useOverflow(): [{ start: boolean; end: boolean }, (element: HTMLDivElem
  * had, so a key is found the same way as before.
  */
 export function KeyStrip({ children, onScroll }: KeyStripProps) {
-  const [edges, ref] = useOverflow();
   return (
     <div
-      ref={ref}
+      ref={watchOverflow}
       data-slot="terminal-keys-scroll"
-      data-overflow-start={edges.start ? "" : undefined}
-      data-overflow-end={edges.end ? "" : undefined}
       onScroll={onScroll}
       className={`flex h-11 min-w-0 flex-1 items-center overflow-x-auto overscroll-x-contain px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${FADES}`}
     >

@@ -1,10 +1,7 @@
 /**
- * The Worker in front of the web app's static assets (apps/web/wrangler.jsonc, #3043). The assets run it first only for
- * /healthz and /storage-mark (run_worker_first), which it answers itself: a constant liveness answer for the uptime
- * check, and the marker that tells a launch with empty storage it was paired before. Neither reads an env, a secret or
- * another service. Any other request that reaches it goes to the assets unchanged.
+ * Static files bypass the Worker. It handles /healthz and /storage-mark first,
+ * then distinguishes missing build assets from app routes on a static miss.
  */
-
 import { CONTAINERS, type Container, KEEPING, type MarkKeeping, oneOf } from "./storage/mark-words.ts";
 
 interface Assets {
@@ -15,7 +12,7 @@ export interface Env {
   readonly ASSETS: Assets;
 }
 
-export const HEALTH_PATH = "/healthz";
+const HEALTH_PATH = "/healthz";
 const HEALTH_BODY = JSON.stringify({ ok: true, service: "doriface-web" });
 
 function health(method: string): Response {
@@ -27,8 +24,8 @@ function health(method: string): Response {
   });
 }
 
-export const STORAGE_MARK_PATH = "/storage-mark";
-export const STORAGE_MARK_COOKIE = "doriterm-paired";
+const STORAGE_MARK_PATH = "/storage-mark";
+const STORAGE_MARK_COOKIE = "doriterm-paired";
 const MARK_ATTRIBUTES = `Path=${STORAGE_MARK_PATH}; Secure; HttpOnly; SameSite=Strict`;
 /** 400 days, the longest a browser keeps a cookie; every launch of a paired device sets it again. */
 const MARK_MAX_AGE = 400 * 24 * 60 * 60;
@@ -112,10 +109,19 @@ async function storageMark(request: Request): Promise<Response> {
 }
 
 export default {
-  fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env): Promise<Response> {
     const path = new URL(request.url).pathname;
-    if (path === HEALTH_PATH) return Promise.resolve(health(request.method));
+    if (path === HEALTH_PATH) return health(request.method);
     if (path === STORAGE_MARK_PATH) return storageMark(request);
-    return env.ASSETS.fetch(request);
+    const file = await env.ASSETS.fetch(request);
+    if (file.status !== 404 || (request.method !== "GET" && request.method !== "HEAD")) return file;
+    if (path.startsWith("/assets/")) {
+      // A previous build's hashes can outlive its files. Never cache the miss as an immutable asset.
+      return new Response(request.method === "HEAD" ? null : "Not found", {
+        status: 404,
+        headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" },
+      });
+    }
+    return env.ASSETS.fetch(new Request(new URL("/", request.url), request));
   },
 };

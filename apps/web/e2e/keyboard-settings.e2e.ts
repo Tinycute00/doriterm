@@ -23,6 +23,7 @@ const ratio = (a: string, b: string): number => {
 };
 
 const keysBar = (page: Page) => page.getByRole("toolbar", { name: "Terminal keys" });
+const inTheBar = (page: Page) => page.getByRole("region", { name: /^In the bar/ });
 const hero = (page: Page) => page.locator("[data-key-bar-hero]");
 
 /** The bar's keys in the order it draws them, as the names a screen reader hears. */
@@ -101,11 +102,11 @@ test("the grip moves a key with the keyboard, so a drag is not the only way to r
   expect(at).toBeGreaterThan(0);
   await page.getByRole("button", { name: "Reorder Tab" }).focus();
   await page.keyboard.press("Enter");
-  await expect(page.locator('p[aria-live="polite"]')).toContainText("Tab picked up");
+  await expect(inTheBar(page).locator('p[aria-live="polite"]')).toContainText("Tab picked up");
   await page.keyboard.press("ArrowUp");
   expect((await order()).indexOf("tab")).toBe(at - 1);
   await page.keyboard.press("Enter");
-  await expect(page.locator('p[aria-live="polite"]')).toContainText(
+  await expect(inTheBar(page).locator('p[aria-live="polite"]')).toContainText(
     `Tab dropped at position ${at} of ${before.length}`,
   );
   await page.getByRole("button", { name: "Done", exact: true }).click();
@@ -126,7 +127,7 @@ test("Escape puts a picked-up key back where it was", async ({ page }) => {
   await page.keyboard.press("ArrowUp");
   await expect(grip).toBeFocused();
   await page.keyboard.press("Escape");
-  await expect(page.locator('p[aria-live="polite"]')).toContainText("Tab put down");
+  await expect(inTheBar(page).locator('p[aria-live="polite"]')).toContainText("Tab put down");
   expect((await order()).indexOf("tab")).toBe(at - 1);
   await page.keyboard.press("ArrowDown");
   expect((await order()).indexOf("tab")).toBe(at - 1);

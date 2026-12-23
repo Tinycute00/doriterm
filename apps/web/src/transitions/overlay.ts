@@ -17,7 +17,10 @@ const placements = {
 const closedInPlace = (): boolean => currentWidthTier() === "medium";
 
 /** The backdrop leaves below its panel. A new opening cancels the previous pair by identity. */
-export function useOverlayTransition(side: keyof typeof placements, left?: () => boolean) {
+export function useOverlayTransition<T extends HTMLElement = HTMLDivElement>(
+  side: keyof typeof placements,
+  left?: () => boolean,
+) {
   const { origin, exit } = placements[side];
   const drawer = origin === "edge";
   const plays = drawer ? closedInPlace : left;
@@ -25,7 +28,7 @@ export function useOverlayTransition(side: keyof typeof placements, left?: () =>
   const scrim = (node: HTMLElement | null) => {
     backdrop.current = node;
   };
-  const panel = useRef<HTMLDivElement>(null);
+  const panel = useRef<T>(null);
   const surface = useSurfaceRef(origin, panel);
   useLeaveMotion(
     backdrop,

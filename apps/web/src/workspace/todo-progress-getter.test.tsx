@@ -1,11 +1,14 @@
-import type { HcConnection } from "@doriface/client";
 import { describe, expect, test } from "bun:test";
 import { useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { type TodoOf, useTodoProgress } from "./todo-progress.ts";
 
 /** A core that is never asked anything: no effect runs in a server render, so no read is made. */
-const connection = {} as unknown as HcConnection;
+const connection = {
+  call(): never {
+    throw new Error("a server render cannot read terminal progress");
+  },
+};
 
 /** Renders Workspace's use of the hook several times over with nothing changed, keeping each getter it returned. */
 function gettersOver(renders: number): readonly TodoOf[] {

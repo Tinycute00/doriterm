@@ -69,8 +69,7 @@ export function useSidebarSlide(
   const last = useRef({ shown, wide });
   const sliding = useRef(false);
   const trackedBar = useRef<HTMLElement | null>(null);
-  const resting = useRef<ResizeObserver | null>(null);
-  const watched = useRef<readonly (HTMLElement | null)[]>([]);
+  const syncBoxes = useRef<(() => void) | null>(null);
 
   const stopAll = (element: HTMLElement | null, shellEl: HTMLElement | null): void => {
     if (element !== null) {
@@ -205,27 +204,27 @@ export function useSidebarSlide(
     };
     rest();
     const observer = new ResizeObserver(rest);
-    resting.current = observer;
+    let watched: readonly (HTMLElement | null)[] = [];
+    syncBoxes.current = () => {
+      const element = content.current;
+      const boxes = [
+        document.querySelector<HTMLElement>(SIDEBAR),
+        element,
+        element?.querySelector<HTMLElement>(TABBAR) ?? null,
+      ];
+      if (boxes.every((box, at) => box === watched[at])) return;
+      observer.disconnect();
+      for (const box of boxes) if (box !== null) observer.observe(box);
+      watched = boxes;
+    };
     return () => {
       observer.disconnect();
-      resting.current = null;
-      watched.current = [];
+      syncBoxes.current = null;
     };
   }, [content]);
 
-  // Watches the boxes the aside, the content and its tab strip are now; finding them reads no layout.
+  // A tab strip can be replaced without the content ref changing. Finding it reads no layout.
   useLayoutEffect(() => {
-    const observer = resting.current;
-    if (observer === null) return;
-    const element = content.current;
-    const boxes = [
-      document.querySelector<HTMLElement>(SIDEBAR),
-      element,
-      element?.querySelector<HTMLElement>(TABBAR) ?? null,
-    ];
-    if (boxes.every((box, at) => box === watched.current[at])) return;
-    observer.disconnect();
-    for (const box of boxes) if (box !== null) observer.observe(box);
-    watched.current = boxes;
+    syncBoxes.current?.();
   });
 }

@@ -1,5 +1,5 @@
 import { useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { guideStore } from "../pair/first-run-guide.ts";
 import { hasLaunchNotice, hasPendingNotice, useLaunchTapPending } from "../push/notice-open.ts";
 import { trackFeatureUsed } from "../telemetry/track.ts";
@@ -14,8 +14,7 @@ import {
   phoneParent,
   spaceBackDepth,
 } from "./phone-route.ts";
-import type { SpaceTab } from "./space-nav.tsx";
-import { lastSpaceTab, rememberSpaceTab, spaceTabRoute } from "./space-segment-memory.ts";
+import { type SpaceTab, lastSpaceTab, rememberSpaceTab, spaceTabRoute } from "./space-segment-memory.ts";
 import { type MachineIds, storedTerminalKey, tabAddress, tabKey } from "./tab-keys.ts";
 
 /** The phone's navigation: what it shows, from the route, and the moves between its screens. */
@@ -115,17 +114,12 @@ export function usePhoneRoute(narrow: boolean, ids: MachineIds, core: string): P
   // Whether the last move pushed an entry: a push raises the index; a pop or a Back lowers it, and a replace (a switch
   // inside an open terminal) moves to another place at the same index, so neither slides a screen in.
   const href = useRouterState({ select: (state) => state.location.href });
-  const lastIndex = useRef(index);
-  const lastHref = useRef(href);
-  const forward = useRef(false);
-  if (path === "/" && href !== lastHref.current) {
-    forward.current = index > lastIndex.current;
-    lastIndex.current = index;
-    lastHref.current = href;
-  }
-  const key = listed.terminal;
-  const space = narrow ? listed.space : null;
-  const open = key === null || !narrow ? null : (tabAddress(key, ids) ?? null);
+  const last = useRef({ index, href, forward: false });
+  const moving = path === "/" && href !== last.current.href;
+  const forward = moving ? index > last.current.index : last.current.forward;
+  useLayoutEffect(() => {
+    if (moving) last.current = { index, href, forward };
+  }, [moving, index, href, forward]);
   const go = useCallback(
     (next: PhoneRoute, replace: boolean) => {
       // A push records the place it leaves, the entry now under it; a replace keeps the record of the entry it replaces,
@@ -143,7 +137,9 @@ export function usePhoneRoute(narrow: boolean, ids: MachineIds, core: string): P
   }, [go, listed, path, stale]);
   /** History index a pop was already requested from; blocks duplicate pops until history moves (#2229, #3593). */
   const poppingFrom = useRef<number | null>(null);
-  if (poppingFrom.current !== null && poppingFrom.current !== index) poppingFrom.current = null;
+  useLayoutEffect(() => {
+    if (poppingFrom.current !== index) poppingFrom.current = null;
+  }, [index]);
   const popHistory = useCallback(
     (delta = -1): boolean => {
       // One pop per history index: a second Back before the first pop lands (rapid double-tap, or a swipe settle racing
@@ -323,7 +319,7 @@ export function usePhoneRoute(narrow: boolean, ids: MachineIds, core: string): P
     if (place === saved) return;
     saved = place;
     savePhonePlace(listed, ids.core ?? "");
-  }, [go, index, launchPending, listed, narrow, path, place]);
+  }, [go, ids.core, index, launchPending, listed, narrow, path, place]);
   const dropSpace = useCallback(() => {
     if (path === "/" && listed.space !== null) go({ ...listed, space: null }, true);
   }, [go, listed, path]);
@@ -338,17 +334,10 @@ export function usePhoneRoute(narrow: boolean, ids: MachineIds, core: string): P
     },
     [back, narrow, sheetOn, show, showSheet],
   );
-  const section = narrow ? listed.section : "agents";
   return {
-    open,
-    space,
-    section,
+    ...visiblePlace(narrow ? listed : PHONE_LIST, ids),
     show,
     showSpace,
-    folder: narrow ? (listed.folder ?? null) : null,
-    file: narrow ? (listed.file ?? null) : null,
-    changes: narrow && listed.changes === true,
-    panel: narrow ? (listed.panel ?? null) : null,
     showPanel,
     showSpaceTab,
     showFolder,
@@ -357,10 +346,23 @@ export function usePhoneRoute(narrow: boolean, ids: MachineIds, core: string): P
     back,
     backFromSpace,
     dropSpace,
-    pushed: forward.current && listed.terminal === null,
-    terminalPushed: forward.current,
+    pushed: forward && listed.terminal === null,
+    terminalPushed: forward,
     leave,
     sheet: sheetOn,
     showSheet,
+  };
+}
+
+/** A desktop keeps the current history entry but displays none of its phone screens. */
+function visiblePlace(route: PhoneRoute, ids: MachineIds) {
+  return {
+    open: route.terminal === null ? null : (tabAddress(route.terminal, ids) ?? null),
+    space: route.space,
+    section: route.section,
+    folder: route.folder ?? null,
+    file: route.file ?? null,
+    changes: route.changes === true,
+    panel: route.panel ?? null,
   };
 }

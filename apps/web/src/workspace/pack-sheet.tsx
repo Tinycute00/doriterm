@@ -31,41 +31,42 @@ export function PackSheet({ open, onOpenChange, settings }: PackSheetProps) {
       {settings.packs.length === 0 ? (
         <p className="pb-2 text-prose text-muted-foreground">No packs yet. Add one in Settings &gt; Keyboard.</p>
       ) : (
-        <div role="list" className="flex flex-col">
-          <button
-            type="button"
-            role="listitem"
-            aria-pressed={settings.activePack === null}
-            onClick={() => choose(null)}
-            className="flex min-h-11 items-center gap-2 rounded-md px-2 text-left text-sm text-foreground active:bg-selected"
-          >
-            <span className="min-w-0 flex-1">No pack</span>
-            {settings.activePack === null ? <Check aria-hidden className="size-4" /> : null}
-          </button>
+        <ul className="flex flex-col">
+          <li>
+            <button
+              type="button"
+              aria-pressed={settings.activePack === null}
+              onClick={() => choose(null)}
+              className="flex min-h-11 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-foreground active:bg-selected"
+            >
+              <span className="min-w-0 flex-1">No pack</span>
+              {settings.activePack === null ? <Check aria-hidden className="size-4" /> : null}
+            </button>
+          </li>
           {settings.packs.map((id) => {
             const count = id === FAVORITES_PACK_ID ? settings.favorites.length : packEntries(settings, id).length;
             const active = settings.activePack === id;
             return (
-              <button
-                key={id}
-                type="button"
-                role="listitem"
-                aria-pressed={active}
-                onClick={() => choose(id)}
-                className="flex min-h-11 items-center gap-2 rounded-md px-2 text-left text-sm text-foreground active:bg-selected"
-              >
-                <span className="min-w-0 flex-1">
-                  {packName(id)}
-                  <span className="block text-xs text-muted-foreground">
-                    {count} {count === 1 ? "key" : "keys"}
+              <li key={id}>
+                <button
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => choose(id)}
+                  className="flex min-h-11 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-foreground active:bg-selected"
+                >
+                  <span className="min-w-0 flex-1">
+                    {packName(id)}
+                    <span className="block text-xs text-muted-foreground">
+                      {count} {count === 1 ? "key" : "keys"}
+                    </span>
                   </span>
-                </span>
-                {active ? <Badge>In the bar</Badge> : null}
-                {active ? <Check aria-hidden className="size-4" /> : null}
-              </button>
+                  {active ? <Badge>In the bar</Badge> : null}
+                  {active ? <Check aria-hidden className="size-4" /> : null}
+                </button>
+              </li>
             );
           })}
-        </div>
+        </ul>
       )}
       <Button
         variant="secondary"

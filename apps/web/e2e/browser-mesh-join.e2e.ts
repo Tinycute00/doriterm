@@ -167,3 +167,27 @@ test.describe("a desktop browser whose machine stops", () => {
     }
   });
 });
+
+test("an invite closed with 4401 after the join reaches the host stays on a recoverable page (#4052)", async ({
+  page,
+}) => {
+  const host = await startFakeRelayHost();
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.name));
+  try {
+    await routeOnlyRelay(page, host);
+    await page.goto((await host.meshOffer()).link);
+    await page.getByRole("button", { name: "Join", exact: true }).click();
+    const pending = await host.pendingJoin();
+    await expect(page.getByLabel("Join code")).toHaveText(pending.code);
+    await page.getByRole("button", { name: "The codes match", exact: true }).click();
+    await host.answerJoin(pending.nonce, pending.code, false);
+    await expect(page.getByText("Not joined", { exact: true })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Join again" })).toBeVisible();
+    await expect(page.getByText("Doriterm stopped drawing")).toHaveCount(0);
+    expect(await savedMembership(page)).toBeNull();
+    expect(errors).toEqual([]);
+  } finally {
+    await host.stop();
+  }
+});

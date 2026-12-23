@@ -8,7 +8,8 @@ import type { KeyBarSettings } from "../keybar/settings.ts";
 import { keyBarStore } from "../keybar/store.ts";
 import type { HostPlatform } from "../terminal/keys.ts";
 import { inVisibleOrder } from "./key-order.ts";
-import { Subgroup, listRowClass, rowValueClass } from "./settings-layout.tsx";
+import { listRowClass, rowValueClass } from "./row-classes.ts";
+import { Subgroup } from "./settings-layout.tsx";
 
 export interface KeyBarListProps {
   readonly settings: KeyBarSettings;
@@ -38,7 +39,7 @@ export function KeyBarList({ settings, host, readOnly, editing }: KeyBarListProp
     const next = [...ids];
     next.splice(from, 1);
     next.splice(to, 0, id);
-    void keyBarStore.update((current) => inVisibleOrder(current, next));
+    void keyBarStore.update((current) => inVisibleOrder(current, next, settings.keys));
     // The row this grip belongs to moved in the DOM, which can drop focus: put it back so the next arrow key still lands
     // on the grip the person was holding, and Escape keeps cancelling the move instead of closing Settings.
     requestAnimationFrame(() => grips.current.get(id)?.focus());

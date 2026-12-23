@@ -1,4 +1,4 @@
-import { cancelTap } from "@doriface/ui";
+import { cancelTap, useCommittedRef } from "@doriface/ui";
 import type { PointerEvent as ReactPointerEvent, RefObject } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { dropZone, type Zone } from "../layout/drop-zone.ts";
@@ -74,8 +74,7 @@ export function usePaneDrag(
   strip?: StripDrop,
 ): PaneDrag {
   const [drag, setDrag] = useState<PaneDragState | null>(null);
-  const latest = useRef({ rects, onDrop, strip });
-  latest.current = { rects, onDrop, strip };
+  const latest = useCommittedRef({ rects, onDrop, strip });
   const stop = useRef<(() => void) | null>(null);
   useEffect(() => () => stop.current?.(), []);
 
@@ -140,7 +139,7 @@ export function usePaneDrag(
         if (touch) window.addEventListener("touchmove", touchMove, { passive: false });
         stop.current = end;
       },
-    [box],
+    [box, latest],
   );
 
   return { drag, grab };

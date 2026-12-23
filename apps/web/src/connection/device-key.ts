@@ -1,7 +1,7 @@
 import { generateKeyPair } from "@doriface/crypto";
 import { x25519 } from "@noble/curves/ed25519.js";
 import { deviceStore, refusesToClone, type KeyValueStore } from "../storage/idb.ts";
-import { authorityOf, checkedStatic } from "../storage/key-authority.ts";
+import { authorityOf, checkedStatic, type KeyGrant } from "../storage/key-authority.ts";
 
 /** The device's X25519 static key: its public half plus the DH the Noise handshake needs. */
 export interface DeviceKey {
@@ -157,7 +157,14 @@ export async function loadDeviceKey(
   // A slot's keys (`slotKeys`) are checked against its live authority on every DH, as `loadBrowserIdentity` does.
   const authority = authorityOf(storage);
   if (authority === undefined) return loadCachedDeviceKey(storage, subtle);
-  const grant = await authority();
+  return loadGrantedDeviceKey(await authority(), storage, subtle);
+}
+
+async function loadGrantedDeviceKey(
+  grant: KeyGrant,
+  storage: KeyValueStore,
+  subtle: SubtleCrypto | null,
+): Promise<DeviceKey> {
   let key = await loadCachedDeviceKey(storage, subtle);
   // A cached key is used only while it is still the slot's stored key (another context may have replaced it).
   if (!(await grant.current({ "device-key": key.publicKey }))) {

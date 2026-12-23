@@ -102,7 +102,7 @@ function Half(props: {
       style={{ flexGrow: share, flexBasis: 0 }}
       onPointerDownCapture={take}
       className={cn(
-        "flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg bg-card",
+        "flex min-h-0 min-w-0 flex-col overflow-hidden rounded-workspace bg-card",
         focused ? "border-2 border-ring" : "border border-border",
       )}
     >
@@ -146,6 +146,12 @@ function Handle(props: {
   readonly onSettle: (ratio: number) => void;
 }) {
   const { beside, ratio, box, onMove, onSettle } = props;
+  const drag = useRef<{ readonly pointerId: number; readonly start: number } | null>(null);
+  const cancel = (event: PointerEvent<HTMLDivElement>): void => {
+    if (drag.current?.pointerId !== event.pointerId) return;
+    onMove(drag.current.start);
+    drag.current = null;
+  };
   const at = (event: PointerEvent<HTMLDivElement>): number => {
     const rect = box.current?.getBoundingClientRect();
     if (rect === undefined) return ratio;
@@ -169,11 +175,21 @@ function Handle(props: {
       aria-valuenow={Math.round(ratio * 100)}
       onKeyDown={key}
       onDoubleClick={() => onSettle(DEFAULT_RATIO)}
-      onPointerDown={(event) => event.currentTarget.setPointerCapture(event.pointerId)}
-      onPointerMove={(event) => {
-        if (event.currentTarget.hasPointerCapture(event.pointerId)) onMove(at(event));
+      onPointerDown={(event) => {
+        if (event.button !== 0 || drag.current !== null) return;
+        event.currentTarget.setPointerCapture(event.pointerId);
+        drag.current = { pointerId: event.pointerId, start: ratio };
       }}
-      onPointerUp={(event) => onSettle(at(event))}
+      onPointerMove={(event) => {
+        if (drag.current?.pointerId === event.pointerId) onMove(at(event));
+      }}
+      onPointerUp={(event) => {
+        if (drag.current?.pointerId !== event.pointerId) return;
+        drag.current = null;
+        onSettle(at(event));
+      }}
+      onPointerCancel={cancel}
+      onLostPointerCapture={cancel}
       className={cn(
         "flex shrink-0 touch-none items-center justify-center",
         beside ? "w-3 cursor-col-resize" : "h-3 cursor-row-resize",

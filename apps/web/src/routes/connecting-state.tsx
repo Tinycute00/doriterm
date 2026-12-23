@@ -4,6 +4,14 @@ import { EmptyState, Spinner, useShownAfter } from "@doriface/ui";
 export function ConnectingState() {
   const shown = useShownAfter(true);
   return shown ? (
-    <EmptyState icon={<Spinner />} title="Connecting to your host" description="Opening the session." />
+    <EmptyState
+      icon={
+        <span className="grid size-8 place-items-center">
+          <Spinner />
+        </span>
+      }
+      title="Connecting to your host"
+      description="Opening the session."
+    />
   ) : null;
 }

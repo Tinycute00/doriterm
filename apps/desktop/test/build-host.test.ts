@@ -1,4 +1,4 @@
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -62,32 +62,46 @@ test("a binary built with the host's arguments ignores a .env and bunfig.toml in
   });
 });
 
-// The release builds the host with the version it releases, a prerelease suffix included, and checks it with --version.
-test("a host compiled for a release version reports that version", async () => {
+describe("release host", () => {
   const outfile = join(dir, "doriface-host");
-  expect(await compileHost(nativeTarget(), outfile, "9.8.7-rc.1")).toBe(0);
-  const run = Bun.spawnSync([outfile, "--version"], { stdout: "pipe", stderr: "pipe" });
-  expect({ code: run.exitCode, stdout: run.stdout.toString() }).toEqual({
-    code: 0,
-    stdout: "doriface-host 9.8.7-rc.1\n",
+  const compileBudgetMs = 30_000;
+  beforeAll(async () => {
+    expect(await compileHost(nativeTarget(), outfile, "9.8.7-rc.1")).toBe(0);
+  }, compileBudgetMs);
+
+  test("a host compiled for a release version reports that version", () => {
+    const run = Bun.spawnSync([outfile, "--version"], { stdout: "pipe", stderr: "pipe" });
+    expect({ code: run.exitCode, stdout: run.stdout.toString() }).toEqual({
+      code: 0,
+      stdout: "doriface-host 9.8.7-rc.1\n",
+    });
   });
-  // The skills are read when the host is compiled (a macro): the binary carries both at its own version (#2653), and a
-  // copy it installs names that version in its SKILL.md (#3438).
-  const home = join(dir, "home");
-  const skill = (args: readonly string[]) =>
-    Bun.spawnSync([outfile, "skill", ...args], { env: { ...process.env, HOME: home }, stdout: "pipe" });
-  const missing = [{ dir: "~/.agents/skills", state: "missing" }];
-  expect(JSON.parse(skill(["status", "--json"]).stdout.toString())).toEqual({
-    bundled: "9.8.7-rc.1",
-    dirs: missing,
-    skills: [
-      { name: "doriterm", bundled: "9.8.7-rc.1", dirs: missing },
-      { name: "doriterm-ultimate", bundled: "9.8.7-rc.1", dirs: missing },
-    ],
+
+  test("bundled and installed skills carry the release version", async () => {
+    // The skill is read when the host is compiled (a macro): the binary carries it, SDK included, at its own version
+    // (#2653, #4339), and a copy it installs names that version in its SKILL.md (#3438).
+    const home = join(dir, "home");
+    // omo's agent directory is this home's, never the one the machine running the test names.
+    const { OMO_CODING_AGENT_DIR: _machinesOmo, ...machineEnv } = process.env;
+    const skill = (args: readonly string[]) =>
+      Bun.spawnSync([outfile, "skill", ...args], { env: { ...machineEnv, HOME: home }, stdout: "pipe" });
+    const missing = [{ dir: "~/.agents/skills", state: "missing" }];
+    expect(JSON.parse(skill(["status", "--json"]).stdout.toString())).toEqual({
+      bundled: "9.8.7-rc.1",
+      dirs: missing,
+      skills: [
+        { name: "doriterm", bundled: "9.8.7-rc.1", dirs: missing },
+        // The omo extension is carried too, and has no directory while omo is not set up here.
+        { name: "doriterm-dsp", bundled: "9.8.7-rc.1", dirs: [] },
+      ],
+    });
+    mkdirSync(join(home, ".omo", "agent"), { recursive: true });
+    expect(skill(["install", "--state-dir", join(dir, "state")]).exitCode).toBe(0);
+    const installed = join(home, ".agents", "skills", "doriterm");
+    expect(await Bun.file(join(installed, "SKILL.md")).text()).toContain('metadata:\n  version: "9.8.7-rc.1"');
+    expect(await Bun.file(join(installed, "scripts", "sdk.ts")).exists()).toBe(true);
+    const extension = join(home, ".omo", "agent", "extensions", "doriterm-dsp");
+    expect(await Bun.file(join(extension, "index.ts")).exists()).toBe(true);
+    expect(await Bun.file(join(extension, ".doriface-host.json")).text()).toContain('"version": "9.8.7-rc.1"');
   });
-  expect(skill(["install", "--state-dir", join(dir, "state")]).exitCode).toBe(0);
-  const texts = await Promise.all(
-    ["doriterm", "doriterm-ultimate"].map((name) => Bun.file(join(home, ".agents", "skills", name, "SKILL.md")).text()),
-  );
-  for (const text of texts) expect(text).toContain('metadata:\n  version: "9.8.7-rc.1"');
 });

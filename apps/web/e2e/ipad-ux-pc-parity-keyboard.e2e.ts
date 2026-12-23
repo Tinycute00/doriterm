@@ -158,6 +158,17 @@ test.describe("iPad UX PR 1: PC-parity Spaces, external keyboard detection, and 
       await page.keyboard.press("Escape");
       await expect(page.locator("[data-sidebar-drawer]")).toHaveCount(0);
 
+      // A drawer belongs only to this medium layout. Widening and returning must not reopen it.
+      await page.getByRole("button", { name: "Show sidebar", exact: true }).click();
+      await expect(page.locator("[data-sidebar-drawer]")).toBeVisible();
+      await fold(page, { width: 1180, height: 820 });
+      await expect(page.locator("[data-sidebar-drawer]")).toHaveCount(0);
+      await expect(page.locator("aside[data-rail]")).toHaveCount(0);
+      await fold(page, { width: 678, height: 1024 });
+      await expect(page.locator("aside[data-rail]")).toBeVisible();
+      await expect(page.locator("[data-sidebar-drawer]")).toHaveCount(0);
+      await expect(inspectorDrawer).toHaveCount(0);
+
       // Status bar has zero horizontal overflow and no clipped interactive badges.
       const barCheck = await page.locator("footer").evaluate((footer) => {
         const rect = footer.getBoundingClientRect();

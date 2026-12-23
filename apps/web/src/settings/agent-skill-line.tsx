@@ -1,7 +1,7 @@
 import type { HcConnection } from "@doriface/client";
 import { HOST_INFO_DOC, type SkillStatus } from "@doriface/protocol";
 import { Button } from "@doriface/ui";
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { rosterFor } from "../roster/roster.ts";
 import { trackFeatureUsed } from "../telemetry/track.ts";
 import { readSkill, requestSkill, type SkillLink, skillLine } from "./agent-skill.ts";
@@ -48,61 +48,80 @@ export function skillParts(
   };
 }
 
-/**
- * The agent skill of the machine a connection reaches (`machine` on its core, or the core's own host), read again when
- * its host rewrites the `doriface-host` document and after a gap in the feed. No connection, or a failed read, shows
- * nothing.
- */
+interface SkillSource {
+  readonly connection: HcConnection;
+  readonly machine: string | undefined;
+}
+
+interface SkillRow {
+  readonly source: SkillSource;
+  readonly read: Read;
+  readonly busy: boolean;
+  readonly error: string | undefined;
+  readonly install: () => void;
+}
+
+/** Each visit owns its roster listeners, pending reads and install result. */
+function watchSkill(source: SkillSource, show: (row: SkillRow) => void): () => void {
+  const { connection, machine } = source;
+  const roster = rosterFor(connection);
+  const link: SkillLink = {
+    call: connection.call.bind(connection),
+    onDoc: (listener) => roster.onDoc(listener),
+    onGap: (listener) => roster.onGap(listener),
+  };
+  let live = true;
+  let latest = 0;
+  let read: Read = null;
+  let busy = false;
+  let error: string | undefined;
+  const publish = (): void => {
+    if (live) show({ source, read, busy, error, install });
+  };
+  const install = async (): Promise<void> => {
+    if (!live || busy) return;
+    busy = true;
+    error = undefined;
+    publish();
+    try {
+      const skill = await requestSkill(link, machine);
+      // The host answers with the new status before it rewrites its document.
+      latest += 1;
+      read = { skill };
+      trackFeatureUsed("skill_install");
+    } catch (cause) {
+      error = cause instanceof Error ? cause.message : String(cause);
+    } finally {
+      busy = false;
+      publish();
+    }
+  };
+  const refresh = async (): Promise<void> => {
+    const request = ++latest;
+    const next = await readSkill(link, machine);
+    if (request !== latest) return;
+    read = next;
+    publish();
+  };
+  const stop = roster.subscribe(() => undefined);
+  const offDoc = link.onDoc((on, doc) => {
+    if (on === (machine ?? null) && doc === HOST_INFO_DOC) void refresh();
+  });
+  const offGap = link.onGap(() => void refresh());
+  void refresh();
+  return () => {
+    live = false;
+    offGap();
+    offDoc();
+    stop();
+  };
+}
+
 export function useAgentSkill(connection: HcConnection | null, machine: string | undefined, name: string): SkillParts {
-  const [read, setRead] = useState<Read>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
-  const link = useMemo((): SkillLink | null => {
-    if (connection === null) return null;
-    return {
-      call: connection.call.bind(connection),
-      onDoc: (listener) => rosterFor(connection).onDoc(listener),
-      onGap: (listener) => rosterFor(connection).onGap(listener),
-    };
-  }, [connection]);
-  useEffect(() => {
-    if (connection === null || link === null) return undefined;
-    let live = true;
-    const refresh = (): void => {
-      void (async () => {
-        const next = await readSkill(link, machine);
-        if (live) setRead(next);
-      })();
-    };
-    refresh();
-    const roster = rosterFor(connection);
-    const stops = [
-      roster.subscribe(() => undefined),
-      link.onDoc((on, doc) => (on === (machine ?? null) && doc === HOST_INFO_DOC ? refresh() : undefined)),
-      link.onGap(refresh),
-    ];
-    return () => {
-      live = false;
-      for (const stop of stops) stop();
-    };
-  }, [connection, link, machine]);
-  const install = useCallback(() => {
-    if (link === null) return;
-    setBusy(true);
-    setError(undefined);
-    void (async () => {
-      try {
-        // The host's own answer is the status after the install; its document is written again only after it.
-        setRead({ skill: await requestSkill(link, machine) });
-        trackFeatureUsed("skill_install");
-      } catch (cause) {
-        setError(cause instanceof Error ? cause.message : String(cause));
-      } finally {
-        setBusy(false);
-      }
-    })();
-  }, [link, machine]);
-  return connection === null ? NONE : skillParts(read, busy, error, install, name);
+  const source = useMemo(() => (connection === null ? null : { connection, machine }), [connection, machine]);
+  const [row, setRow] = useState<SkillRow>();
+  useEffect(() => (source === null ? undefined : watchSkill(source, setRow)), [source]);
+  return row?.source === source ? skillParts(row.read, row.busy, row.error, row.install, name) : NONE;
 }
 
 /** Hands a machine's row its skill parts; a component, so a list can give each row its own reads. */

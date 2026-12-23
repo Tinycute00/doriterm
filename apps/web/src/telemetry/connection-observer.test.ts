@@ -323,3 +323,46 @@ test("an outage that began before consent is not reported as a recovery after it
     "omo.doriterm_session_connected",
   ]);
 });
+
+test("a reconnect reports how many relay dials fell back from their remembered port, and the count is valid schema", () => {
+  let clock = 0;
+  const store = fakeConnectionStore({ phase: "unconfigured" });
+  const events: EmittedEvent[] = [];
+  let fallbacks = 2;
+  const stop = observeConnectionTelemetry(
+    store,
+    (name, attrs) => void events.push({ name, attrs }),
+    () => clock,
+    {
+      takeDialFallbacks: () => {
+        const taken = fallbacks;
+        fallbacks = 0;
+        return taken;
+      },
+    },
+  );
+  const conn = {} as HcConnection;
+  store.emit({ phase: "connecting", attempt: 0, stale: null });
+  store.emit({ phase: "open", connection: conn, path: "relay", connectMs: 100 });
+  store.emit({
+    phase: "failed",
+    error: new Error("drop"),
+    retryInMs: 250,
+    retryAt: 250,
+    stale: conn,
+    drop: { code: 1006, byClient: false },
+  });
+  clock += 1_000;
+  store.emit({ phase: "connecting", attempt: 1, stale: conn });
+  store.emit({ phase: "open", connection: conn, path: "relay", connectMs: 100 });
+  stop();
+  const reconnected = events.find((event) => event.name === "omo.doriterm_session_reconnected");
+  expect(reconnected?.attrs["omo.relay_fallbacks"]).toBe(2);
+  expect(
+    validateEvent("omo.doriterm_session_reconnected", {
+      ...reconnected?.attrs,
+      "log.record.uid": "00000000-0000-4000-8000-000000000000",
+      "omo.traffic": "test",
+    }).ok,
+  ).toBe(true);
+});

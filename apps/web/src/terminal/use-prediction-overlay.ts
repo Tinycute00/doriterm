@@ -72,7 +72,7 @@ function predictionSpans(element: HTMLElement, placed: PlacedPrediction): HTMLEl
 export function usePredictionOverlay(
   wt: WTerm | null,
   source: OverlaySource | null,
-  paintHeld: () => boolean = () => false,
+  paintHeld: () => boolean,
 ): PredictedCursor {
   const channel = useMemo(cursorChannel, []);
   useEffect(() => {

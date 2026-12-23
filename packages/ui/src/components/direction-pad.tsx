@@ -1,7 +1,9 @@
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, CornerDownLeft, Delete, Eraser } from "lucide-react";
-import type { CSSProperties, ReactNode } from "react";
+import { type CSSProperties, type ReactNode, useState } from "react";
 import { cn } from "../lib/cn.ts";
-import { keepFocus } from "./extra-key-button.tsx";
+import { keepFocus } from "./extra-key.ts";
+import { PadHandle } from "./pad-handle.tsx";
+import { NO_OFFSET, type PadOffset } from "./pad-position.ts";
 
 interface PadKey {
   readonly id: string;
@@ -34,22 +36,41 @@ export interface DirectionPadProps {
   readonly tail?: number;
   readonly className?: string;
   readonly style?: CSSProperties;
+  /** Where the person moved the pad from where it opens (#2616); kept by the caller per device. */
+  readonly offset?: PadOffset;
+  readonly locked?: boolean;
+  /** Set, the pad draws its grabber and padlock: a drag that ended, and the padlock pressed. */
+  readonly onMove?: (offset: PadOffset) => void;
+  readonly onLock?: (locked: boolean) => void;
 }
 
 /**
  * The arrow keys as Doriterm's own 3x3 pad (Q, 2026-11-26: the Herdr app's inverted T read worse), in the bubble over
  * the key that opened it, with a tail pointing at that key (#2778). 48 pt keys, so every key is a thumb's target.
  */
-export function DirectionPad({ onKey, tail, className, style }: DirectionPadProps) {
+export function DirectionPad({
+  onKey,
+  tail,
+  className,
+  style,
+  offset = NO_OFFSET,
+  locked = false,
+  onMove,
+  onLock,
+}: DirectionPadProps) {
+  const [dragged, setDragged] = useState<PadOffset | null>(null);
+  const at = dragged ?? offset;
+  const moved = at.x !== 0 || at.y !== 0;
   return (
     <div
       role="group"
       aria-label="Arrow keys"
+      data-moved={moved || undefined}
       // A press anywhere in the bubble, an empty cell or its padding as well as a key, keeps the keyboard up (#2871).
       onMouseDown={keepFocus}
-      style={style}
+      style={moved ? { ...style, translate: `${at.x}px ${at.y}px` } : style}
       className={cn(
-        "relative grid grid-cols-3 gap-1 rounded-2xl border border-border bg-popover p-1.5 shadow-lg",
+        "relative grid grid-cols-3 gap-1 rounded-[calc(var(--radius-xl)+0.375rem+1px)] border border-border bg-popover p-1.5 shadow-lg",
         "transition-[opacity,scale] duration-(--duration-standard) ease-out starting:scale-95 starting:opacity-0 motion-reduce:transition-none",
         className,
       )}
@@ -72,7 +93,22 @@ export function DirectionPad({ onKey, tail, className, style }: DirectionPadProp
           </button>
         ),
       )}
-      {tail === undefined ? null : (
+      {onMove === undefined ? null : (
+        <PadHandle
+          // The pad's box is drawn at the drag's live place, so the clamp reads it from there.
+          offset={at}
+          saved={offset}
+          locked={locked}
+          onDrag={setDragged}
+          onMove={(to) => {
+            setDragged(null);
+            onMove(to);
+          }}
+          onLock={(next) => onLock?.(next)}
+        />
+      )}
+      {/* A pad moved away from its key no longer points at it. */}
+      {tail === undefined || moved ? null : (
         <span
           aria-hidden
           data-slot="pad-tail"

@@ -3,6 +3,7 @@ import {
   type ByteLink,
   CloseCode,
   generateX25519,
+  HANDSHAKE_TIMEOUT_MS,
   type KeyPair,
   formatPairingCode,
   normalizePairingCode,
@@ -25,8 +26,8 @@ import { openE2eeClient, SocketClosedError, type E2eeClient } from "./testing/e2
 import { createHcSession, HELLO, type HcSession, rpcFrame } from "./testing/hc-session.ts";
 
 const CLI = join(import.meta.dir, "cli.ts");
-/** These tests spawn the CLI; a cold transpiler cache alone can take most of bun's 5 s default. */
-setDefaultTimeout(30_000);
+// The longest scenario warms a connection, holds one batch of unconfirmed handshakes, then dials again.
+setDefaultTimeout(3 * HANDSHAKE_TIMEOUT_MS);
 const device = generateX25519();
 let stateDir: string;
 let session: HcSession;
@@ -353,16 +354,23 @@ describe("/v1/e2ee against a real hc", () => {
     const hello = new TextEncoder().encode(HELLO_REQUEST_LINE);
     // Message 2 means the responder has reached the speculative-hello path for each unconfirmed client.
     const held = await Promise.all([0, 1, 2, 3].map(() => unconfirmed(hello)));
+    // A reply after the first slot expires would hide a client queued behind the held handshakes.
+    const firstExpiry = Promise.race(held.map(({ closed }) => closed));
     const client = await openE2eeClient(endpoint().url, {
       hostId: pairing.hostId,
       staticKey: rawStaticKey(device),
       remoteStatic: pairing.noiseStaticPub,
       early: hello,
     });
-    expect(JSON.parse(new TextDecoder().decode(await client.reader.line())).result.framed).toBe(true);
-    client.link.send(rpcFrame(1, "terminal.list"));
-    expect(new TextDecoder().decode(await client.reader.frame())).toContain('"id":1');
-    client.link.close();
+    try {
+      const line = await Promise.race([firstExpiry, client.reader.line()]);
+      if (typeof line === "number") throw new Error("a speculative slot expired before the fifth hello");
+      expect(JSON.parse(new TextDecoder().decode(line)).result.framed).toBe(true);
+      client.link.send(rpcFrame(1, "terminal.list"));
+      expect(new TextDecoder().decode(await client.reader.frame())).toContain('"id":1');
+    } finally {
+      client.link.close();
+    }
     const codes = await Promise.all(held.map(({ closed }) => closed));
     expect(codes.every((code) => code === CloseCode.IdleTimeout)).toBe(true);
     expect(held.filter(({ answer }) => answer.length > 0).length).toBeLessThanOrEqual(4);

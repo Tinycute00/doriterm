@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
-import worker, { type Env, STORAGE_MARK_COOKIE } from "./worker.ts";
+import worker, { type Env } from "./worker.ts";
 
 const ORIGIN = "https://app.doriterm.com";
+const STORAGE_MARK_COOKIE = "doriterm-paired";
 
 function assets(): { env: Env; seen: Request[]; shell: Response } {
   const seen: Request[] = [];
@@ -116,4 +117,36 @@ test("any other method on the marker is refused", async () => {
   const env = assets().env;
   const put = await worker.fetch(mark("PUT", { Origin: ORIGIN }), env);
   expect([put.status, put.headers.get("allow")]).toEqual([405, "GET, POST, DELETE"]);
+});
+
+test.each(["GET", "HEAD"])("a missing %s asset cannot fall through to the app shell (#4345)", async (method) => {
+  const env: Env = {
+    ASSETS: {
+      fetch: async () => new Response(null, { status: 404, headers: { "Cache-Control": "public, immutable" } }),
+    },
+  };
+  const response = await worker.fetch(new Request(ORIGIN + "/assets/code/stale.js?v=1", { method }), env);
+  expect(response.status).toBe(404);
+  expect(response.headers.get("content-type")).toContain("text/plain");
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  if (method === "HEAD") expect(await response.text()).toBe("");
+});
+
+test("the SPA fallback serves a deep link and leaves an existing chunk untouched", async () => {
+  const script = new Response("export default 1", {
+    headers: { "Content-Type": "application/javascript", "Cache-Control": "public, immutable" },
+  });
+  const shell = new Response("<!doctype html>", { headers: { "Content-Type": "text/html" } });
+  const env: Env = {
+    ASSETS: {
+      fetch: async (request) => {
+        const path = new URL(request.url).pathname;
+        if (path === "/") return shell;
+        if (path === "/assets/app.js") return script;
+        return new Response(null, { status: 404 });
+      },
+    },
+  };
+  expect(await worker.fetch(new Request(ORIGIN + "/assets/app.js"), env)).toBe(script);
+  expect(await worker.fetch(new Request(ORIGIN + "/settings/appearance"), env)).toBe(shell);
 });

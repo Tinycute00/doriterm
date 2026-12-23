@@ -14,7 +14,7 @@ export function zoomedConfig(config: TerminalConfig, delta: number | null): Term
 }
 
 /** The text-size actions and their steps; null resets the size to the default. */
-export const FONT_DELTA: Readonly<Record<string, number | null>> = {
+const FONT_DELTA: Readonly<Record<string, number | null>> = {
   "app.zoom_in": FONT_STEP,
   "app.zoom_out": -FONT_STEP,
   "app.zoom_reset": null,
@@ -30,5 +30,3 @@ export function stepTerminalFont(action: string): boolean {
   void terminalConfigStore.update((current) => zoomedConfig(current, delta));
   return true;
 }
-
-export const isTextSize = (action: string): boolean => FONT_DELTA[action] !== undefined;

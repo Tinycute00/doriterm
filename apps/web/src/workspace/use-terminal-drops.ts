@@ -4,7 +4,7 @@ import type { Zone } from "../layout/drop-zone.ts";
 import { tabKey } from "../layout/view.ts";
 import { awayCore, findTerminal, landingPane, type LayoutTab, localOf } from "./layout-model.ts";
 import type { SpaceDrop } from "./space-drop.tsx";
-import { draggedTab } from "./terminal-drag.tsx";
+import { draggedTab } from "./tab-identifiers.ts";
 import { paneToTabWrite, tabDropWrite, terminalDropWrite, withoutPane } from "./terminal-drop.ts";
 import type { MachineLayout } from "./use-layout-docs.ts";
 

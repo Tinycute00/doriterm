@@ -55,8 +55,12 @@ export class PaneCdpGateway {
     if (!/^[0-9a-f]{64}$/.test(key)) throw new Error("a grant key is a SHA-256 in hex");
     if (this.#contents(id) === undefined) throw new Error("no browser pane with that id");
     this.#end(id);
-    this.#grants.set(id, { key: Buffer.from(key, "hex"), sockets: new Set(), attached: false });
-    return { port: await this.#listen() };
+    const grant: Grant = { key: Buffer.from(key, "hex"), sockets: new Set(), attached: false };
+    this.#grants.set(id, grant);
+    const port = await this.#listen();
+    // Another pane can keep the shared listener alive after this grant was revoked or replaced.
+    if (this.#grants.get(id) !== grant) throw new Error("the pane's grant ended while the CDP listener was starting");
+    return { port };
   }
 
   /** Ends pane `id`'s grant: its connections close at once and the pane's debugger is detached. */

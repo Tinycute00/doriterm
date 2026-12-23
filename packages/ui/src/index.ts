@@ -21,6 +21,7 @@ export {
 export { type Spring, springAt, springLinear, springSettleMs, springTiming } from "./lib/spring.ts";
 export { SPINNER_DELAY_MS, useDelayedTrue } from "./lib/spinner-delay.ts";
 export { ShowGate, type ShowTiming } from "./lib/show-gate.ts";
+export { useCommittedRef } from "./lib/use-committed-ref.ts";
 export { INDICATOR_MIN_MS, INDICATOR_TIMING, useShownAfter } from "./lib/use-shown-after.ts";
 export { AgentFold, type AgentFoldProps } from "./components/agent-fold.tsx";
 export { AgentMark, type AgentMarkProps } from "./components/agent-mark.tsx";
@@ -34,26 +35,26 @@ export {
   agentRowLead,
   drawnDepth,
   type AgentTreeGuide,
-} from "./components/agent-tree-guides.tsx";
+} from "./components/agent-tree-geometry.ts";
+export { ApprovalBanner, type ApprovalBannerProps } from "./components/approval-banner.tsx";
 export {
-  ApprovalBanner,
   approvalAnnouncement,
   choiceLabel,
-  type ApprovalBannerProps,
   type ApprovalBannerState,
   type ApprovalChoice,
   type ApprovalOption,
   type ApprovalPrompt,
-} from "./components/approval-banner.tsx";
-export { Badge, badgeVariants, type BadgeProps } from "./components/badge.tsx";
+} from "./components/approval-prompt.ts";
+export { Badge, type BadgeProps } from "./components/badge.tsx";
 export { WaitingKeysCard, type WaitingKey, type WaitingKeysCardProps } from "./components/waiting-keys-card.tsx";
-export { Button, buttonVariants, type ButtonProps } from "./components/button.tsx";
+export { Button, type ButtonProps } from "./components/button.tsx";
 export { ColorSwatch, type ColorSwatchProps } from "./components/color-swatch.tsx";
 export { CommandPalette, type Command, type CommandPaletteProps } from "./components/command-palette.tsx";
 export { CopyBlock, type CopyBlockProps } from "./components/copy-block.tsx";
 export { Dialog, DialogClose, DialogPanel, type DialogPanelProps, type DialogProps } from "./components/dialog.tsx";
 export { EmptyState, type EmptyStateProps } from "./components/empty-state.tsx";
 export { DirectionPad, type DirectionPadProps } from "./components/direction-pad.tsx";
+export { clampOffset, NO_OFFSET, type PadOffset } from "./components/pad-position.ts";
 export {
   ExtraKeysBar,
   KeyboardButton,
@@ -67,14 +68,13 @@ export { Fingerprint, type FingerprintProps } from "./components/fingerprint.tsx
 export { FontFamilyList, type FontFamilyListProps } from "./components/font-family-list.tsx";
 export { IconButton, type IconButtonProps } from "./components/icon-button.tsx";
 export {
-  Field,
+  badgeVariants,
+  buttonVariants,
   fieldLabelClass,
   groupHeadingClass,
-  Input,
   inputClass,
-  type FieldProps,
-  type InputProps,
-} from "./components/input.tsx";
+} from "./components/control-styles.ts";
+export { Field, Input, type FieldProps, type InputProps } from "./components/input.tsx";
 export { Kbd, type KbdProps } from "./components/kbd.tsx";
 export {
   type ListDrag,
@@ -83,7 +83,8 @@ export {
   ROW_TOUCH_HOLD_MS,
   useListDrag,
 } from "./components/list-drag.ts";
-export { RowDropCaret, RowDropIndicator, rowPlacement } from "./components/list-drop.tsx";
+export { rowPlacement } from "./components/drop-placement.ts";
+export { RowDropCaret, RowDropIndicator } from "./components/list-drop.tsx";
 export {
   type ListDragState,
   type ListSettle,
@@ -93,7 +94,7 @@ export {
   rowLandingTop,
   rowShiftOf,
 } from "./components/list-drop-geometry.ts";
-export { skipMenuHandler, skipTouchMenu } from "./components/menu.tsx";
+export { skipMenuHandler, skipTouchMenu } from "./components/menu-events.ts";
 export { menuReturnsFocus } from "./components/menu-focus.ts";
 export {
   ContextMenu,
@@ -120,6 +121,7 @@ export { Popover, type PopoverProps } from "./components/popover.tsx";
 export { QrCode, type QrCodeProps } from "./components/qr-code.tsx";
 export { ScrollArea, type ScrollAreaProps } from "./components/scroll-area.tsx";
 export { SegmentedControl, type SegmentOption, type SegmentedControlProps } from "./components/segmented-control.tsx";
+export { useSegmentHighlight } from "./components/segment-highlight.tsx";
 export {
   ShortcutList,
   type ShortcutGroup,
@@ -131,23 +133,16 @@ export { SettingRow, type SettingReason, type SettingRowProps } from "./componen
 export { Sheet, SheetPanel, type SheetProps } from "./components/sheet.tsx";
 export { SidebarSection, type SidebarSectionProps } from "./components/sidebar-section.tsx";
 export { Skeleton, type SkeletonProps } from "./components/skeleton.tsx";
-export { SpaceRow, type Space, type SpaceGit, type SpaceRowProps } from "./components/space-row.tsx";
-export { AVATAR_COLORS, SpaceAvatar, type AvatarColor, type SpaceAvatarProps } from "./components/space-avatar.tsx";
+export { AVATAR_COLORS, type AvatarColor, type SpaceGit } from "./components/space-details.ts";
+export { SpaceRow, type Space, type SpaceRowProps } from "./components/space-row.tsx";
+export { SpaceAvatar, type SpaceAvatarProps } from "./components/space-avatar.tsx";
 export { RowWithActions, type RowWithActionsProps } from "./components/row-actions.tsx";
 export { MachineHeader, type MachineHeaderProps } from "./components/machine-header.tsx";
 export { McpClientRow, type McpClientRowProps } from "./components/mcp-client-row.tsx";
 export { SidebarFooter, SidebarFooterItem, type SidebarFooterItemProps } from "./components/sidebar-footer.tsx";
 export { Spinner, DelayedSpinner, type SpinnerProps } from "./components/spinner.tsx";
-export {
-  STATUS_LABEL,
-  STATUS_ORDER,
-  statusRank,
-  StatusChip,
-  StatusIndicator,
-  type AgentStatus,
-  type StatusChipProps,
-  type StatusIndicatorProps,
-} from "./components/status.tsx";
+export { STATUS_LABEL, STATUS_ORDER, statusRank, type AgentStatus } from "./components/agent-status.ts";
+export { StatusChip, StatusIndicator, type StatusChipProps, type StatusIndicatorProps } from "./components/status.tsx";
 export { StatusBar, StatusBarItem, type StatusBarProps } from "./components/status-bar.tsx";
 export { Switch, type SwitchProps } from "./components/switch.tsx";
 export { TechnicalDetails, type TechnicalDetailsProps } from "./components/technical-details.tsx";

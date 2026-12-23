@@ -15,38 +15,7 @@ export function StorageMarkNotice({ mark }: { readonly mark: StorageMark }) {
     case "new":
       return null;
     case "cleared":
-      if (mark.container === null) {
-        return (
-          <div data-storage-mark="cleared">
-            <Notice tone="warning" title="This site's storage was cleared">
-              {isIos() ? "iOS removed this site's data" : "The browser removed this site's data"}, and with it the key
-              that joined your mesh, so it starts as a new device. {UNTOUCHED} Open or paste an invite below to join
-              again.
-            </Notice>
-          </div>
-        );
-      }
-      return mark.container === "tab" ? (
-        <div data-storage-mark="cleared-tab">
-          <Notice
-            tone="warning"
-            title={isIos() ? "Safari cleared this site's data" : "The browser cleared this site's data"}
-          >
-            {isIos()
-              ? "Safari removes a website's data when it goes 7 days without use, and with it the key that joined your mesh. Add Doriterm to the Home Screen (Share, then Add to Home Screen) and join there once: the app keeps its own storage. "
-              : "The browser removed this site's data, and with it the key that joined your mesh. Open or paste an invite below to join again. "}
-            {UNTOUCHED}
-          </Notice>
-        </div>
-      ) : (
-        <div data-storage-mark="cleared-app">
-          <Notice tone="warning" title="This device's storage was cleared">
-            {isIos() ? "iOS removed this app's data" : "The browser removed this app's data"}
-            {mark.kept === "kept" ? ", even though it had agreed to keep it," : ""} and with it the key that joined your
-            mesh, so it starts as a new device. {UNTOUCHED} Open or paste an invite below to join again.
-          </Notice>
-        </div>
-      );
+      return <ClearedStorage mark={mark} />;
     case "sibling":
       return (
         <div data-storage-mark={`sibling-${mark.from}`}>
@@ -61,4 +30,36 @@ export function StorageMarkNotice({ mark }: { readonly mark: StorageMark }) {
         </div>
       );
   }
+}
+
+function ClearedStorage({ mark }: { readonly mark: Extract<StorageMark, { kind: "cleared" }> }) {
+  const ios = isIos();
+  if (mark.container === null) {
+    return (
+      <div data-storage-mark="cleared">
+        <Notice tone="warning" title="This site's storage was cleared">
+          {ios ? "iOS removed this site's data" : "The browser removed this site's data"}, and with it the key that
+          joined your mesh, so it starts as a new device. {UNTOUCHED} Open or paste an invite below to join again.
+        </Notice>
+      </div>
+    );
+  }
+  return mark.container === "tab" ? (
+    <div data-storage-mark="cleared-tab">
+      <Notice tone="warning" title={ios ? "Safari cleared this site's data" : "The browser cleared this site's data"}>
+        {ios
+          ? "Safari removes a website's data when it goes 7 days without use, and with it the key that joined your mesh. Add Doriterm to the Home Screen (Share, then Add to Home Screen) and join there once: the app keeps its own storage. "
+          : "The browser removed this site's data, and with it the key that joined your mesh. Open or paste an invite below to join again. "}
+        {UNTOUCHED}
+      </Notice>
+    </div>
+  ) : (
+    <div data-storage-mark="cleared-app">
+      <Notice tone="warning" title="This device's storage was cleared">
+        {ios ? "iOS removed this app's data" : "The browser removed this app's data"}
+        {mark.kept === "kept" ? ", even though it had agreed to keep it," : ""} and with it the key that joined your
+        mesh, so it starts as a new device. {UNTOUCHED} Open or paste an invite below to join again.
+      </Notice>
+    </div>
+  );
 }

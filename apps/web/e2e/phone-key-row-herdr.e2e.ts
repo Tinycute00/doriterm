@@ -184,7 +184,17 @@ test("the arrow key opens the 3x3 pad in a bubble over itself", async ({ page },
   const names = await pad
     .getByRole("button")
     .evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label")));
-  expect(names).toEqual(["Delete", "Up arrow", "Clear screen", "Left arrow", "Enter", "Right arrow", "Down arrow"]);
+  expect(names).toEqual([
+    "Delete",
+    "Up arrow",
+    "Clear screen",
+    "Left arrow",
+    "Enter",
+    "Right arrow",
+    "Down arrow",
+    "Move arrow keys",
+    "Lock arrow keys in place",
+  ]);
   const [bubble, anchor] = [await box(pad), await box(toggle)];
   expect(bubble.y + bubble.height).toBeLessThanOrEqual(anchor.y);
   const centre = anchor.x + anchor.width / 2;

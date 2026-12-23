@@ -1,5 +1,6 @@
 import type { HcConnection } from "@doriface/client";
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
+import { useDraftWriter } from "./use-draft-writer.ts";
 import { trackFeatureUsed } from "../telemetry/track.ts";
 import { CHANGES_MOD } from "./changes-kind.ts";
 import { ChangesList } from "./changes-list.tsx";
@@ -15,25 +16,6 @@ export interface ChangesTabContext {
   readonly selected: string | null;
   readonly setChanges: (next: { readonly draft?: string; readonly path?: string }) => Promise<unknown>;
   readonly openPanel: Panels["openPanel"];
-}
-
-const DRAFT_WRITE_MS = 400;
-
-/** The draft goes to the ui doc after typing pauses, so another device and an agent see it without a write per key. */
-function useDraftWriter(setChanges: ChangesTabContext["setChanges"]): (draft: string) => void {
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const latest = useRef(setChanges);
-  latest.current = setChanges;
-  useEffect(
-    () => () => {
-      if (timer.current !== null) clearTimeout(timer.current);
-    },
-    [],
-  );
-  return (draft) => {
-    if (timer.current !== null) clearTimeout(timer.current);
-    timer.current = setTimeout(() => void latest.current({ draft }), DRAFT_WRITE_MS);
-  };
 }
 
 function UnknownFolder() {

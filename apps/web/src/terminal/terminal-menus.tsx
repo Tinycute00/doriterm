@@ -105,9 +105,9 @@ export function TerminalMenus({ wt, handle, trimCopy, pasteFiles, browsing }: Te
           if (!acted.current) giveBack();
         }}
       >
-        {entries.map((entry, index) =>
+        {entries.map((entry) =>
           entry.kind === "separator" ? (
-            <MenuSeparator key={`separator-${index}`} />
+            <MenuSeparator key={`separator-${entry.before}`} />
           ) : (
             <MenuItem
               key={entry.action}

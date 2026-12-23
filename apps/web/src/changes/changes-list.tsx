@@ -86,13 +86,15 @@ function CommitBox(props: {
   const submit = async () => {
     setBusy(true);
     setRefusal(null);
-    const done = await onCommit(message.trim()).catch((error: unknown) => ({
-      kind: "refused" as const,
-      reason: error instanceof Error ? error.message : String(error),
-    }));
-    setBusy(false);
-    if (done.kind === "read") setMessage("");
-    else setRefusal(done.reason);
+    try {
+      const done = await onCommit(message.trim());
+      if (done.kind === "read") setMessage("");
+      else setRefusal(done.reason);
+    } catch (error: unknown) {
+      setRefusal(error instanceof Error ? error.message : String(error));
+    } finally {
+      setBusy(false);
+    }
   };
   return (
     <form

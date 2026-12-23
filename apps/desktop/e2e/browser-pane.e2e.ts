@@ -88,7 +88,8 @@ test("a doriterm.browser panel shows its page in a view laid over the pane, whic
       // Another machine's localhost is never loaded from this computer: its pane names the machine and says why.
       const remote = page.getByRole("region", { name: "localhost:5173 browser" });
       await expect(remote.getByText("via build-box")).toBeVisible();
-      await expect(remote.getByText("Needs a newer core")).toBeVisible();
+      await expect(remote.getByText("Remote localhost needs a forward")).toBeVisible();
+      await expect(remote.getByRole("button", { name: "Open through mesh" })).toBeVisible();
       await expect(remote.getByRole("button", { name: "Copy address" })).toBeVisible();
       await expect(page.getByRole("textbox", { name: "Address" }).first()).toHaveValue(/^127\.0\.0\.1:\d+$/);
       await expect.poll(() => viewUrls(app), { timeout: 30_000 }).toEqual([url]);

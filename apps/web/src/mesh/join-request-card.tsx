@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useWidthTier } from "../layout/width-tier.ts";
 import { formatAge } from "../workspace/model.ts";
 import { useNow } from "../workspace/use-now.ts";
-import { refusalText, settledText } from "./attention.tsx";
+import { refusalText, settledText } from "./join-answer-text.ts";
 import { pendingAnswer } from "./groups.ts";
 import { holderOf, type JoinRequest } from "./mesh-reader.ts";
 import { useJoinAnswer } from "./use-join-answer.ts";

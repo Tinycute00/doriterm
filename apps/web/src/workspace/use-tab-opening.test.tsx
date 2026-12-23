@@ -1,35 +1,32 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { JsonObject } from "@doriface/protocol";
 import { panesOf, tabsOf } from "@doriface/protocol/layout";
 import { tabKey } from "../layout/view.ts";
-import { act, type SetStateAction } from "react";
+import { act, type SetStateAction, startTransition, use } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { MachineLayout } from "./use-layout-docs.ts";
 import { buildTabs, type LayoutTab } from "./layout-model.ts";
 import { type TabOpening, type TabOpeningDeps, useTabOpening } from "./use-tab-opening.ts";
 
-// bun test has no DOM: React's client renderer reads `window` and a container, as in join-offer-hook.test.tsx.
-const view = { HTMLIFrameElement: function NoFrame() {}, document: { activeElement: null } };
-const container = {
-  nodeType: 1,
-  nodeName: "DIV",
-  tagName: "DIV",
-  namespaceURI: "http://www.w3.org/1999/xhtml",
-  addEventListener() {},
-  removeEventListener() {},
-  ownerDocument: { addEventListener() {}, removeEventListener() {}, defaultView: view },
-} as unknown as Element;
-
 let root: Root;
 
+beforeAll(() => {
+  GlobalRegistrator.register();
+  Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+});
+
+afterAll(async () => {
+  Reflect.deleteProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT");
+  await GlobalRegistrator.unregister();
+});
+
 beforeEach(() => {
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, window: view, document: view.document });
-  root = createRoot(container);
+  root = createRoot(document.createElement("div"));
 });
 
 afterEach(async () => {
   await act(async () => root.unmount());
-  for (const key of ["IS_REACT_ACT_ENVIRONMENT", "window", "document"]) Reflect.deleteProperty(globalThis, key);
 });
 
 interface Seen {
@@ -63,7 +60,7 @@ async function opening(
   layout: MachineLayout | undefined | (() => MachineLayout | undefined),
   seen: Seen,
   active: LayoutTab | null = null,
-): Promise<TabOpening & { readonly rerender: () => Promise<void> }> {
+): Promise<TabOpening & { readonly rerender: (wait?: Promise<void>) => Promise<void> }> {
   let got: TabOpening | undefined;
   // Each render's layoutOf answers with that render's layout, as useLayout's closes over its `layouts`.
   const deps = (now = typeof layout === "function" ? layout() : layout): TabOpeningDeps => ({
@@ -80,14 +77,15 @@ async function opening(
       seen.loose = typeof change === "function" ? change(seen.loose) : change;
     },
   });
-  function Probe(): null {
+  function Probe({ wait }: { readonly wait: Promise<void> | undefined }): null {
     const now = useTabOpening(deps());
     got ??= now;
+    if (wait !== undefined) use(wait);
     return null;
   }
-  await act(async () => root.render(<Probe />));
+  await act(async () => root.render(<Probe wait={undefined} />));
   if (got === undefined) throw new Error("the hook did not render");
-  return { ...got, rerender: () => act(async () => root.render(<Probe />)) };
+  return { ...got, rerender: (wait) => act(async () => startTransition(() => root.render(<Probe wait={wait} />))) };
 }
 
 const fresh = (): Seen => ({ shown: [], keptHere: [], loose: [], written: [] });
@@ -151,6 +149,20 @@ describe("useTabOpening (#2470 review)", () => {
     await asked.rerender();
     await act(async () => asked.openTerminal("t7"));
     expect(seen.keptHere).toEqual([]);
+    expect(seen.written).toHaveLength(1);
+  });
+
+  test("a terminal start uses the layout on screen while a different layout is suspended", async () => {
+    const seen = fresh();
+    let layout = layoutOf(null, true, seen);
+    const asked = await opening(() => layout, seen);
+    const pending = Promise.withResolvers<void>();
+    layout = layoutOf(null, true, seen, "loading");
+    await asked.rerender(pending.promise);
+    await act(async () => asked.openTerminal("t7"));
+    await act(async () => pending.resolve());
+    await act(async () => asked.openTerminal("t8"));
+    expect(seen.keptHere).toEqual(["t8"]);
     expect(seen.written).toHaveLength(1);
   });
 

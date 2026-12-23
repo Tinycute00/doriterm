@@ -164,7 +164,7 @@ test("a tomb a killed reaper left is swept", () => {
   }
 });
 
-/** A worker that claims the stale block once the gate opens, as one of several runs started at the same instant. */
+/** A worker that claims the stale block once the gate opens, as one of several runs started at the same instant; one claim per message, so a worker serves every trial. */
 const RACER = `
 import { claimBlock, ownerFor } from ${JSON.stringify(MODULE)};
 self.onmessage = (event) => {
@@ -175,41 +175,43 @@ self.onmessage = (event) => {
 };
 `;
 
-/** Runs `count` racers over the stale block in `dir`, released together once all are waiting at the gate. */
-async function race(count: number, dir: string, script: string): Promise<{ run: string; ok: boolean }[]> {
+/** Runs the racers over the stale block in `dir`, released together once all are waiting at the gate. */
+async function race(workers: readonly Worker[], dir: string): Promise<{ run: string; ok: boolean }[]> {
   const gate = new SharedArrayBuffer(4);
-  const workers = Array.from({ length: count }, () => new Worker(script));
   const settled = workers.map((worker, index) => {
     const ready = Promise.withResolvers<void>();
     const result = Promise.withResolvers<{ run: string; ok: boolean }>();
-    worker.addEventListener("message", (event: MessageEvent) => {
-      if (event.data.ready === true) ready.resolve();
-      else result.resolve(event.data);
-    });
+    const onMessage = (event: MessageEvent): void => {
+      if (event.data.ready === true) return ready.resolve();
+      worker.removeEventListener("message", onMessage);
+      result.resolve(event.data);
+    };
+    worker.addEventListener("message", onMessage);
     worker.postMessage({ gate, run: `run-${index}`, dir }, []);
     return { ready: ready.promise, result: result.promise };
   });
   await Promise.all(settled.map((one) => one.ready));
   Atomics.store(new Int32Array(gate), 0, 1);
   Atomics.notify(new Int32Array(gate), 0);
-  const results = await Promise.all(settled.map((one) => one.result));
-  for (const worker of workers) worker.terminate();
-  return results;
+  return Promise.all(settled.map((one) => one.result));
 }
 
 // Runs started together over a block a killed run left: each finds the claims stale, and each would take them over.
 // The takeover is exclusive, so at most one comes out owning the block, and every claim names that one (#2943 review).
+// The racers start once and serve every trial: starting 8 workers per trial made the test's time mostly worker start-up,
+// which overran the 5 s test timeout on a loaded machine (#3248).
 test("of runs that take over the same stale block at the same instant, at most one wins, and the claims name it", async () => {
   const scripts = claimsDir();
   const script = join(scripts, "racer.ts");
   writeFileSync(script, RACER);
+  const workers = Array.from({ length: 8 }, () => new Worker(script));
   try {
     for (let trial = 0; trial < 40; trial += 1) {
       const dir = claimsDir();
       try {
         seed(dir, 24_000, 4, goneOwner("killed"));
         // oxlint-disable-next-line no-await-in-loop -- each trial's runs race each other, not the next trial's
-        const results = await race(8, dir, script);
+        const results = await race(workers, dir);
         const winners = results.filter((result) => result.ok).map((result) => result.run);
         expect(winners.length).toBeLessThanOrEqual(1);
         const named = new Set(
@@ -221,6 +223,7 @@ test("of runs that take over the same stale block at the same instant, at most o
       }
     }
   } finally {
+    for (const worker of workers) worker.terminate();
     rmSync(scripts, { recursive: true, force: true });
   }
 });

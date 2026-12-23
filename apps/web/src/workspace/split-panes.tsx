@@ -4,7 +4,7 @@ import { type Axis, type Node, nodeAt, pathTo, resizeAt } from "@doriface/protoc
 import { dropPreview } from "../layout/drop-zone.ts";
 import { arrangeOnHinge, hingeIn, useViewportSegments } from "../layout/hinge.ts";
 import { stackRows } from "../layout/portrait.ts";
-import type { Rect } from "../layout/rects.ts";
+import type { Divider, Rect } from "../layout/rects.ts";
 import { usePortrait, useWidthTier } from "../layout/width-tier.ts";
 import type { TerminalEnd } from "../terminal/terminal-end.ts";
 import type { LayoutPane, LayoutTab } from "./layout-model.ts";
@@ -18,16 +18,16 @@ import { PlacedPane } from "./pane-slot.tsx";
 import { usePaneActions } from "./use-pane-actions.ts";
 import { PaneDivider } from "./pane-divider.tsx";
 import { linePosition } from "./line-position.ts";
+import { snapTo, stopsOf } from "./pane-snap.ts";
 import { arriveFrom } from "./tab-arrive-from.ts";
 import { landsAfter } from "./terminal-drop.ts";
 import { targetIn, usePaneDrag } from "./use-pane-drag.ts";
-import { draggedTab, useTabStripDrop, useTerminalDrag, useTerminalDropSurface } from "./terminal-drag.tsx";
+import { draggedTab, panelId } from "./tab-identifiers.ts";
+import { useTabStripDrop, useTerminalDrag, useTerminalDropSurface } from "./terminal-drag.tsx";
 import type { Layout, PaneTarget } from "./use-layout.ts";
 
 /** Space between panes, px: the gap shows the canvas, so panes read as separate cards. */
 export const PANE_GAP = 8;
-
-export const panelId = (tab: string): string => `tab-panel-${tab}`;
 
 export interface SplitPanesProps {
   readonly connection: HcConnection;
@@ -100,9 +100,7 @@ export function SplitPanes(props: SplitPanesProps) {
   const segments = useViewportSegments();
   const [held, setPreview] = useState<Preview | null>(null);
   const preview = shownPreview(held, layout.tabs);
-  useEffect(() => {
-    if (held !== null && preview === null) setPreview(null);
-  }, [held, preview]);
+  if (held !== null && preview === null) setPreview(null);
   /** The tree a tab is laid out from: a divider drag in progress applied to it, and stacked in portrait. */
   const rootOf = (tab: LayoutTab): Node => {
     const dragged =
@@ -159,6 +157,12 @@ export function SplitPanes(props: SplitPanesProps) {
     },
     drop: (address, target) => void layout.dropTerminal(address, target),
   });
+  /** A divider drag's delta, on the nearest stop of the tab as it was when the drag began. */
+  const snapIn = (tab: LayoutTab, line: Divider, delta: number): number => {
+    const rest = stacked ? stackRows(tab.root) : tab.root;
+    const arrangement = arrangeOnHinge(rest, box, PANE_GAP, null, hinge);
+    return snapTo(stopsOf(rest, arrangement, line, linePosition(rest, line.container, line.index)), delta);
+  };
   // A divider drag lays panes out on every move; like a window resize it plays no motion, its release included: the
   // dropped drag stays on screen until its write lands, and that render changes the frame, so it moves no pane either.
   const frame = `${box.width}x${box.height}${preview === null ? "" : `:${preview.delta}`}`;
@@ -229,6 +233,7 @@ export function SplitPanes(props: SplitPanesProps) {
                       divider={divider}
                       container={containers.get(divider.container) ?? box}
                       position={linePosition(root, divider.container, divider.index)}
+                      snap={(delta) => snapIn(tab, divider, delta)}
                       onPreview={(delta) =>
                         setPreview(
                           delta === null
@@ -256,7 +261,7 @@ export function SplitPanes(props: SplitPanesProps) {
                 <div
                   aria-hidden
                   data-pane-drop={dropping.zone}
-                  className="pointer-events-none absolute z-20 rounded-lg border-2 border-ring bg-ring/15"
+                  className="pointer-events-none absolute z-20 rounded-workspace border-2 border-ring bg-ring/15"
                   style={(({ x, y, width, height }) => ({ left: x, top: y, width, height }))(
                     dropPreview(dropOn, dropping.zone),
                   )}

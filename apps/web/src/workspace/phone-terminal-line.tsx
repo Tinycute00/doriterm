@@ -5,10 +5,10 @@ import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { dismissHistoryGap, useHistoryGap } from "../terminal/history-gap-notice.ts";
 import { unsentInput } from "../terminal/unsent-notice.ts";
-import { GAP_DETAIL } from "./history-gap-status.tsx";
+import { type ConnectionNotice, GAP_DETAIL } from "./connection-notices.ts";
 import { useHostDownWhy, useHostNeedsPerson } from "./host-down.ts";
 import { useMachineDownWhy } from "./machine-down.tsx";
-import { type ConnectionNotice, type MachineAway, useConnectionNotice, useMachineAway } from "./reconnect-status.tsx";
+import { type MachineAway, useConnectionNotice, useMachineAway } from "./reconnect-status.tsx";
 
 /** Which of the link's states the line says; also the attribute a spec finds it by. */
 type Kind = "reconnecting" | "offline" | "host-down" | "machine-away" | "history-gap" | "unsent";

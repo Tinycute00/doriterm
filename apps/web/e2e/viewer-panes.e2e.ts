@@ -1,7 +1,8 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
+import { routeHcSocket } from "./hc-socket.ts";
 import { commandModifier } from "./platform-keys.ts";
 import { ctrlClickRow, specPdf } from "./viewer-files.ts";
 
@@ -68,6 +69,28 @@ test("a viewer of a file that is gone says so and offers Retry (#3091)", async (
   await expect(viewer.getByRole("button", { name: "Retry" })).toBeVisible();
 });
 
+test("an oversized file keeps its size in the viewer and offers no retry", async ({ page }) => {
+  const dir = mkdtempSync(join(tmpdir(), "viewer-size-"));
+  const path = join(dir, "large.txt");
+  try {
+    writeFileSync(path, "");
+    truncateSync(path, 9 * 1024 * 1024);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/");
+    const terminal = await openNewTerminal(page);
+    await terminal.getByRole("textbox").focus();
+    await page.keyboard.type(`echo 'L ${path}'`);
+    await page.keyboard.press("Enter");
+    await ctrlClickRow(page, terminal, /^L \//, 4);
+    const viewer = page.getByRole("region", { name: "large.txt viewer" });
+    await expect(viewer).toContainText("Too large to preview", { timeout: 15_000 });
+    await expect(viewer.locator('[data-slot="viewer-meta"]')).toHaveText("9.0 MB");
+    await expect(viewer.getByRole("button", { name: "Retry" })).toHaveCount(0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("the image viewer shows Fit and the zoom, and Cmd/Ctrl+= zooms in (screen 5)", async ({ page }) => {
   const dir = mkdtempSync(join(tmpdir(), "viewer-e2e-"));
   writeFileSync(join(dir, "dot.png"), PNG);
@@ -126,4 +149,39 @@ test("a PDF shows its page count and pages with PageDown (screen 5)", async ({ p
   await expect(viewer.locator('[data-slot="pdf-find-current"]')).toBeInViewport();
   await page.keyboard.press("Enter");
   await expect(viewer.locator("[data-find-result]")).toHaveText("1 of 1");
+});
+
+test("PDF find right after paging keeps the match in view when earlier page saves finish late (#4084)", async ({
+  page,
+}) => {
+  const dir = mkdtempSync(join(tmpdir(), "viewer-e2e-"));
+  writeFileSync(join(dir, "spec.pdf"), specPdf(2));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const link = await routeHcSocket(page);
+  await page.goto("/");
+  const terminal = await openNewTerminal(page);
+  await terminal.getByRole("textbox").focus();
+  await page.keyboard.type(`echo 'P ${dir}/spec.pdf'`);
+  await page.keyboard.press("Enter");
+  await ctrlClickRow(page, terminal, /^P \//, 4);
+  const viewer = page.getByRole("region", { name: "spec.pdf viewer" });
+  const meta = viewer.locator('[data-slot="viewer-meta"]');
+  await expect(meta).toHaveText("Page 1 of 2", { timeout: 15_000 });
+  await expect(viewer.locator('[data-page="1"]')).toHaveAttribute("aria-busy", "false", { timeout: 15_000 });
+  // Hold hc replies long enough that Home's layout write is still in flight when PageDown and Find queue theirs.
+  link.delay(150);
+  const pages = viewer.locator('[data-slot="viewer-pdf"]');
+  await pages.evaluate((element) => element.scrollTo({ top: element.scrollHeight }));
+  await expect(meta).toHaveText("Page 2 of 2");
+  await pages.focus();
+  await page.keyboard.press("Home");
+  await expect(meta).toHaveText("Page 1 of 2");
+  await page.keyboard.press("PageDown");
+  await expect(meta).toHaveText("Page 2 of 2");
+  await viewer.getByRole("button", { name: "Find in PDF" }).click();
+  await expect(viewer.getByRole("searchbox")).toBeFocused();
+  await page.keyboard.type("Release spec");
+  await expect(viewer.locator("[data-find-result]")).toHaveText("1 of 1", { timeout: 15_000 });
+  await expect(viewer.locator('[data-slot="pdf-find-current"]')).toBeInViewport();
+  await expect(meta).toHaveText("Page 1 of 2");
 });

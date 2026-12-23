@@ -100,7 +100,7 @@ export function stepAdoption(before: Look | undefined, loose: readonly string[],
   const since = new Map(loose.map((address) => [address, before?.since.get(address) ?? firstSeen]));
   const dueAt = (address: string): number => (since.get(address) ?? now) + ADOPT_GRACE_MS;
   const written = loose.filter((address) => before?.tried.has(address) === true);
-  const unwritten = loose.filter((address) => !written.includes(address));
+  const unwritten = loose.filter((address) => !before?.tried.has(address));
   const adopt = unwritten.filter((address) => dueAt(address) <= now);
   const waiting = unwritten.filter((address) => dueAt(address) > now);
   const refusals = new Map(
@@ -124,10 +124,12 @@ export function stepAdoption(before: Look | undefined, loose: readonly string[],
 export function refused(look: Look, addresses: readonly string[], now: number): Look {
   const since = new Map(look.since);
   const refusals = new Map(look.refusals);
+  const tried = new Set(look.tried);
   for (const address of addresses) {
+    tried.delete(address);
     const count = refusals.get(address) ?? 0;
     since.set(address, now + Math.min(ADOPT_GRACE_MS * 2 ** count, MAX_RETRY_MS) - ADOPT_GRACE_MS);
     refusals.set(address, count + 1);
   }
-  return { since, tried: new Set([...look.tried].filter((address) => !addresses.includes(address))), refusals };
+  return { since, tried, refusals };
 }

@@ -67,7 +67,7 @@ concurrency:
   queue: max
 
 env:
-  BUN_VERSION: 1.4.5
+  BUN_VERSION: 1.5.0
   NODE_VERSION: 24
   WRANGLER: wrangler@4.158.0
 
@@ -88,6 +88,12 @@ jobs:
       github.event.workflow_run.conclusion == 'cancelled'))
     runs-on: ${{ vars.DORITERM_DEPLOY_E2B == 'on' && github.run_attempt == 1 && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-deploy-gate"]', github.run_id)) || 'ubuntu-latest' }}
     timeout-minutes: 5
+    # One per commit (2026-12-18): CI's in_progress event fires once per started job, so a commit started up to 14 Deploy
+    # web runs, each holding an E2B sandbox for this job. The newest run of a commit takes over its older ones' copy of
+    # this job; other commits, a manual run, and the staging and production jobs are never cancelled by it.
+    concurrency:
+      group: deploy-web-gate-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.event.workflow_run.head_sha || github.sha }}
+      cancel-in-progress: true
     permissions:
       contents: read
     outputs:
@@ -122,6 +128,12 @@ jobs:
     if: needs.gate.outputs.production == 'true'
     runs-on: ${{ vars.DORITERM_DEPLOY_E2B == 'on' && github.run_attempt == 1 && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-deploy-check"]', github.run_id)) || 'ubuntu-latest' }}
     timeout-minutes: 35
+    # One per commit (2026-12-18): CI's in_progress event fires once per started job, so a commit started up to 14 Deploy
+    # web runs, each holding an E2B sandbox for this job. The newest run of a commit takes over its older ones' copy of
+    # this job; other commits, a manual run, and the staging and production jobs are never cancelled by it.
+    concurrency:
+      group: deploy-web-check-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.event.workflow_run.head_sha || github.sha }}
+      cancel-in-progress: true
     # actions: write starts the production run for dev's head when this run steps aside for it (#3533).
     permissions:
       contents: read
@@ -151,6 +163,12 @@ jobs:
     if: needs.gate.outputs.staging == 'true' || needs.gate.outputs.production == 'true'
     runs-on: ${{ vars.DORITERM_DEPLOY_E2B == 'on' && github.run_attempt == 1 && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-deploy-build"]', github.run_id)) || 'ubuntu-latest' }}
     timeout-minutes: 15
+    # One per commit (2026-12-18): CI's in_progress event fires once per started job, so a commit started up to 14 Deploy
+    # web runs, each holding an E2B sandbox for this job. The newest run of a commit takes over its older ones' copy of
+    # this job; other commits, a manual run, and the staging and production jobs are never cancelled by it.
+    concurrency:
+      group: deploy-web-build-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.event.workflow_run.head_sha || github.sha }}
+      cancel-in-progress: true
     permissions:
       contents: read
     outputs:
@@ -183,7 +201,8 @@ jobs:
         env:
           SHA: ${{ needs.gate.outputs.sha }}
         run: |
-          version=$(bun -e 'console.log((await Bun.file("apps/desktop/package.json").json()).version)')
+          # The version the app was built with, which it names in its crash reports (webSentryBuild).
+          version=$(bun -e 'console.log((await Bun.file("apps/web/dist/build.json").json()).version)')
           bun .github/scripts/sentry-sourcemaps.ts prepare apps/web/dist "$RUNNER_TEMP/sourcemaps/web"
           echo "release=doriterm-app@$version+${SHA::12}" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

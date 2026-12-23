@@ -108,7 +108,7 @@ function PaneSlot(props: PaneSlotProps) {
         data-focused={focused}
         tabIndex={-1}
         onFocus={onFocus}
-        className="flex min-h-0 min-w-0 flex-1 flex-col items-center justify-center rounded-lg border border-border bg-card p-4 text-center text-sm text-muted-foreground"
+        className="flex min-h-0 min-w-0 flex-1 flex-col items-center justify-center rounded-workspace border border-border bg-card p-4 text-center text-sm text-muted-foreground"
       >
         <p className="max-w-measure">Waiting for this terminal to start…</p>
       </section>

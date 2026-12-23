@@ -1,51 +1,15 @@
 import type { HcConnection } from "@doriface/client";
 import { markAt } from "@doriface/protocol";
 import type { FilesState } from "@doriface/protocol/panels";
-import { useEffect, useRef, useState } from "react";
+import { useEffect } from "react";
 import { fileName, VIEWER_MODS, viewerKind } from "../viewer/viewer-kind.ts";
 import { useSystemOpen } from "../viewer/use-system-open.ts";
 import type { Panels } from "../workspace/use-panels.ts";
 import { FileTreeView } from "./file-tree-view.tsx";
-import { FilesFilterField, useFilesFilter } from "./files-filter.tsx";
+import { FilesFilterField } from "./files-filter.tsx";
 import { expandHome, underFolder } from "./files-path.ts";
-import { placeKey, viewerOpenProps } from "./files-state.ts";
-import { readHome } from "./read-folder.ts";
+import { viewerOpenProps } from "./files-state.ts";
 import { useFileTree } from "./use-file-tree.ts";
-
-const EMPTY_HOMES: readonly string[] = [];
-
-/** Per-connection home alias cache keyed by machine, guarded against unmount and connection/machine switches. */
-export function useMachineHome(connection: HcConnection, on: string | null, reachable: boolean): readonly string[] {
-  const cacheRef = useRef<{ connection: HcConnection; map: Map<string, readonly string[]> }>({
-    connection,
-    map: new Map(),
-  });
-  if (cacheRef.current.connection !== connection) {
-    cacheRef.current = { connection, map: new Map() };
-  }
-  const key = placeKey(on);
-  const [, setTick] = useState(0);
-
-  useEffect(() => {
-    if (!reachable || cacheRef.current.map.has(key)) return;
-    let alive = true;
-    void readHome(connection, on).then(
-      (homes) => {
-        if (alive && cacheRef.current.connection === connection && homes.length > 0) {
-          cacheRef.current.map.set(key, homes);
-          setTick((n) => n + 1);
-        }
-        return undefined;
-      },
-      () => undefined,
-    );
-    return () => {
-      alive = false;
-    };
-  }, [connection, key, on, reachable]);
-
-  return cacheRef.current.map.get(key) ?? EMPTY_HOMES;
-}
 
 export interface FilesTreeBodyProps {
   readonly connection: HcConnection;
@@ -74,7 +38,7 @@ export function FilesTreeBody({
 }: FilesTreeBodyProps) {
   const on = state.on === undefined || state.on === "" ? null : state.on;
   const folder = state.folder;
-  const tree = useFileTree(connection, folder, on, state.expanded ?? [], homes);
+  const tree = useFileTree(connection, folder, on, state.expanded, homes);
   const system = useSystemOpen(connection, on);
   const live = connection.hello.methods.includes("file.watch");
   const { refresh } = tree;
@@ -84,7 +48,7 @@ export function FilesTreeBody({
     return () => removeEventListener("focus", refresh);
   }, [live, refresh]);
 
-  const filter = useFilesFilter(state.filter, onUpdateFilter);
+  const filter = state.filter ?? "";
 
   const open = (path: string) => {
     const full = underFolder(folder, path);
@@ -103,7 +67,7 @@ export function FilesTreeBody({
 
   return (
     <>
-      <FilesFilterField value={filter.typed} onChange={filter.change} />
+      <FilesFilterField value={filter} onChange={onUpdateFilter} />
       <FileTreeView
         tree={{ ...tree, toggle }}
         rootName={fileName(folder)}
@@ -116,7 +80,7 @@ export function FilesTreeBody({
             ? undefined
             : { mac: system.mac, open: (path) => system.open(expandHome(underFolder(folder, path), homes), "open") }
         }
-        filter={filter.typed}
+        filter={filter}
       />
       {live ? null : (
         <p

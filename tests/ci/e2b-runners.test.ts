@@ -13,7 +13,7 @@ const ci = Bun.YAML.parse(
 // Each Linux job of ci.yml and the name its E2B runner and sandbox carry (doriterm#3257).
 const ROUTED: Record<string, (shard: number | undefined) => string> = {
   check: () => "check",
-  "skill-doriterm-ultimate": () => "skill-doriterm-ultimate",
+  "skill-doriterm": () => "skill-doriterm",
   "install-linux": () => "install-linux",
   "macos-scope": () => "macos-scope",
   "shard-plan": () => "shard-plan",
@@ -77,7 +77,7 @@ test("a dev push, the nightly and a manual run on dev run each Linux job on its 
 // runs only on the push to dev (E2B) and needs the Android SDK GitHub's image carries: those keep ubuntu-latest.
 const INSTABOX: Record<string, string> = {
   check: "instabox-large",
-  "skill-doriterm-ultimate": "instabox-medium",
+  "skill-doriterm": "instabox-medium",
   "install-linux": "instabox-small",
   "macos-scope": "ubuntu-latest",
   "shard-plan": "ubuntu-latest",

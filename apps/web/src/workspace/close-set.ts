@@ -5,5 +5,6 @@ import type { LayoutTab } from "./layout-model.ts";
  * one pinned since the set was chosen (on this device or another) is spared, and one already gone is skipped (#1561).
  */
 export function stillClosing(tabs: readonly LayoutTab[], keys: readonly string[]): readonly LayoutTab[] {
-  return tabs.filter((tab) => keys.includes(tab.key) && !tab.pinned);
+  const selected = new Set(keys);
+  return tabs.filter((tab) => selected.has(tab.key) && !tab.pinned);
 }

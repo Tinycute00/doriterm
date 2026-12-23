@@ -1,18 +1,21 @@
 import { useRef, type ComponentProps, type ReactNode } from "react";
 import { cn } from "../lib/cn.ts";
 import { ROW_FEEL } from "../lib/row-feel.ts";
+import { todoLabel } from "./agent-labels.ts";
 import { AgentMark } from "./agent-mark.tsx";
-import { brandKindOf, OwnerlessMark, PinnedMark, TodoProgress, todoLabel } from "./agent-row-parts.tsx";
+import { brandKindOf } from "./agent-marks.ts";
+import { OwnerlessMark, PinnedMark, TodoProgress } from "./agent-row-parts.tsx";
 import {
   AGENT_TREE_DISCLOSURE_PX,
   AGENT_TREE_GUIDE_PX,
-  AgentTreeGutter,
   guideCells,
   type AgentTreeGuide,
-} from "./agent-tree-guides.tsx";
+} from "./agent-tree-geometry.ts";
+import { AgentTreeGutter } from "./agent-tree-guides.tsx";
 import { useRowFloors } from "./row-floors.ts";
-import type { AvatarColor } from "./space-avatar.tsx";
-import { STATUS_LABEL, StatusChip, StatusIndicator, type AgentStatus } from "./status.tsx";
+import type { AvatarColor } from "./space-details.ts";
+import { STATUS_LABEL } from "./agent-status.ts";
+import { StatusChip, StatusIndicator, type AgentStatus } from "./status.tsx";
 
 export interface Agent {
   readonly id: string;
@@ -96,69 +99,37 @@ export function AgentRow({
   ...props
 }: AgentRowProps) {
   const quiet = agent.status === "idle" && !selected;
-  const row = useRef<HTMLButtonElement | null>(null);
   const cells = guideCells(agent.guides, agent.depth, depthCap);
-  const drawn = cells.length;
-  // The age and tree indent are in the key too: wider ages or deeper indents leave less room for the parts.
-  const shownAge = agent.age === "<1m" ? undefined : agent.age;
-  const brandKind = brandKindOf(agent.kind);
-  const todo = agent.todo === undefined ? undefined : `${agent.todo.done}/${agent.todo.total}`;
-  useRowFloors(
-    row,
-    [
-      agent.name,
-      agent.detail,
-      agent.machine,
-      shownAge,
-      brandKind,
-      todo,
-      agent.ownerless === true ? "ownerless" : "",
-      drawn,
-      disclosure ? "1" : "0",
-      cells.join(""),
-    ].join("\u0000"),
-    { nameFirst: true },
-  );
+  const { row, brandKind, shownAge } = useAgentFloors(agent, cells, disclosure);
+  const selection = {
+    "aria-current": selected ? "true" : undefined,
+    onClick: () => onSelect?.(agent.id),
+  } satisfies ComponentProps<"button">;
+  const rowClass = (shape: string) =>
+    cn(
+      shape,
+      ROW_FEEL,
+      "focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring",
+      selected ? "bg-selected" : "hover:bg-hover",
+      className,
+    );
   if (chip !== undefined) {
     return (
       <button
         {...props}
         ref={ref}
         type="button"
-        aria-current={selected ? "true" : undefined}
-        onClick={() => onSelect?.(agent.id)}
-        className={cn(
+        {...selection}
+        className={rowClass(
           "flex h-11 w-full min-w-0 items-center gap-3 rounded-lg px-2 text-left text-base outline-none",
-          ROW_FEEL,
-          "focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring",
-          selected ? "bg-selected" : "hover:bg-hover",
-          className,
         )}
       >
-        <span className="sr-only">{STATUS_LABEL[agent.status]}, </span>
-        <span
-          aria-hidden
-          className="flex h-7 min-w-7 shrink-0 items-center justify-center rounded-md bg-selected px-1 font-mono text-2xs text-muted-foreground"
-        >
-          {chip}
-        </span>
-        <span title={agent.name} data-floor="name" className="min-w-0 flex-1 truncate text-foreground">
-          {agent.name}
-        </span>
-        {parentName === undefined ? null : <span className="sr-only">, child session of {parentName}</span>}
-        <time data-numeric className="shrink-0 text-sm text-muted-foreground">
-          {agent.age === undefined || agent.age === "<1m" ? "now" : agent.age}
-        </time>
+        {compactRow(agent, chip, parentName)}
       </button>
     );
   }
   if (rail) {
-    const label = [
-      agent.name,
-      STATUS_LABEL[agent.status],
-      ...(agent.todo === undefined ? [] : [todoLabel(agent.todo)]),
-      ...(agent.ownerless === true ? ["ownerless"] : []),
-    ].join(", ");
+    const label = railLabel(agent);
     return (
       <button
         {...props}
@@ -166,15 +137,8 @@ export function AgentRow({
         type="button"
         aria-label={label}
         title={label}
-        aria-current={selected ? "true" : undefined}
-        onClick={() => onSelect?.(agent.id)}
-        className={cn(
-          "flex h-(--row) w-full items-center justify-center rounded-md outline-none",
-          ROW_FEEL,
-          "focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring",
-          selected ? "bg-selected" : "hover:bg-hover",
-          className,
-        )}
+        {...selection}
+        className={rowClass("flex h-(--row) w-full items-center justify-center rounded-md outline-none")}
       >
         <StatusIndicator status={agent.status} decorative />
       </button>
@@ -190,14 +154,9 @@ export function AgentRow({
         return undefined;
       }}
       type="button"
-      aria-current={selected ? "true" : undefined}
-      onClick={() => onSelect?.(agent.id)}
-      className={cn(
+      {...selection}
+      className={rowClass(
         "group relative flex h-(--row) w-full min-w-0 items-center gap-2.5 rounded-md px-2 text-left text-sm outline-none",
-        ROW_FEEL,
-        "focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring",
-        selected ? "bg-selected" : "hover:bg-hover",
-        className,
       )}
     >
       <AgentTreeGutter cells={cells} disclosure={disclosure} knot={knot} className="-mr-1.5" />
@@ -210,16 +169,12 @@ export function AgentRow({
           className="absolute -bottom-px w-px bg-dim"
           style={{
             top: "calc(50% + 10px)",
-            left: 8 + (disclosure ? AGENT_TREE_DISCLOSURE_PX : 0) + AGENT_TREE_GUIDE_PX * drawn + 12 - 0.5,
+            left: 8 + (disclosure ? AGENT_TREE_DISCLOSURE_PX : 0) + AGENT_TREE_GUIDE_PX * cells.length + 12 - 0.5,
           }}
         />
       ) : null}
       <span data-row-glyph className="flex size-4 shrink-0 items-center justify-center">
-        {agent.status === "blocked" && !compactBlocked ? (
-          <StatusIndicator status="blocked" decorative />
-        ) : (
-          <StatusIndicator status={agent.status} />
-        )}
+        <StatusIndicator status={agent.status} decorative={agent.status === "blocked" && !compactBlocked} />
       </span>
       {agent.icon ??
         (brandKind !== undefined ? (
@@ -236,7 +191,47 @@ export function AgentRow({
         {agent.name}
       </span>
       {parentName === undefined ? null : <span className="sr-only">, child session of {parentName}</span>}
-      {agent.detail === undefined ? null : (
+      {rowMetadata(agent, shownAge, compactBlocked)}
+    </button>
+  );
+}
+
+function compactRow(agent: Agent, chip: string, parentName: string | undefined) {
+  return (
+    <>
+      <span className="sr-only">{STATUS_LABEL[agent.status]}, </span>
+      <span
+        aria-hidden
+        className="flex h-7 min-w-7 shrink-0 items-center justify-center rounded-md bg-selected px-1 font-mono text-2xs text-muted-foreground"
+      >
+        {chip}
+      </span>
+      <span title={agent.name} data-floor="name" className="min-w-0 flex-1 truncate text-foreground">
+        {agent.name}
+      </span>
+      {parentName === undefined ? null : <span className="sr-only">, child session of {parentName}</span>}
+      <time data-numeric className="shrink-0 text-sm text-muted-foreground">
+        {agent.age === undefined || agent.age === "<1m" ? "now" : agent.age}
+      </time>
+    </>
+  );
+}
+
+function railLabel(agent: Agent): string {
+  return [
+    agent.name,
+    STATUS_LABEL[agent.status],
+    ...(agent.todo === undefined ? [] : [todoLabel(agent.todo)]),
+    ...(agent.ownerless === true ? ["ownerless"] : []),
+  ].join(", ");
+}
+
+function rowMetadata(agent: Agent, shownAge: string | undefined, compactBlocked: boolean) {
+  return (
+    <>
+      {agent.detail === undefined ? (
+        <span className="flex-1" />
+      ) : (
         <>
           <span aria-hidden className="-mx-1.5 shrink-0 text-muted-foreground">
             ·
@@ -250,7 +245,6 @@ export function AgentRow({
           </span>
         </>
       )}
-      {agent.detail === undefined ? <span className="flex-1" /> : null}
       {agent.machine === undefined ? null : (
         <span
           title={agent.machine}
@@ -270,6 +264,31 @@ export function AgentRow({
           {shownAge}
         </time>
       )}
-    </button>
+    </>
   );
+}
+
+function useAgentFloors(agent: Agent, cells: readonly AgentTreeGuide[], disclosure: boolean) {
+  const row = useRef<HTMLButtonElement | null>(null);
+  // The age and tree indent are in the key too: wider ages or deeper indents leave less room for the parts.
+  const shownAge = agent.age === "<1m" ? undefined : agent.age;
+  const brandKind = brandKindOf(agent.kind);
+  const todo = agent.todo === undefined ? undefined : `${agent.todo.done}/${agent.todo.total}`;
+  useRowFloors(
+    row,
+    [
+      agent.name,
+      agent.detail,
+      agent.machine,
+      shownAge,
+      brandKind,
+      todo,
+      agent.ownerless === true ? "ownerless" : "",
+      cells.length,
+      disclosure ? "1" : "0",
+      cells.join(""),
+    ].join("\u0000"),
+    { nameFirst: true },
+  );
+  return { row, shownAge, brandKind };
 }

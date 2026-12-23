@@ -154,3 +154,80 @@ test("a hardware keyboard's shortcuts work in the touch layout, at full width an
   await paletteOpensAt(WIDTHS.full);
   await paletteOpensAt(WIDTHS.third);
 });
+
+test("returning from a settled 600 px rail restores the sidebar without animating the terminal width", async ({
+  page,
+}) => {
+  const { socket, address } = await openOnIpad(page);
+  const terminal = page.locator(`[data-terminal="${address}"]`);
+  const sidebar = page.getByRole("complementary", { name: "Workspace" });
+  const before = await counts(page, socket);
+  await drag(page, [WIDTHS.full, 600]);
+  await letGo(page);
+  await expect(sidebar).toHaveAttribute("data-rail", "true");
+  await expect.poll(() => sizesAgree(address, terminal)).toBe("agree");
+  await expect
+    .poll(async () => since(await counts(page, socket), before))
+    .toEqual({ views: 0, resizes: 1, attaches: 0 });
+
+  // A user toggle slides the sidebar. A tier change must take its final width before the terminal grid is released.
+  await sidebar.evaluate((element) => {
+    element.addEventListener("transitionrun", (event) => {
+      if (event.target === element && event instanceof TransitionEvent && event.propertyName === "width") {
+        element.setAttribute("data-width-transition", "true");
+      }
+    });
+  });
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 500);
+  await drag(page, [600, WIDTHS.full]);
+  expect(since(await counts(page, socket), before)).toEqual({ views: 0, resizes: 1, attaches: 0 });
+  await letGo(page);
+  await expect(sidebar).not.toHaveAttribute("data-rail", "true");
+  await expect.poll(async () => (await counts(page, socket)).resizes - before.resizes).toBeGreaterThanOrEqual(2);
+  await expect.poll(() => sizesAgree(address, terminal)).toBe("agree");
+  expect(await sidebar.getAttribute("data-width-transition")).toBeNull();
+  expect(since(await counts(page, socket), before)).toEqual({ views: 0, resizes: 2, attaches: 0 });
+});
+
+for (const preference of ["no-preference", "reduce"] as const) {
+  test(`a settled shell change lands once without resizing the grid during the drag (${preference})`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: preference });
+    // setViewportSize also changes Playwright’s screen and orientation. A Split View drag changes neither.
+    await page.addInitScript(({ width, height }) => {
+      Object.defineProperties(screen, { width: { value: width }, height: { value: height } });
+      if (screen.orientation) Object.defineProperty(screen.orientation, "type", { value: "landscape-primary" });
+    }, SCREEN);
+    const { socket, address } = await openOnIpad(page);
+    const before = await counts(page, socket);
+    // Capture at creation so a busy test driver can read the result after the animation has finished.
+    await page.evaluate(() => {
+      const arrivals: number[] = [];
+      Reflect.set(window, "shellArrivals", arrivals);
+      const animate = Element.prototype.animate;
+      Element.prototype.animate = function (frames, options) {
+        const motion = animate.call(this, frames, options);
+        if (motion.id === "workspace-settle" && this.matches("[data-workspace] > div")) {
+          arrivals.push(innerWidth);
+        }
+        return motion;
+      };
+    });
+    const arrivals = () => page.evaluate(() => Reflect.get(window, "shellArrivals") as number[]);
+    await drag(page, [WIDTHS.full, WIDTHS.twoThirds, 599]);
+    expect(await arrivals()).toEqual([]);
+    expect(since(await counts(page, socket), before)).toEqual({ views: 0, resizes: 0, attaches: 0 });
+    await letGo(page);
+    await expect(page.getByRole("heading", { name: "Agents" })).toBeVisible();
+    await expect(page.locator("[data-keyboard-mode]")).toHaveCount(0);
+    expect(await arrivals()).toEqual(preference === "reduce" ? [] : [599]);
+    expect((await counts(page, socket)).resizes - before.resizes).toBe(0);
+    await page.setViewportSize(SCREEN);
+    const terminal = page.locator(`[data-terminal="${address}"]`);
+    await expect(terminal).toContainText("$");
+    await expect.poll(() => sizesAgree(address, terminal)).toBe("agree");
+    expect(await arrivals()).toEqual(preference === "reduce" ? [] : [599, SCREEN.width]);
+    await expect.poll(async () => since(await counts(page, socket), before).attaches).toBe(1);
+  });
+}

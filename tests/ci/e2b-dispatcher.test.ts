@@ -25,7 +25,12 @@ import {
   type Runner,
   type RunStatus,
 } from "../../.github/e2b/github.ts";
-import { RUNNER_LABELS } from "../../.github/e2b/naming.ts";
+import {
+  RUNNER_LABELS,
+  sandboxTimeoutMs,
+  SANDBOX_MAX_MINUTES,
+  SANDBOX_START_MARGIN_MINUTES,
+} from "../../.github/e2b/naming.ts";
 import { BACKSTOP_MS, DISCOVER_MS, discoverySpacing, poller } from "../../.github/e2b/poller.ts";
 
 /** Lets every promise that can move without the clock move. */
@@ -172,6 +177,8 @@ function fakeSandboxes(clock: VirtualClock) {
   const created: { key: string; job: string; at: number }[] = [];
   const started: { id: string; jit: string; at: number }[] = [];
   const killed: string[] = [];
+  /** Ends a sandbox's runner: true for an exit, false for a stream lost before one. */
+  const runnerEnds = new Map<string, (exited: boolean) => void>();
   const createDelay = new Map<string, number>();
   const createFailures = new Map<string, number>();
   let next = 0;
@@ -189,12 +196,13 @@ function fakeSandboxes(clock: VirtualClock) {
     },
     startRunner: async (id, jit) => {
       started.push({ id, jit, at: clock.now() });
+      return { exited: new Promise<boolean>((resolve) => runnerEnds.set(id, resolve)) };
     },
     kill: async (id) => {
       killed.push(id);
     },
   };
-  return { sandboxes, created, started, killed, createDelay, createFailures };
+  return { sandboxes, created, started, killed, runnerEnds, createDelay, createFailures };
 }
 
 let jobIds = 1;
@@ -566,4 +574,81 @@ test("a released job of an overlapping dev push gets its runner within one round
   }
   // Three open runs space rounds ROUND_MIN_MS apart, so the job waits at most one round and one turn.
   expect(served - promotedAt).toBeLessThanOrEqual(Math.max(ROUND_MIN_MS, 3 * ROUND_MS_PER_RUN) + DISCOVER_MS);
+});
+
+// 2026-12-18: finished jobs' sandboxes waited for the next read of their job (20 s and more apart with ~40 open dev
+// runs, slower when the rate limit ran short), and at one dev burst 64 of 97 doriterm sandboxes were finished jobs',
+// which filled the team's 100-sandbox limit. A runner takes one job and exits, so its exit ends its sandbox at once.
+test("a runner's exit ends its sandbox at once, before any read sees its job completed, and only once", async () => {
+  const { github, e2b, dispatch, clock } = setup();
+  const run: FakeRun = { id: 7, status: "in_progress", head_sha: "ccc", jobs: [job(7, "deploy-gate")] };
+  github.runs.set("7", run);
+  dispatch.add("7", "ccc");
+  await dispatch.round();
+  await dispatch.settle();
+  const [served] = e2b.started;
+  if (served === undefined) throw new Error("no runner started");
+  const readsBefore = github.reads.length;
+  // when the runner exits, while GitHub still lists the job as in progress
+  e2b.runnerEnds.get(served.id)?.(true);
+  await clock.advance(0);
+  // then its sandbox is killed without another read
+  expect(e2b.killed).toEqual([served.id]);
+  expect(github.reads).toHaveLength(readsBefore);
+  // and the read that later sees the job completed does not kill it again
+  for (const j of run.jobs) j.status = "completed";
+  await clock.advance(dispatch.spacing());
+  await dispatch.round();
+  expect(e2b.killed).toEqual([served.id]);
+});
+
+test("a stream lost before the runner exits ends nothing: the job's completed read still ends the sandbox", async () => {
+  const { github, e2b, dispatch, clock } = setup();
+  const run: FakeRun = { id: 8, status: "in_progress", head_sha: "ddd", jobs: [job(8, "check")] };
+  github.runs.set("8", run);
+  dispatch.add("8", "ddd");
+  await dispatch.round();
+  await dispatch.settle();
+  const [served] = e2b.started;
+  if (served === undefined) throw new Error("no runner started");
+  e2b.runnerEnds.get(served.id)?.(false);
+  await clock.advance(0);
+  expect(e2b.killed).toEqual([]);
+  for (const j of run.jobs) j.status = "completed";
+  await clock.advance(dispatch.spacing());
+  await dispatch.round();
+  expect(e2b.killed).toEqual([served.id]);
+});
+
+test("every routed job's sandbox lives exactly its workflow timeout plus the start margin", async () => {
+  // The routed jobs are read from the workflows themselves, so a new job or a changed timeout-minutes fails here.
+  const seen: string[] = [];
+  const texts = await Promise.all(
+    ["ci.yml", "deploy-web.yml"].map((file) => Bun.file(`.github/workflows/${file}`).text()),
+  );
+  for (const text of texts) {
+    const workflow = Bun.YAML.parse(text) as {
+      jobs: Record<
+        string,
+        { "runs-on"?: unknown; "timeout-minutes"?: number; strategy?: { matrix?: Record<string, unknown[]> } }
+      >;
+    };
+    for (const definition of Object.values(workflow.jobs)) {
+      const runsOn = JSON.stringify(definition["runs-on"] ?? "");
+      const label = /doriterm-ci-\{0\}-([a-z0-9-]+?)(-\{1\})?\\"/.exec(runsOn);
+      if (label?.[1] === undefined) continue;
+      const shards = label[2] === undefined ? [undefined] : (Object.values(definition.strategy?.matrix ?? {})[0] ?? []);
+      for (const shard of shards) {
+        const name = shard === undefined ? label[1] : `${label[1]}-${String(shard)}`;
+        seen.push(name);
+        expect([name, sandboxTimeoutMs(name)]).toEqual([
+          name,
+          ((definition["timeout-minutes"] ?? 0) + SANDBOX_START_MARGIN_MINUTES) * 60_000,
+        ]);
+      }
+    }
+  }
+  expect(seen).toContain("web-e2e-6");
+  expect(seen).toContain("deploy-check");
+  expect(sandboxTimeoutMs("not-a-routed-job")).toBe(SANDBOX_MAX_MINUTES * 60_000);
 });

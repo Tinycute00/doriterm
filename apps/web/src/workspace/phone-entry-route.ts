@@ -1,5 +1,5 @@
 import { useRouterState } from "@tanstack/react-router";
-import { useMemo, useRef } from "react";
+import { useMemo, useLayoutEffect, useRef } from "react";
 import { useWorkspaceRoute } from "../transitions/presentation.ts";
 import { type PhoneRoute, phoneHref, phoneRoute, reroutedRoute } from "./phone-route.ts";
 
@@ -38,8 +38,10 @@ export function useEntryRoute(path: string, core: string): EntryRoute {
   const recorded = useRouterState({ select: (state) => state.location.state.phoneUnder ?? null });
   // Settings and pairing keep the list's place under them (#607), made on the list's own entry: read for its core.
   const listCore = useRef(made);
-  if (path === "/") listCore.current = made;
-  const from = listCore.current;
+  const from = path === "/" ? made : listCore.current;
+  useLayoutEffect(() => {
+    listCore.current = from;
+  }, [from]);
   return useMemo(() => {
     const listed = reroutedRoute(address, from, core);
     const under = recorded === null ? null : phoneHref(reroutedRoute(routeOf(recorded), from, core));

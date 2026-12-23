@@ -52,6 +52,8 @@ for (const width of [1440, 390]) {
       // A phone opens on the list of sections; the host's row is on This device (#2914).
       await openSettingsSection(page, "This device");
       await expect(paired(page).getByRole("paragraph").nth(3)).toContainText(/^Connected/, { timeout: 30_000 });
+      const join = paired(page).getByRole("link", { name: "Join a mesh", exact: true });
+      await expect(join).toHaveCount(0);
       const name = (await hostName(page).innerText()).trim();
       const hostId = (JSON.parse(await stored(page)) as { hostId?: string }).hostId ?? "";
       expect(name).not.toBe("");
@@ -67,12 +69,16 @@ for (const width of [1440, 390]) {
 
       await host.stop();
       await expect(paired(page)).toContainText(NOT_ANSWERING, { timeout: 30_000 });
+      await expect(paired(page)).not.toContainText("ms round trip");
       await expect(hostName(page)).toHaveText(name);
       expect(await hostName(page).innerText()).not.toContain(hostId);
 
       await page.reload();
       await openSettingsSection(page, "This device");
       await expect(paired(page)).toContainText(NOT_ANSWERING, { timeout: 30_000 });
+      await expect(paired(page)).not.toContainText("ms round trip");
+      await expect(join).toBeVisible();
+      await expect(join).toHaveAttribute("href", "/join");
       await expect(hostName(page)).toHaveText(name);
       expect(await hostName(page).innerText()).not.toContain(hostId);
     } finally {

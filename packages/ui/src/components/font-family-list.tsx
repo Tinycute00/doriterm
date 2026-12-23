@@ -16,13 +16,16 @@ export interface FontFamilyListProps {
 /**
  * An ordered font stack, as Ghostty's repeated font-family key: each family by name and position, a missing family named as missing instead of silently skipped.
  */
-export function FontFamilyList({ families, missing = [], onRemove, onAdd, className }: FontFamilyListProps) {
+export function FontFamilyList({ families, missing, onRemove, onAdd, className }: FontFamilyListProps) {
+  const absentFamilies = new Set(missing);
+  const occurrences = new Map<string, number>();
   return (
     <div className={cn("flex flex-col gap-1", className)}>
       <ol aria-label="Font families, in fallback order" className="flex flex-col rounded-md border border-input">
         {families.map((family, index) => {
-          const absent = missing.includes(family);
-          const repeat = families.slice(0, index).filter((entry) => entry === family).length;
+          const absent = absentFamilies.has(family);
+          const repeat = occurrences.get(family) ?? 0;
+          occurrences.set(family, repeat + 1);
           return (
             <li
               key={`${family}#${repeat}`}

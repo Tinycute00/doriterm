@@ -23,7 +23,8 @@ export function useBrowserJoin() {
   const [flow, setFlow] = useState<BrowserJoin>();
   const [failure, setFailure] = useState<string>();
   const [device, setDevice] = useState<PairingOffer>();
-  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<number>();
+  const busy = pending !== undefined;
   const [inviter, setInviter] = useState("the inviting machine");
   const active = useRef<BrowserJoin | undefined>(undefined);
   const generation = useRef(0);
@@ -34,9 +35,10 @@ export function useBrowserJoin() {
     async (offer: PairingOffer | undefined, name: string, resume?: BrowserJoinAnchor): Promise<void> => {
       if (running.current) return;
       running.current = true;
-      setBusy(true);
+      // A resume already owns the generation it claimed before reading the anchor.
+      const run = resume === undefined ? ++generation.current : generation.current;
+      setPending(run);
       setFailure(undefined);
-      const run = ++generation.current;
       // A mesh this browser already holds keeps its keys; a join adds the next mesh on keys of its own, claimed for
       // this join before any key exists, so two joins at once never share one (#2861, review of #2890).
       let join: Awaited<ReturnType<typeof beginJoin>> | undefined;
@@ -113,20 +115,21 @@ export function useBrowserJoin() {
           setFailure(refused ? "Ask for a new invite" : error instanceof Error ? error.message : String(error));
       } finally {
         join?.end();
-        if (run === generation.current) {
-          running.current = false;
-          setBusy(false);
-        }
+        if (run === generation.current) running.current = false;
+        setPending((current) => (current === run ? undefined : current));
       }
     },
     [],
   );
   const resume = useCallback(async (): Promise<void> => {
+    if (running.current) return;
+    // The page can close, wake again or start a fresh join while storage answers.
+    const read = ++generation.current;
     try {
       const anchor = await loadJoinAnchor();
-      if (anchor !== undefined) await execute(undefined, anchor.name, anchor);
+      if (read === generation.current && anchor !== undefined) await execute(undefined, anchor.name, anchor);
     } catch (error) {
-      setFailure(error instanceof Error ? error.message : String(error));
+      if (read === generation.current) setFailure(error instanceof Error ? error.message : String(error));
     }
   }, [execute]);
   useEffect(() => {

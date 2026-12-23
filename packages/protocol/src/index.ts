@@ -32,6 +32,12 @@ export {
   type MeshRelayUsageRow,
   type RelayUsageDoc,
 } from "./relay-usage.ts";
+export {
+  PAIRED_DEVICES_DOC,
+  parsePairedDevicesDoc,
+  type PairedDeviceEntry,
+  type PairedDevicesDoc,
+} from "./paired-devices.ts";
 export { isTerminal } from "./event-guards.ts";
 export {
   hasPromptReader,

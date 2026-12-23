@@ -17,8 +17,10 @@ import {
 } from "../keys/keymap.ts";
 import { currentPlatform } from "../keys/trigger.ts";
 import { download } from "./download.ts";
+import { ImportFileButton } from "./import-file-button.tsx";
 import { KeybindingRow } from "./keybinding-row.tsx";
-import { SettingsToolbar, Subgroup, sectionStackClass } from "./settings-layout.tsx";
+import { sectionStackClass } from "./row-classes.ts";
+import { SettingsToolbar, Subgroup } from "./settings-layout.tsx";
 
 function ImportPreview({ parsed, onClose }: { readonly parsed: ParsedKeybinds; readonly onClose: () => void }) {
   const applied = parsed.lines.filter((line) => line.status === "applies").length;
@@ -89,15 +91,6 @@ export function KeybindingsSection() {
   const actions = [...ACTIONS, ...sends.filter((action): action is ActionDef => action !== null)];
   const shown = actions.filter((action) => matches(action, query));
   const changed = (action: string): boolean => isChanged(platform, overrides, action);
-  const pick = (): void => {
-    const input = document.createElement("input");
-    input.type = "file";
-    input.addEventListener("change", () => {
-      const file = input.files?.[0];
-      if (file !== undefined) void file.text().then((text) => setParsed(parseKeybinds(text)));
-    });
-    input.click();
-  };
   return (
     <div className={sectionStackClass}>
       {storageError === null ? null : storageError instanceof NewerKeymapError ? (
@@ -117,9 +110,9 @@ export function KeybindingsSection() {
         onQuery={setQuery}
         actions={
           <>
-            <Button size="sm" onClick={pick} disabled={storageError !== null}>
+            <ImportFileButton disabled={storageError !== null} onRead={(text) => setParsed(parseKeybinds(text))}>
               Import keybinds…
-            </Button>
+            </ImportFileButton>
             <Button size="sm" onClick={() => download("ghostty-keybinds", serializeKeybinds(overrides))}>
               Export
             </Button>

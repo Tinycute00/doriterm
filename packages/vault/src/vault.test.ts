@@ -188,3 +188,49 @@ describe("copies on two machines", () => {
     );
   });
 });
+
+async function signerAndHolderRemoved() {
+  const [laptop, phone, a, d] = [await testDevice(), await testDevice(), await testDevice(), await testDevice()];
+  const all = [laptop, phone, a, d];
+  let doc = await maintain(EMPTY_VAULT, contextOf(laptop, all));
+  doc = await maintain(doc, contextOf(a, all));
+  doc = await maintain(doc, contextOf(laptop, all));
+  doc = await maintain(doc, contextOf(phone, all));
+  doc = await maintain(doc, contextOf(laptop, all));
+  const seen = doc;
+  doc = await maintain(doc, contextOf(d, all));
+  doc = await maintain(doc, contextOf(a, all));
+  expect(doc.wraps[resolveVault(doc, contextOf(a, all)).tier?.id ?? ""]?.[d.signPub]).toBeDefined();
+  const remaining = [laptop, phone];
+  const after = (device: typeof laptop) => ({
+    ...contextOf(device, remaining),
+    removed: new Set([a.signPub, d.signPub]),
+  });
+  return {
+    laptop,
+    phone,
+    d,
+    all,
+    doc: mergeVaults(seen, doc, MESH),
+    before: resolveVault(seen, contextOf(laptop, all)).tier?.gen ?? 0,
+    after,
+  };
+}
+
+describe("a signer and its holder removed together (#2826)", () => {
+  test("the next maintain on a remaining member starts a generation the unseen holder cannot open", async () => {
+    const { laptop, d, doc: start, before, after } = await signerAndHolderRemoved();
+    const doc = await maintain(start, after(laptop));
+    const tier = resolveVault(doc, after(laptop)).tier;
+    expect(tier?.gen).toBe(before + 1);
+    expect(tier === undefined ? undefined : doc.wraps[tier.id]?.[d.signPub]).toBeUndefined();
+  });
+
+  test("rotates once: later maintains on either remaining member keep that generation", async () => {
+    const { laptop, phone, doc: start, before, after } = await signerAndHolderRemoved();
+    let doc = await maintain(start, after(laptop));
+    // oxlint-disable-next-line no-await-in-loop -- each maintain reads the copy the previous one wrote
+    for (const device of [phone, laptop, phone, laptop]) doc = await maintain(doc, after(device));
+    expect(resolveVault(doc, after(laptop)).tier?.gen).toBe(before + 1);
+  });
+});

@@ -1,6 +1,6 @@
 // #3207: an agent drives a browser pane. It asks through the machine's doriterm.ui document (a hold carrying the
 // SHA-256 of its secret), the pane shows who drives it, and the app answers with a page-scoped CDP endpoint. The agent
-// here speaks that contract directly, as the doriterm-ultimate SDK does: it opens a link, types, clicks and takes a
+// here speaks that contract directly, as the doriterm skill's SDK does: it opens a link, types, clicks and takes a
 // screenshot in the pane; it never reaches the app's own page or the other pane; and Take back ends it.
 import { _electron as electron, expect, test, type ElectronApplication } from "@playwright/test";
 import { execFileSync } from "node:child_process";

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { LayoutPane } from "./layout-model.ts";
 import { layout, noop, pane, spaces, tab } from "./shell-actions.fixture.ts";
-import { desktopActions, neighbour, shouldSelect, takesTextSizeKey } from "./use-app-actions.ts";
+import { desktopActions, neighbour, shouldSelect } from "./use-app-actions.ts";
 
 /** What the tab.close key closed with `focused` focused in a tab of `panes`: the tab, a terminal's pane, or a panel. */
 function closedBy(focused: LayoutPane, panes: readonly LayoutPane[]): string[] {
@@ -53,16 +53,6 @@ describe("the tab.close key (Cmd+W) closes what has the keyboard (#3419)", () =>
 
   test("a panel alone in its tab closes the tab", () => {
     expect(closedBy(browser, [browser])).toEqual(["tab tb1"]);
-  });
-});
-
-describe("takesTextSizeKey", () => {
-  test("a browser keeps the text-size keys for its own zoom; the workspace and Settings take them in their handler", () => {
-    expect(takesTextSizeKey(false)).toBe(false);
-  });
-
-  test("the desktop window never zooms, so its fallback steps the text on every screen (#388)", () => {
-    expect(takesTextSizeKey(true)).toBe(true);
   });
 });
 

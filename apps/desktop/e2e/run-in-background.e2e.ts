@@ -47,6 +47,22 @@ const windowCount = (app: ElectronApplication): Promise<number> =>
 const dockVisible = (app: ElectronApplication): Promise<boolean | null> =>
   app.evaluate(({ app: electronApp }) => electronApp.dock?.isVisible() ?? null);
 
+/**
+ * Closes the page's window through the app, as its close button does. The page goes with the window, so the reply to
+ * the evaluate that asks for it can arrive after the page is gone: Playwright then rejects that evaluate with "Target page,
+ * context or browser has been closed", and which of the two wins is timing (#2932). The page's close is awaited instead,
+ * subscribed before asking, and only that one rejection of the ask is expected.
+ */
+async function closeWindow(page: Page): Promise<void> {
+  const closed = page.waitForEvent("close");
+  const asked = page
+    .evaluate(() => window.doriface?.closeWindow())
+    .catch((error: unknown) => {
+      if (!String(error).includes("Target page, context or browser has been closed")) throw error;
+    });
+  await Promise.all([closed, asked]);
+}
+
 /** `URL.origin` is "null" for the app: scheme, so the origin is rebuilt from its parts. */
 const originOf = (page: Page): string => {
   const url = new URL(page.url());
@@ -88,7 +104,7 @@ test("on, closing the window keeps the app and its host running, a launch brings
       if (answer === undefined || "failure" in answer) throw new Error("the local host did not start");
       return answer;
     });
-    await page.evaluate(() => window.doriface?.closeWindow());
+    await closeWindow(page);
     await expect.poll(() => windowCount(app)).toBe(0);
     if (mac) expect(await dockVisible(app)).toBe(false);
     // The app is still there to answer, and so is its host, with no window left.
@@ -132,7 +148,7 @@ test("off again, closing the window does what it always did: a Mac keeps the app
     await expect(toggle).not.toBeChecked();
     expect(JSON.parse(readFileSync(join(profile, "run-in-background.json"), "utf8"))).toEqual({ enabled: false });
     const closed = new Promise<void>((resolve) => app.once("close", () => resolve()));
-    await page.evaluate(() => window.doriface?.closeWindow());
+    await closeWindow(page);
     if (mac) {
       await expect.poll(() => windowCount(app)).toBe(0);
       expect(await dockVisible(app)).toBe(true);

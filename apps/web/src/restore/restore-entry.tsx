@@ -1,4 +1,4 @@
-import { Button, Notice } from "@doriface/ui";
+import { Button, buttonVariants, Notice } from "@doriface/ui";
 import { useState } from "react";
 import { browserPasskey } from "./passkey.ts";
 import { type PreparedRestore, prepareRestore } from "./restore.ts";
@@ -42,7 +42,10 @@ export function RestoreEntry({ primary }: { readonly primary: boolean }) {
   if (state === "off")
     return (
       <Notice title="Device restored. Passkey restore is off.">
-        You can set it up again in Settings. <Button render={<a href="/" />}>Open Doriterm</Button>
+        You can set it up again in Settings.{" "}
+        <a className={buttonVariants()} href="/">
+          Open Doriterm
+        </a>
       </Notice>
     );
 

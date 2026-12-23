@@ -8,6 +8,7 @@ import { type Clock, monotonicClock } from "./mesh/clock.ts";
 import { HC_STOP_GRACE_MS, type HcTarget } from "./mesh/hc-machines.ts";
 import { type MeshOfferService, serveMeshOffers } from "./mesh/offer-doc.ts";
 import { publishMeshStatusOnCore, type MeshStatusPublisher } from "./mesh/status-publisher.ts";
+import { pairedDevicesDoc } from "./device-surface.ts";
 import { pairingArtifact } from "./pair-link.ts";
 import { type RelayUsage, relayUsageDoc } from "./relay/relay-usage.ts";
 import { skillHooks } from "./skill/skill-host.ts";
@@ -139,6 +140,7 @@ export function coreWriters({
             refreshMeshLines,
             e2ee.soloJoins,
             () => relayUsageDoc(e2ee.identity.hostId, usage, e2ee, uplinkStatus()),
+            () => pairedDevicesDoc(e2ee.identity.hostId, e2ee.devices),
           );
     if (e2ee === undefined) return;
     const pending = e2ee.hostMesh.pending;

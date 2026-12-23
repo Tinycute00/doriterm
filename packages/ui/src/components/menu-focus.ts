@@ -11,7 +11,7 @@
  * menu.
  */
 export function menuReturnsFocus(own: Element | null): boolean {
-  if (document.querySelector('[role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"]') !== null)
+  if (document.querySelector(':is(dialog[open], [role="dialog"], [role="alertdialog"])[aria-modal="true"]') !== null)
     return false;
   const active = document.activeElement;
   if (active === null || active === document.body) return true;

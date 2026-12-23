@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 
 /** Whether two values built from JSON-like data (primitives, arrays, plain objects) hold the same data. */
 export function samePlain(a: unknown, b: unknown): boolean {
@@ -21,6 +21,9 @@ export function samePlain(a: unknown, b: unknown): boolean {
  */
 export function useSteady<T>(value: T): T {
   const kept = useRef(value);
-  if (kept.current !== value && !samePlain(kept.current, value)) kept.current = value;
-  return kept.current;
+  const steady = samePlain(kept.current, value) ? kept.current : value;
+  useLayoutEffect(() => {
+    kept.current = steady;
+  }, [steady]);
+  return steady;
 }

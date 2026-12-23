@@ -1,5 +1,7 @@
-import { afterEach, beforeEach, expect, jest, test } from "bun:test";
-import type { HcConnection } from "@doriface/client";
+import { afterEach, afterAll, beforeAll, beforeEach, expect, jest, test } from "bun:test";
+import { isJsonObject, type JsonValue } from "@doriface/protocol";
+import type { FeedClose } from "@doriface/client";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import {
@@ -11,22 +13,21 @@ import {
   useJoinOffer,
 } from "./join-command.ts";
 
-// bun test has no DOM: React's client renderer reads `window` and a container, as in use-push-presence-hook.test.tsx.
-const view = { HTMLIFrameElement: function NoFrame() {}, document: { activeElement: null } };
-const container = {
-  nodeType: 1,
-  nodeName: "DIV",
-  tagName: "DIV",
-  namespaceURI: "http://www.w3.org/1999/xhtml",
-  addEventListener() {},
-  removeEventListener() {},
-  ownerDocument: { addEventListener() {}, removeEventListener() {}, defaultView: view },
-} as unknown as Element;
-
 let root: Root;
+let container: HTMLDivElement;
+
+beforeAll(() => {
+  GlobalRegistrator.register();
+  Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+});
+
+afterAll(async () => {
+  Reflect.deleteProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT");
+  await GlobalRegistrator.unregister();
+});
 
 beforeEach(() => {
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, window: view, document: view.document });
+  container = document.createElement("div");
   root = createRoot(container);
 });
 
@@ -34,35 +35,36 @@ afterEach(async () => {
   await act(async () => root.unmount());
   jest.useRealTimers();
   Object.assign(host, { value: null, version: 0, requests: [] });
-  for (const key of ["IS_REACT_ACT_ENVIRONMENT", "window", "document"]) Reflect.deleteProperty(globalThis, key);
 });
 
 /** The host's offer document, shared by every connection to it, and the requests written to it. */
-const host = { value: null as unknown, version: 0, requests: [] as string[] };
+const host: { value: JsonValue; version: number; requests: string[] } = { value: null, version: 0, requests: [] };
 
 /**
  * A connection to `host` whose feeds send nothing: `end` ends the newest one as the core would, `failing` subscribes
  * and `failingReads` offer reads fail, and `open()` counts the feeds not yet closed.
  */
-type Fake = HcConnection & {
+type Fake = Parameters<typeof useJoinOffer>[0] & {
   closed: boolean;
   subscribes: number;
   failing: number;
   failingReads: number;
+  holdReads: Promise<void> | undefined;
   reads: number;
-  end: (reason: string) => void;
+  end: (reason: FeedClose["reason"]) => void;
   open: () => number;
 };
 const connectionTo = (): Fake => {
-  const feeds: { open: boolean; ends: ((close: { reason: string }) => void)[] }[] = [];
-  const connection = {
+  const feeds: { open: boolean; ends: ((close: { reason: FeedClose["reason"] }) => void)[] }[] = [];
+  const connection: Fake = {
     closed: false,
     subscribes: 0,
     failing: 0,
     failingReads: 0,
+    holdReads: undefined,
     reads: 0,
     open: () => feeds.filter((each) => each.open).length,
-    end: (reason: string) => {
+    end: (reason: FeedClose["reason"]) => {
       const newest = feeds.at(-1);
       if (newest === undefined) return;
       newest.open = false;
@@ -74,38 +76,40 @@ const connectionTo = (): Fake => {
         connection.failing -= 1;
         throw new Error("events.subscribe failed");
       }
-      const state = { open: true, ends: [] as ((close: { reason: string }) => void)[] };
+      const state: (typeof feeds)[number] = { open: true, ends: [] };
       feeds.push(state);
       return {
         onSnapshot: () => () => {},
         onEvent: () => () => {},
-        onClose: (listener: (close: { reason: string }) => void) => (state.ends.push(listener), () => {}),
+        onClose: (listener: (close: { reason: FeedClose["reason"] }) => void) => (state.ends.push(listener), () => {}),
         close: () => {
           state.open = false;
         },
       };
     },
-    call: async (method: string, params: { value?: { request: string } }) => {
+    call: async (method, ...[params]) => {
       if (method === "doc.get") {
         connection.reads += 1;
+        if (connection.holdReads) await connection.holdReads;
         if (connection.failingReads > 0) {
           connection.failingReads -= 1;
           throw new Error("doc.get failed");
         }
         return { value: host.value, version: host.version };
       }
-      host.requests.push(params.value?.request ?? "");
+      if (!params || !("value" in params) || !isJsonObject(params.value) || typeof params.value["request"] !== "string")
+        throw new Error("expected an offer request");
+      host.requests.push(params.value["request"]);
       host.value = params.value;
       host.version += 1;
-      return { version: host.version };
+      return { value: host.value, version: host.version };
     },
   };
-  // The fake answers the two calls the dialog makes, which the generic call signature cannot express.
-  return connection as never;
+  return connection;
 };
 
 let shown: JoinOffer = { phase: "asking" };
-function Dialog({ connection }: { readonly connection: HcConnection }) {
+function Dialog({ connection }: { readonly connection: Fake }) {
   shown = useJoinOffer(connection, true);
   return null;
 }
@@ -274,4 +278,25 @@ test("a connection that closed is not read again while it waits to be replaced (
   await step(30_000);
   // The one reread already waiting when it closed may still go; none follows it.
   expect(connection.reads - before).toBeLessThanOrEqual(1);
+});
+
+test("closing after two overlapping offer reads fail cancels both retries (#2323)", async () => {
+  jest.useFakeTimers();
+  const connection = connectionTo();
+  await act(async () => root.render(<Dialog connection={connection} />));
+
+  const pending = Promise.withResolvers<void>();
+  connection.holdReads = pending.promise;
+  connection.failingReads = 2;
+  const before = connection.reads;
+  await act(async () => connection.end("closed_by_core"));
+  await act(async () => connection.end("closed_by_core"));
+  await step(250);
+  expect(connection.reads).toBe(before + 2);
+
+  await act(async () => pending.resolve());
+  await act(async () => root.render(null));
+  await step(500);
+  expect(connection.open()).toBe(0);
+  expect(connection.reads).toBe(before + 2);
 });

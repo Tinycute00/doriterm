@@ -119,7 +119,7 @@ export function ownerSurfaces({
             identity: e2ee.identity,
             pairing: e2ee.pairing,
             devices: e2ee.devices,
-            open: (agent) => e2ee.hostMesh.pairDevice(agent),
+            open: (agent, ttlMs) => e2ee.hostMesh.pairDevice(agent, ttlMs),
             agentWaiting: () => e2ee.hostMesh.pending.list().some((waiting) => waiting.kind === "agent"),
             relayUrl: options.relay?.url ?? DEFAULT_RELAY_URL,
           }),

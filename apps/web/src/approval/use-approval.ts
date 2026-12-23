@@ -11,8 +11,8 @@ import {
   readApprovalRecord,
   waitsOnApproval,
 } from "@doriface/protocol";
-import type { ApprovalBannerState } from "@doriface/ui";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type ApprovalBannerState, useCommittedRef } from "@doriface/ui";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { trackFeatureUsed, trackPromptAnswered } from "../telemetry/track.ts";
 import { mirroredScreen, onMirroredScreen } from "../terminal/mirrored-screens.ts";
 import type { Session } from "../workspace/model.ts";
@@ -76,10 +76,8 @@ export function useApproval(
 ): { readonly approval: Approval | undefined; readonly card: CardState } {
   const core = useMemo(() => approvalCore(connection), [connection]);
   const [view, setView] = useState<ApprovalView | undefined>(undefined);
-  const current = useRef(view);
-  current.current = view;
-  const latest = useRef(terminal);
-  latest.current = terminal;
+  const current = useCommittedRef(view);
+  const latest = useCommittedRef(terminal);
   const waiting = waitsOnApproval(terminal);
   // The screen read for this wait (its address and turn) that has finished, found a dialog or not.
   const readKey = readKeyOf(terminal);
@@ -91,9 +89,9 @@ export function useApproval(
 
   useEffect(() => {
     const shown = current.current;
-    if (!waiting || (shown !== undefined && showsPrompt(shown.mark, terminal))) return;
+    if (!waiting || (shown !== undefined && showsPrompt(shown.mark, latest.current))) return;
     const abort = new AbortController();
-    watchCard(core, terminal, screen, abort.signal, {
+    watchCard(core, latest.current, screen, abort.signal, {
       drawn: (mark, confirmed) => {
         setView({ mark, state: { kind: "waiting" }, confirmed });
         // Once confirmed, the card holds the core's mark itself, so an answer starts in the tap with nothing to wait on.
@@ -108,7 +106,7 @@ export function useApproval(
       finished: () => setRead(readKey),
     });
     return () => abort.abort();
-  }, [core, terminal.address, waiting, terminal.turn, readKey, screen]);
+  }, [core, current, latest, waiting, readKey, screen]);
 
   useEffect(() => {
     const shown = current.current;
@@ -118,18 +116,21 @@ export function useApproval(
     const open = ["waiting", "failed", "elsewhere", "unknown"].includes(shown.state.kind);
     if (!open) return;
     let live = true;
-    const resolve = async () => {
-      // A failed read means no attribution to show: the banner goes, as if it had been answered in the terminal.
-      const record = await readApprovalRecord(core, shown.mark).catch(() => undefined);
-      if (!live || current.current?.mark !== shown.mark) return;
-      const state = stateAfterPrompt(record, thisAnswerer());
-      setView(state === undefined ? undefined : { mark: shown.mark, state });
-    };
-    void resolve();
+    // A failed read means no attribution to show, just like an answer in the terminal.
+    void readApprovalRecord(core, shown.mark)
+      .catch(() => undefined)
+      .then((record) => {
+        if (!live) return;
+        const state = stateAfterPrompt(record, thisAnswerer());
+        return setView((now) => {
+          if (now?.mark !== shown.mark) return now;
+          return state === undefined ? undefined : { mark: shown.mark, state };
+        });
+      });
     return () => {
       live = false;
     };
-  }, [core, terminal]);
+  }, [core, current, terminal]);
 
   useEffect(() => {
     if (view?.state.kind !== "elsewhere" || view.retryAtMs === undefined) return;

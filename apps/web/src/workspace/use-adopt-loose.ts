@@ -46,7 +46,8 @@ export function useAdoptLoose(
       looks.current.set(key, step.look);
       if (step.wake !== undefined) wakes.push(step.wake);
       if (step.adopt.length === 0) continue;
-      const due = loose.filter((terminal) => step.adopt.includes(terminal.address));
+      const adopting = new Set(step.adopt);
+      const due = loose.filter((terminal) => adopting.has(terminal.address));
       const firstTry = step.adopt.every((address) => !step.look.refusals.has(address));
       void layout
         .edit((doc) => adoptLoose(doc, due), "once saved")

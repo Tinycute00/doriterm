@@ -75,3 +75,20 @@ test("a stopped terminal no pane showed still restores, and says it was not plac
   expect(done?.placed).toBe(false);
   expect(done?.address).toBe("build-box/t9");
 });
+
+test("a start is recorded before placement can fail and later rows stay unstarted", async () => {
+  const { deps, runs, typed } = fakes(9);
+  const started: string[] = [];
+  const attempt = restoreAll(
+    [row("build-box/t4", ["bun", "run", "deploy"], false), row("build-box/t5", ["zsh"], true)],
+    {
+      ...deps,
+      onStarted: (address) => started.push(address),
+      editLayout: () => Promise.reject(new Error("layout offline")),
+    },
+  );
+  await expect(attempt).rejects.toThrow("layout offline");
+  expect(started).toEqual(["build-box/t4"]);
+  expect(runs).toEqual([{ cwd: "~/api", on: "build-box" }]);
+  expect(typed).toEqual([]);
+});

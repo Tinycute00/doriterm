@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { buttonVariants } from "./button.tsx";
+import { buttonVariants } from "./control-styles.ts";
 
 describe("buttonVariants", () => {
   // Tailwind v4 compiles `active:scale-[0.97]` to the individual CSS `scale` property rather than `transform`;

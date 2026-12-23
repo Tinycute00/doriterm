@@ -109,6 +109,8 @@ export class Predictor {
   #answeredSeq = -1;
   /** Where the next prediction goes while predictions are outstanding; null means the real cursor. */
   #cursor: CursorPosition | null = null;
+  /** Last real cursor while waiting for predictions made before an unmodelled key, not our own wrap. */
+  #beforeMove: { readonly cursor: CursorPosition; readonly seq: number } | null = null;
   #altScreen = false;
   #scrolledAway = false;
   #shown: { readonly from: readonly Prediction[]; readonly key: string; readonly cells: readonly PredictedCell[] } = {
@@ -153,7 +155,10 @@ export class Predictor {
       // price, a missing nicety against a credential character on screen. This deliberately departs from the first
       // draft of docs/design/remote-input-feel.md D3, which showed that key and called it mosh's residual; it is not
       // mosh's. If code and note disagree again, correct the note rather than let them silently diverge.
-      if (row.tentative) this.#epoch += 1;
+      if (row.tentative) {
+        this.#epoch += 1;
+        if (last !== undefined) this.#beforeMove = { cursor: screen.cursor(), seq: last.seq };
+      }
       return { kind: "refused", rule: row.rule };
     }
     if (shape.kind === "grapheme") {
@@ -176,17 +181,20 @@ export class Predictor {
     this.#altScreen = altScreen;
     if (entered) this.#drop(0, "alt-screen");
     else this.#cull(this.#sources.now());
-    // Undrawn predictions off the cursor row, above or below, were made from a cursor that Enter, a clear (Ctrl-L) or
-    // another unmodelled key has since moved; dropping them hides nothing and lets the next key start from the real
-    // cursor. The exception is the predictor's own wrap: predictions it carried onto the rows below the host's cursor row
-    // wait for the host to get there - but only while the host's cursor is still at or past the row the wrap left; a
-    // cursor moved above it (a clear) leaves them stale too.
-    const row = screen.cursor().row;
+    // The last echo and the next prompt can arrive in one write. At the bottom the row scrolls away, but its
+    // number stays the same (#3294). Compare real cursors, not the predicted one that normally runs ahead.
+    const cursor = screen.cursor();
+    const { row, col } = cursor;
+    const move = this.#beforeMove;
+    const returned = move?.cursor.row === row && col < move.cursor.col && row === screen.rows() - 1;
+    // A wrap can put predictions ahead of the host. Keep them until it catches up or moves above the wrap.
     const waiting = (each: Prediction): boolean => each.wrapFrom !== null && each.wrapFrom <= row && each.row > row;
     const stale = this.#predictions.find(
-      (each) => each.epoch > this.#confirmedEpoch && each.row !== row && !waiting(each),
+      (each) => (each.row !== row && !waiting(each)) || (returned && each.seq <= move.seq),
     );
-    if (stale !== undefined) this.#drop(this.#confirmedEpoch + 1, "row-left");
+    if (stale !== undefined) this.#drop(Math.min(stale.epoch, this.#confirmedEpoch + 1), "row-left");
+    const first = this.#predictions[0];
+    this.#beforeMove = move && first && first.seq <= move.seq ? { cursor, seq: move.seq } : null;
     if (this.#predictions.length === 0) this.#cursor = null;
   }
 
@@ -200,6 +208,7 @@ export class Predictor {
     this.#predictions = [];
     this.#epoch += 1;
     this.#cursor = null;
+    this.#beforeMove = null;
     this.#altScreen = this.#sources.screen.altScreen();
   }
 

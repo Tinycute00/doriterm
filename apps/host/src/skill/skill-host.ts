@@ -35,10 +35,10 @@ const failuresOf = (results: readonly DirResult<InstallAction>[]): string[] =>
 /** Every skill's status in one: the first skill at the top level, as an older client reads it, and all in `skills`. */
 async function statusOf(
   bundles: readonly SkillBundle[],
-  targets: readonly SkillTarget[],
+  targets: (bundle: SkillBundle) => readonly SkillTarget[],
   store: UpdateStore,
 ): Promise<SkillStatus> {
-  const statuses = await Promise.all(bundles.map((bundle) => skillStatus(bundle, targets)));
+  const statuses = await Promise.all(bundles.map((bundle) => skillStatus(bundle, targets(bundle))));
   const update = await store.read();
   const first = statuses[0] ?? { bundled: null, dirs: [] };
   return {
@@ -63,7 +63,7 @@ async function eachSkill(
 /** The host's writes run one after another, so a request and the update after a self-update never race each other. */
 export function agentSkill(
   bundles: readonly SkillBundle[],
-  targets: () => readonly SkillTarget[],
+  targets: (bundle: SkillBundle) => readonly SkillTarget[],
   now: () => Date = () => new Date(),
   store: UpdateStore = memoryUpdateStore(),
 ): AgentSkill {
@@ -75,18 +75,18 @@ export function agentSkill(
     return next;
   };
   return {
-    status: () => statusOf(bundles, targets(), store),
+    status: () => statusOf(bundles, targets, store),
     install: () =>
       serial(async () => {
-        const refreshes = await eachSkill(carried, (bundle) => installSkill(bundle, targets(), now));
+        const refreshes = await eachSkill(carried, (bundle) => installSkill(bundle, targets(bundle), now));
         return {
-          status: await statusOf(bundles, targets(), store),
+          status: await statusOf(bundles, targets, store),
           failures: refreshes.flatMap(({ skill, results }) => failuresOf(results).map((line) => `${skill} ${line}`)),
         };
       }),
     refreshOutdated: () =>
       serial(async () => {
-        const refreshes = await eachSkill(carried, (bundle) => installSkill(bundle, targets(), now, true));
+        const refreshes = await eachSkill(carried, (bundle) => installSkill(bundle, targets(bundle), now, true));
         const version = carried[0]?.version;
         if (version === undefined) return refreshes;
         const update = updateOf(refreshes, version, await store.read(), now());

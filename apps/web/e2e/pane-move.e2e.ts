@@ -45,29 +45,16 @@ async function drawnOrder(page: Page, addresses: readonly string[]): Promise<str
 
 const overlay = (page: Page) => page.locator("[data-pane-drop]");
 
-/**
- * Waits for any running layout FLIP animations (`usePaneMotion`) on the active tab panel to finish and release their
- * held pre-move box sizes before reading pane geometry (#2840).
- */
+/** A finished, forward-filled FLIP still holds the old box until usePaneMotion releases it (#4401). */
 async function waitForPaneMotion(page: Page): Promise<void> {
-  await page.evaluate(async () => {
-    const panel = document.querySelector('[role="tabpanel"]:not([hidden])');
-    if (panel === null) return;
-    const drain = async (): Promise<void> => {
-      // Only finite animations on the PlacedPane direct children (never infinite cursor/spinner animations in subtrees).
-      const running = [...panel.children]
-        .flatMap((child) => child.getAnimations())
-        .filter(
-          (a) =>
-            a.playState === "running" &&
-            Number.isFinite(a.effect?.getComputedTiming().endTime ?? Number.POSITIVE_INFINITY),
-        );
-      if (running.length === 0) return;
-      await Promise.allSettled(running.map((a) => a.finished));
-      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-      return drain();
-    };
-    await drain();
+  await page.waitForFunction(() => {
+    const panes = document.querySelectorAll('[role="tabpanel"]:not([hidden]) > [data-pane]');
+    return (
+      panes.length > 0 &&
+      [...panes].every((pane) =>
+        pane.getAnimations().every((motion) => !Number.isFinite(motion.effect?.getComputedTiming().endTime)),
+      )
+    );
   });
 }
 
@@ -79,7 +66,20 @@ async function grabTo(page: Page, from: string, to: string, fx: number, fy: numb
   if (title === null || target === null) throw new Error("no header or target box");
   await page.mouse.move(title.x + title.width / 2, title.y + title.height / 2);
   await page.mouse.down();
-  await page.mouse.move(target.x + target.width * fx, target.y + target.height * fy, { steps: 12 });
+  const x = target.x + target.width * fx;
+  const y = target.y + target.height * fy;
+  await page.mouse.move(x, y, { steps: 12 });
+  // A step over the intervening pane can also show "swap". Wait for the preview at
+  // the destination before either cancelling or releasing the drag (#3640).
+  if (fx === 0.5 && fy === 0.5) {
+    await expect(overlay(page)).toHaveAttribute("data-pane-drop", "swap");
+    await expect
+      .poll(async () => {
+        const box = await page.locator('[data-pane-drop="swap"]').boundingBox();
+        return box !== null && x >= box.x && x < box.x + box.width && y >= box.y && y < box.y + box.height;
+      })
+      .toBe(true);
+  }
 }
 
 test("a pane dragged by its header lands on another pane's edge or swaps at its centre, Esc cancels, and the layout is saved", async ({
@@ -107,7 +107,6 @@ test("a pane dragged by its header lands on another pane's edge or swaps at its 
 
   // Escape drops nothing: the preview goes, the release writes nothing, every pane stays.
   await grabTo(page, t2, t1, 0.5, 0.5);
-  await expect(overlay(page)).toHaveAttribute("data-pane-drop", "swap");
   await page.keyboard.press("Escape");
   await expect(overlay(page)).toHaveCount(0);
   await page.mouse.up();

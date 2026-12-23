@@ -5,6 +5,7 @@ import { createInterface } from "node:readline";
 import type { LocalHostEndpoint, LocalHostFailure } from "../shared/bridge.ts";
 import type { HostCommand } from "./host-command.ts";
 import { StderrTail } from "./host-failure.ts";
+import { runningHostOffer } from "./running-host.ts";
 
 export interface LocalHostOptions {
   readonly command: HostCommand;
@@ -24,6 +25,11 @@ export interface LocalHostOptions {
   readonly env: Readonly<Record<string, string | undefined>> | (() => Readonly<Record<string, string | undefined>>);
   readonly log: (line: string) => void;
   readonly readyTimeoutMs?: number | undefined;
+  /**
+   * The state dir the host child would use, where a host already running as a service listens on `host.sock` (#2805);
+   * undefined when the app cannot tell, and then an `already-running` start fails as before.
+   */
+  readonly stateDir?: (() => string) | undefined;
 }
 
 export class LocalHostStartError extends Error {
@@ -46,6 +52,7 @@ const STDERR_TAIL = 20;
  */
 export class LocalHost {
   readonly #options: LocalHostOptions;
+  #spawning: Promise<LocalHostEndpoint> | undefined;
   #starting: Promise<LocalHostEndpoint> | undefined;
   #endpoint: LocalHostEndpoint | undefined;
   #child: ChildProcess | undefined;
@@ -59,21 +66,57 @@ export class LocalHost {
     return this.#endpoint;
   }
 
+  /** The state directory this host uses, where an already-running service listens on `host.sock`. */
+  stateDir(): string | undefined {
+    return this.#options.stateDir?.();
+  }
+
   start(): Promise<LocalHostEndpoint> {
     if (this.#starting !== undefined) return this.#starting;
-    const starting: Promise<LocalHostEndpoint> = this.#spawn().catch((error: unknown) => {
+    const starting: Promise<LocalHostEndpoint> = this.#spawnShared().catch(async (error: unknown) => {
       // A stop() followed by a new start() may already have replaced this attempt.
       if (this.#starting === starting) this.#starting = undefined;
-      throw error;
+      throw await this.#withRunningOffer(error);
     });
     this.#starting = starting;
     return starting;
+  }
+
+  /** Starts the bundled host without opening a single-use `pair-offer` if a service already runs on `stateDir`. */
+  startWithoutOffer(): Promise<LocalHostEndpoint> {
+    return this.#spawnShared();
+  }
+
+  #spawnShared(): Promise<LocalHostEndpoint> {
+    if (this.#spawning !== undefined) return this.#spawning;
+    const spawning: Promise<LocalHostEndpoint> = this.#spawn().catch((error: unknown) => {
+      if (this.#spawning === spawning) this.#spawning = undefined;
+      throw error;
+    });
+    this.#spawning = spawning;
+    return spawning;
+  }
+
+  /**
+   * A host already runs on this state dir (a service from the install line, #2805): the app never starts a second one.
+   * Its `already-running` failure carries that host's device offer, so the page pairs the app with it as a device (LEAD
+   * ruling C); the app never receives that host's client token, and stop() never signals a host it did not start.
+   */
+  async #withRunningOffer(error: unknown): Promise<unknown> {
+    const dir = this.#options.stateDir?.();
+    if (!(error instanceof LocalHostStartError) || error.failure.code !== "already-running" || dir === undefined)
+      return error;
+    const offer = await runningHostOffer(dir);
+    if (offer === undefined) return error;
+    this.#options.log(`doriface-host: a host already runs on ${dir}; offering to pair this app with it`);
+    return new LocalHostStartError({ ...error.failure, offer });
   }
 
   /** Signals the child (doriface-host closes its pipes on SIGTERM) and resolves once it exits. */
   stop(): Promise<void> {
     const child = this.#child;
     this.#child = undefined;
+    this.#spawning = undefined;
     this.#starting = undefined;
     this.#endpoint = undefined;
     if (child === undefined || child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
@@ -151,6 +194,7 @@ export class LocalHost {
         failOnExit();
         if (this.#child === child) {
           this.#child = undefined;
+          this.#spawning = undefined;
           this.#starting = undefined;
           this.#endpoint = undefined;
         }

@@ -12,7 +12,8 @@ import {
   Tabs,
   Tooltip,
 } from "../../src/index.ts";
-import { Cell, FORCED, Row, Section } from "./specimen.tsx";
+import { FORCED } from "../data.ts";
+import { Cell, Row, Section } from "./specimen.tsx";
 
 const VARIANTS = ["primary", "secondary", "ghost", "destructive"] as const;
 

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { GhosttyCore } from "@wterm/ghostty";
 import { ghosttyWasmUrl } from "@doriface/ghostty-wasm";
 import { CodepointWidths, type PreeditCodepoint, preeditRange } from "./preedit.ts";
@@ -29,6 +29,36 @@ describe("preeditRange, as Ghostty places a preedit", () => {
 });
 
 describe("CodepointWidths", () => {
+  test("overlapping compositions measure each new codepoint once in the shared cell", async () => {
+    const core = await GhosttyCore.load({ wasmPath: ghosttyWasmUrl });
+    const writes = spyOn(core, "writeString");
+    const widths = new CodepointWidths(() => Promise.resolve(core));
+    try {
+      const first = widths.of("한한a");
+      const second = widths.of("a한글");
+      expect(await first).toEqual([wide("한"), wide("한"), narrow("a")]);
+      expect(await second).toEqual([narrow("a"), wide("한"), wide("글")]);
+      expect(writes).toHaveBeenCalledTimes(3);
+    } finally {
+      writes.mockRestore();
+      widths.dispose();
+    }
+  });
+
+  test("unmount during loading frees the core once after the last read", async () => {
+    const core = await GhosttyCore.load({ wasmPath: ghosttyWasmUrl });
+    const dispose = spyOn(core, "dispose");
+    const widths = new CodepointWidths(() => Promise.resolve(core));
+    const composition = widths.of("가");
+    widths.dispose();
+    try {
+      expect(await composition).toEqual([wide("가")]);
+      expect(dispose).toHaveBeenCalledTimes(1);
+    } finally {
+      dispose.mockRestore();
+    }
+  });
+
   test("widths come from the terminal's own core: Hangul, compatibility jamo and kana are wide, ASCII is not", async () => {
     const widths = new CodepointWidths(() => GhosttyCore.load({ wasmPath: ghosttyWasmUrl }));
     try {

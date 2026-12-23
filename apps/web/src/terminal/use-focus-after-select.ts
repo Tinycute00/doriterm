@@ -59,7 +59,7 @@ export function useFocusAfterSelect(wt: WTerm | null, trimCopy: boolean): void {
       // A press in a menu or a dialog is acting on the selection its items show, not leaving it.
       if (
         event.target instanceof Element &&
-        event.target.closest("[role=menu],[role=dialog],[role=alertdialog]") !== null
+        event.target.closest("[role=menu],dialog[open][aria-modal=true],[role=dialog],[role=alertdialog]") !== null
       )
         return;
       drop();

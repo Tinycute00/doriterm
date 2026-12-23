@@ -1,3 +1,4 @@
+import { parseJson } from "@doriface/protocol";
 import { expect, test } from "bun:test";
 import {
   DEFAULT_KEY_IDS,
@@ -43,6 +44,22 @@ test("a new device starts with today's row and no pack tabs", () => {
     packs: [],
     activePack: null,
     favorites: [],
+    pad: { x: 0, y: 0, locked: false },
+  });
+});
+
+test("the arrow pad's place and padlock survive a reload; a place that is no number reads as the pad at its key (#2616)", () => {
+  const stored = { version: KEYBAR_VERSION, keys: ["esc"], packs: [], activePack: null, favorites: [] };
+  expect(reviveSettings({ ...stored, pad: { x: -84, y: -210, locked: true } }).pad).toEqual({
+    x: -84,
+    y: -210,
+    locked: true,
+  });
+  expect(reviveSettings(stored).pad).toEqual({ x: 0, y: 0, locked: false });
+  expect(reviveSettings({ ...stored, pad: { x: "left", y: 1.5, locked: true } }).pad).toEqual({
+    x: 0,
+    y: 0,
+    locked: false,
   });
 });
 
@@ -60,6 +77,7 @@ test("a stored bar survives a reload, and an empty one stays empty", () => {
     packs: ["tmux"],
     activePack: "tmux",
     favorites: [],
+    pad: { x: 0, y: 0, locked: false },
   });
   expect(reviveSettings({ version: 2, keys: [], packs: [] }).keys).toEqual([]);
 });
@@ -101,7 +119,7 @@ test("an empty version-1 bar stays empty: its owner removed every key", () => {
 test("a version-2 bar is taken as stored, so a pad removed in Settings stays removed", () => {
   expect(reviveSettings({ version: 2, keys: ["ctrl", "esc"], packs: [] }).keys).toEqual(["ctrl", "esc"]);
   const removed = removeKey(defaultSettings(), PAD_KEY_ID);
-  expect(reviveSettings(JSON.parse(JSON.stringify(removed))).keys).not.toContain(PAD_KEY_ID);
+  expect(reviveSettings(parseJson(JSON.stringify(removed))).keys).not.toContain(PAD_KEY_ID);
 });
 
 test("a version-2 bar still holding the old default row exactly takes the new default strip (#3139)", () => {

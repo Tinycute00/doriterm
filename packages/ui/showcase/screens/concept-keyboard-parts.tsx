@@ -4,31 +4,13 @@ import { cn } from "../../src/index.ts";
 
 /** Concept renders for Settings ▸ Keyboard. NOT PRODUCT CODE: a scratch screen for the owner to pick a direction. */
 
-export const KEYS = [
-  "ctrl",
-  "cmd",
-  "shift",
-  "alt",
-  "tab",
-  "esc",
-  "^C",
-  "←",
-  "↑",
-  "↓",
-  "→",
-  "~",
-  "|",
-  "/",
-  "-",
-] as const;
-export const LATENT = new Set(["ctrl"]);
+const KEYS = ["ctrl", "cmd", "shift", "alt", "tab", "esc", "^C"] as const;
 
-export const KEY =
-  "flex h-11 min-w-11 shrink-0 items-center justify-center rounded-full px-1.5 text-[0.8125rem] font-medium";
-export const LATCHED = "bg-primary font-semibold text-primary-foreground";
-export const IDLE = "text-foreground";
+const KEY = "flex h-11 min-w-11 shrink-0 items-center justify-center rounded-full px-1.5 text-[0.8125rem] font-medium";
+const LATCHED = "bg-primary font-semibold text-primary-foreground";
+const IDLE = "text-foreground";
 
-export function BarKey({
+function BarKey({
   label,
   editing,
   lifted,
@@ -37,7 +19,7 @@ export function BarKey({
   readonly editing: boolean;
   readonly lifted?: boolean;
 }) {
-  const latched = LATENT.has(label);
+  const latched = label === "ctrl";
   return (
     <span className="relative shrink-0">
       {editing ? (
@@ -66,7 +48,7 @@ export function RealBar({ editing = false }: { readonly editing?: boolean }) {
   return (
     <div className="flex h-[3.25rem] items-center rounded-full border border-border bg-chrome/95 p-1 shadow-lg">
       <div className="flex min-w-0 flex-1 items-center overflow-hidden [mask-image:linear-gradient(to_right,black_calc(100%-1.25rem),transparent)]">
-        {KEYS.slice(0, 7).map((label) => (
+        {KEYS.map((label) => (
           <BarKey key={label} label={label} editing={editing} lifted={editing && label === "tab"} />
         ))}
         <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-border" />

@@ -26,10 +26,37 @@ export interface KeyBarSettings {
   readonly activePack: string | null;
   /** The Favorites pack's keys, in order. */
   readonly favorites: readonly CustomKey[];
+  /** Where this device's person moved the arrow pad from where it opens, and whether they pinned it there (#2616). */
+  readonly pad: PadPlace;
 }
 
+export interface PadPlace {
+  readonly x: number;
+  readonly y: number;
+  readonly locked: boolean;
+}
+
+const PAD_AT_KEY: PadPlace = { x: 0, y: 0, locked: false };
+
 export function defaultSettings(): KeyBarSettings {
-  return { version: KEYBAR_VERSION, keys: DEFAULT_KEY_IDS, packs: [], activePack: null, favorites: [] };
+  return {
+    version: KEYBAR_VERSION,
+    keys: DEFAULT_KEY_IDS,
+    packs: [],
+    activePack: null,
+    favorites: [],
+    pad: PAD_AT_KEY,
+  };
+}
+
+const wholePx = (n: unknown): n is number => Number.isInteger(n) && Math.abs(Number(n)) <= 10_000;
+
+/** A stored pad place: whole px within any screen, or the pad at its key. */
+function padPlace(value: unknown): PadPlace {
+  const x = field(value, "x");
+  const y = field(value, "y");
+  const locked = field(value, "locked");
+  return wholePx(x) && wholePx(y) ? { x, y, locked: locked === true } : PAD_AT_KEY;
 }
 
 const SPECIAL_IDS: ReadonlySet<string> = new Set(SPECIAL_KEYS.map((entry) => entry.id));
@@ -122,5 +149,6 @@ export function reviveSettings(stored: unknown): KeyBarSettings {
       favorites === null || !Array.isArray(favorites)
         ? []
         : distinctFavorites(favorites.map(customKey).filter((entry): entry is CustomKey => entry !== null)),
+    pad: padPlace(field(stored, "pad")),
   };
 }

@@ -153,3 +153,27 @@ describe("the card is read from the page's own copy of the screen, as output lan
     expect(waitsOnKeys(other, cardState(other, false, undefined))).toBe(true);
   });
 });
+
+test("an agent without a dialog reader never serializes the grid to look for a card", async () => {
+  const other = terminalAt("t4", { app: "demo-agent", kind: "permission", state: "blocked" });
+  const { core, calls } = coreShowing(other, "");
+  const page = mirror("");
+  let reads = 0;
+  const probe = watch(
+    other,
+    {
+      ...page.screen,
+      text: () => {
+        reads += 1;
+        return "";
+      },
+    },
+    core,
+  );
+  await settled();
+  page.write("Output during a wait");
+  expect(reads).toBe(0);
+  expect(calls).toEqual([]);
+  expect(probe.strip()).toBe(true);
+  probe.stop();
+});

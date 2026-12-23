@@ -1,3 +1,4 @@
+import { useCommittedRef } from "@doriface/ui";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useMouseOnly } from "../terminal/keyboard-inset.ts";
 import { useWidthTier } from "../layout/width-tier.ts";
@@ -49,6 +50,20 @@ const awake = (input: HTMLTextAreaElement | null, on: boolean): void => {
   else input.setAttribute("aria-hidden", "true");
 };
 
+/** The view mounts once the feed lists the terminal. The hold ends this wait on delivery, timeout or unmount. */
+function waitForInput(address: string, hand: (input: HTMLTextAreaElement) => void, slow: () => void): () => void {
+  const watch = new MutationObserver(() => {
+    const input = terminalInput(document, address);
+    if (input !== null) hand(input);
+  });
+  const timer = setTimeout(slow, MOUNT_BUDGET_MS);
+  watch.observe(document.body, { childList: true, subtree: true });
+  return () => {
+    watch.disconnect();
+    clearTimeout(timer);
+  };
+}
+
 export function useTypeAhead(dropped: (reason: DropReason) => void): TypeAhead {
   const narrow = useWidthTier() === "compact";
   const mouseOnly = useMouseOnly();
@@ -56,16 +71,14 @@ export function useTypeAhead(dropped: (reason: DropReason) => void): TypeAhead {
   // the keyboard, on the way in or on handover: opening a terminal would otherwise raise the keyboard over the output
   // before anyone asked for it (#1375). A mouse-only window of that width has no soft keyboard to raise (#287).
   const takesKeyboard = !narrow || mouseOnly;
-  const taking = useRef(takesKeyboard);
-  taking.current = takesKeyboard;
+  const taking = useCommittedRef(takesKeyboard);
   const catcher = useRef<HTMLTextAreaElement | null>(null);
   const held = useRef(new Map<number, HeldInput[]>());
   const before = useRef(new Map<number, Element | null>());
   const waits = useRef(new Map<number, () => void>());
   const next = useRef(0);
   const newest = useRef<number | null>(null);
-  const report = useRef(dropped);
-  report.current = dropped;
+  const report = useCommittedRef(dropped);
 
   useEffect(() => {
     const input = catcher.current;
@@ -112,7 +125,7 @@ export function useTypeAhead(dropped: (reason: DropReason) => void): TypeAhead {
       catcher.current?.focus({ preventScroll: true });
     }
     return id;
-  }, []);
+  }, [taking]);
 
   const finish = useCallback((id: number): HeldInput[] => {
     const queue = held.current.get(id) ?? [];
@@ -135,7 +148,7 @@ export function useTypeAhead(dropped: (reason: DropReason) => void): TypeAhead {
       if (focusHere && was instanceof HTMLElement && was.isConnected) was.focus({ preventScroll: true });
       if (queue.length > 0) report.current(reason);
     },
-    [finish],
+    [finish, report],
   );
 
   const release = useCallback((id: number): void => giveUp(id, "failed"), [giveUp]);
@@ -151,19 +164,12 @@ export function useTypeAhead(dropped: (reason: DropReason) => void): TypeAhead {
       };
       const now = terminalInput(document, address);
       if (now !== null) return hand(now);
-      // The view mounts once the feed lists the terminal; keys typed meanwhile still land in the hold.
-      const watch = new MutationObserver(() => {
-        const input = terminalInput(document, address);
-        if (input !== null) hand(input);
-      });
-      const timer = setTimeout(() => giveUp(id, "slow"), MOUNT_BUDGET_MS);
-      waits.current.set(id, () => {
-        watch.disconnect();
-        clearTimeout(timer);
-      });
-      watch.observe(document.body, { childList: true, subtree: true });
+      waits.current.set(
+        id,
+        waitForInput(address, hand, () => giveUp(id, "slow")),
+      );
     },
-    [finish, giveUp],
+    [finish, giveUp, taking],
   );
 
   const holds = useCallback(

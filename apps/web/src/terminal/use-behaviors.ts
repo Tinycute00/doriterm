@@ -11,6 +11,14 @@ export interface PendingPaste {
   readonly text: string;
 }
 
+function listenOn(element: HTMLElement, signal: AbortSignal) {
+  return <K extends keyof HTMLElementEventMap>(
+    type: K,
+    listener: (event: HTMLElementEventMap[K]) => void,
+    capture = false,
+  ) => element.addEventListener(type, listener, { signal, capture });
+}
+
 /**
  * copy-on-select, mouse-hide-while-typing and clipboard-paste-protection on one terminal element, and files: a pasted
  * image or copied files, or files dropped on it, go to `onFiles` instead of reaching the terminal as text (#701).
@@ -27,11 +35,7 @@ export function useBehaviors(
     if (wt === null) return undefined;
     const element = wt.element;
     const abort = new AbortController();
-    const on = <K extends keyof HTMLElementEventMap>(
-      type: K,
-      listener: (event: HTMLElementEventMap[K]) => void,
-      capture = false,
-    ) => element.addEventListener(type, listener, { signal: abort.signal, capture });
+    const on = listenOn(element, abort.signal);
 
     // Listened for before clipboard-paste-protection, so copied files' names never ask to be pasted as lines.
     on(

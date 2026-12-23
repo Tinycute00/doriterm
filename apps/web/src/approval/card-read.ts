@@ -68,6 +68,7 @@ export function watchCard(
   signal: AbortSignal,
   on: CardWatch,
 ): void {
+  if (!hasPromptReader(terminal.status?.app ?? "")) return on.finished();
   if (screen === undefined) return void readOnce(core, terminal.address, signal, on);
   void watchScreen(core, terminal, screen, signal, on);
 }

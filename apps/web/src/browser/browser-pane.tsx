@@ -1,11 +1,20 @@
 import type { BrowserEndpoint } from "@doriface/protocol/panels";
 import { Button, EmptyState } from "@doriface/ui";
 import { Globe, Unplug } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from "react";
-import { openTerminalLink } from "../desktop/bridge.ts";
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type RefObject,
+} from "react";
+import { openTerminalLink, remoteForwardBridge } from "../desktop/bridge.ts";
 import { BrowserBar } from "./browser-bar.tsx";
 import { addressToUrl, desktopBrowser, shownAddress, type PageState } from "./browser-bridge.ts";
-import { browserRoute, paneBody } from "./browser-route.ts";
+import { browserRoute, forwardedUrl, paneBody, type PaneBody } from "./browser-route.ts";
 import { useAgentGrant, type PaneGrant } from "./use-agent-grant.ts";
 import { isPaneResizing, onPaneResizing, usePaneResizing } from "../layout/pane-resizing.ts";
 import { placementOf, ViewPlacer } from "./view-placement.ts";
@@ -26,7 +35,7 @@ interface Still {
  */
 const overlayOpen = (): boolean =>
   document.querySelector(
-    '[role="dialog"], [role="menu"], [role="listbox"], [data-slot="popover"], [data-pane-dragging]',
+    'dialog[open][aria-modal="true"],[role="dialog"], [role="menu"], [role="listbox"], [data-slot="popover"], [data-pane-dragging]',
   ) !== null;
 
 /**
@@ -51,7 +60,9 @@ function useViewOverBox(
   // The view is created once at its first address; later ones go through `navigate`. A blank pane's first address is
   // the one typed into it.
   const first = useRef(url);
-  if (first.current === "") first.current = url;
+  useLayoutEffect(() => {
+    if (first.current === "") first.current = url;
+  }, [url]);
   const browser = useMemo(() => desktopBrowser(), []);
   useEffect(() => {
     const element = box.current;
@@ -96,7 +107,7 @@ function useViewOverBox(
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ["role", "hidden"],
+      attributeFilter: ["role", "hidden", "open", "aria-modal"],
     });
     window.addEventListener("resize", place);
     place();
@@ -149,11 +160,13 @@ export function BrowserPane({
   const browser = useMemo(() => desktopBrowser(), []);
   const [page, setPage] = useState<PageState | null>(null);
   const [typed, setTyped] = useState(() => shownAddress(url));
+  const [forwarded, setForwarded] = useState<{ readonly remote: string; readonly local: string } | null>(null);
   const current = page?.url ?? url;
   const route = browserRoute(current, via);
-  const body = paneBody(current, via, browser !== null);
+  const loadUrl = forwarded?.remote === current ? forwarded.local : null;
+  const body = loadUrl === null ? paneBody(current, via, browser !== null) : { kind: "page" as const };
   const loads = browser !== null && body.kind === "page";
-  const { box, placed, still } = useViewOverBox(id, url, shown && loads);
+  const { box, placed, still } = useViewOverBox(id, loadUrl ?? current, shown && loads);
   useAgentGrant(browser, id, grant, placed, onGranted);
   useEffect(() => {
     if (loads) void browser.command(id, { kind: "zoom", factor: zoom ?? 1 });
@@ -164,16 +177,16 @@ export function BrowserPane({
     let loading = false;
     return browser.onState((state) => {
       if (state.id !== id) return;
-      setPage(state);
-      setTyped(shownAddress(state.url));
-      if (!state.loading) onNavigated(state.url);
+      const remote = forwarded?.local === state.url ? forwarded.remote : state.url;
+      setPage({ ...state, url: remote });
+      setTyped(shownAddress(remote));
+      if (!state.loading) onNavigated(remote);
       if (loading && !state.loading) trackBrowserLoad();
       loading = state.loading;
     });
-  }, [browser, id, onNavigated]);
-  const focus = useRef(onFocus);
-  focus.current = onFocus;
-  useEffect(() => browser?.onFocus?.((focused) => (focused === id ? focus.current() : undefined)), [browser, id]);
+  }, [browser, forwarded, id, onNavigated]);
+  const focus = useEffectEvent(onFocus);
+  useEffect(() => browser?.onFocus?.((focused) => (focused === id ? focus() : undefined)), [browser, id]);
   const keys = useBrowserKeys(browser, id, loads, zoom, onZoom);
   usePageKeys(loads ? browser : null, id, onFocus, keys.run);
   useEffect(() => () => void browser?.close(id), [browser, id]);
@@ -184,6 +197,27 @@ export function BrowserPane({
     if (loads && browserRoute(next, via).kind === "direct") void browser.command(id, { kind: "navigate", url: next });
     else onNavigated(next);
   };
+  const openForward = async (): Promise<void> => {
+    if (body.kind !== "needs-forward") return;
+    const bridge = remoteForwardBridge();
+    if (bridge === null) return;
+    const answer = await bridge.forward(body.machine, body.port);
+    if ("refused" in answer) return;
+    const target = forwardedUrl(current, body.machine, answer.localPort);
+    if (target === null) return;
+    setForwarded({ remote: current, local: target });
+    await browser?.command(id, { kind: "navigate", url: target });
+  };
+  useEffect(() => {
+    if (forwarded === null) return undefined;
+    const bridge = remoteForwardBridge();
+    if (bridge === null) return undefined;
+    const remote = browserRoute(forwarded.remote, via);
+    if (remote.kind !== "remote-loopback") return undefined;
+    return () => {
+      void bridge.close(remote.machine, Number(new URL(forwarded.local).port));
+    };
+  }, [forwarded, via]);
   const loading = page?.loading === true;
   return (
     <section
@@ -215,38 +249,8 @@ export function BrowserPane({
           onClose={keys.closeFind}
         />
       )}
-      {body.kind === "needs-forward" ? (
-        <EmptyState
-          icon={<Unplug aria-hidden />}
-          title="Needs a newer core"
-          description={`Showing ${body.machine}'s localhost:${body.port} here needs herdr-core with port forwarding on ${body.machine}.`}
-          actions={
-            <Button variant="secondary" onClick={() => void navigator.clipboard.writeText(current)}>
-              Copy address
-            </Button>
-          }
-        />
-      ) : body.kind === "blank" ? (
-        <EmptyState
-          icon={<Globe aria-hidden />}
-          title="Enter an address"
-          description={
-            browser === null
-              ? "Pages open inside Doriterm in the desktop app; here one opens in a new tab."
-              : "The page opens here."
-          }
-        />
-      ) : body.kind === "new-tab" ? (
-        <EmptyState
-          icon={<Globe aria-hidden />}
-          title="Pages open inside Doriterm in the desktop app"
-          description={`${shownAddress(current)} opens in a new tab here.`}
-          actions={
-            <Button variant="primary" onClick={() => openTerminalLink(current)}>
-              Open in new tab
-            </Button>
-          }
-        />
+      {body.kind !== "page" ? (
+        <BrowserPlaceholder body={body} current={current} desktop={browser !== null} onForward={openForward} />
       ) : (
         <div ref={box} data-slot="browser-view" className="relative min-h-0 flex-1 overflow-hidden bg-card">
           {still === null ? null : (
@@ -263,5 +267,62 @@ export function BrowserPane({
         </div>
       )}
     </section>
+  );
+}
+
+function BrowserPlaceholder({
+  body,
+  current,
+  desktop,
+  onForward,
+}: {
+  readonly body: Exclude<PaneBody, { kind: "page" }>;
+  readonly current: string;
+  readonly desktop: boolean;
+  readonly onForward?: () => void;
+}) {
+  if (body.kind === "needs-forward")
+    return (
+      <EmptyState
+        icon={<Unplug aria-hidden />}
+        title="Remote localhost needs a forward"
+        description={`Doriterm will open ${body.machine}'s localhost:${body.port} here through its encrypted mesh forward when one is available.`}
+        actions={
+          <>
+            {onForward === undefined ? null : (
+              <Button variant="primary" onClick={() => void onForward()}>
+                Open through mesh
+              </Button>
+            )}
+            <Button variant="secondary" onClick={() => void navigator.clipboard.writeText(current)}>
+              Copy address
+            </Button>
+          </>
+        }
+      />
+    );
+  if (body.kind === "blank")
+    return (
+      <EmptyState
+        icon={<Globe aria-hidden />}
+        title="Enter an address"
+        description={
+          !desktop
+            ? "Pages open inside Doriterm in the desktop app; here one opens in a new tab."
+            : "The page opens here."
+        }
+      />
+    );
+  return (
+    <EmptyState
+      icon={<Globe aria-hidden />}
+      title="Pages open inside Doriterm in the desktop app"
+      description={`${shownAddress(current)} opens in a new tab here.`}
+      actions={
+        <Button variant="primary" onClick={() => openTerminalLink(current)}>
+          Open in new tab
+        </Button>
+      }
+    />
   );
 }

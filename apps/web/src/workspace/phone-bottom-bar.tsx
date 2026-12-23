@@ -1,4 +1,4 @@
-import { cn } from "@doriface/ui";
+import { cn, useCommittedRef } from "@doriface/ui";
 import { type PointerEvent, type ReactNode, useLayoutEffect, useRef } from "react";
 import { animateSegmentPanel, animateTabPanel, leavePill, movePill, type PillSlot } from "./tab-motion.ts";
 
@@ -86,8 +86,7 @@ function usePill<T extends string>(bar: string, values: readonly T[], current: T
     element.style.visibility = slot === undefined ? "" : "visible";
     if (slot !== undefined) movePill(bar, element, slot, animate);
   };
-  const latest = useRef(place);
-  latest.current = place;
+  const latest = useCommittedRef(place);
 
   useLayoutEffect(() => {
     const element = pill.current;
@@ -107,10 +106,10 @@ function usePill<T extends string>(bar: string, values: readonly T[], current: T
       resized.disconnect();
       if (element !== null) leavePill(bar, element);
     };
-  }, [bar]);
+  }, [bar, latest]);
   useLayoutEffect(() => {
     if (slots.current.length > 0) latest.current(true);
-  }, [current]);
+  }, [current, latest]);
 
   return { nav, pill };
 }
@@ -138,10 +137,13 @@ export function TabPanel({
   readonly children: ReactNode;
 }) {
   const kept = useRef(new Map<string, ReactNode>());
-  const transient = useRef<string | null>(null);
-  if (transient.current !== null && transient.current !== activeKey) kept.current.delete(transient.current);
-  transient.current = keep ? null : activeKey;
-  kept.current.set(activeKey, children);
+  // A transition can suspend after this render. Only visited tabs should stay mounted on the next switch.
+  const visits = new Map(kept.current);
+  visits.set(activeKey, children);
+  useLayoutEffect(() => {
+    if (keep) kept.current.set(activeKey, children);
+    else kept.current.delete(activeKey);
+  }, [activeKey, children, keep]);
   const panels = useRef(new Map<string, HTMLDivElement>());
   const previous = useRef(activeKey);
   useLayoutEffect(() => {
@@ -159,7 +161,7 @@ export function TabPanel({
       data-slot="tab-panels"
       className={cn("grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)]", className)}
     >
-      {[...kept.current].map(([key, node]) => {
+      {[...visits].map(([key, node]) => {
         const shown = key === activeKey;
         return (
           <div

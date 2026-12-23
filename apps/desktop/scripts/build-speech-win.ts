@@ -110,10 +110,8 @@ export async function buildWindowsSpeech(root: string): Promise<boolean> {
 }
 
 /**
- * Builds the addon for the app to package, and when there is none says why instead of failing the build (#749). MSVC
- * through vcvarsall, the x64_arm64 cross toolset, `/W4 /WX` over this code and the node.lib download are unproven on
- * the release runners, so until a CI job proves them a release goes out without speech.node rather than not at all;
- * the app then tells the user it can't dictate. `warn` prints the one line that says so.
+ * Builds the addon on a contributor's PC, and when there is none (no MSVC, no network) says why instead of failing the
+ * build (#749); the app then tells the user it can't dictate. `warn` prints the one line that says so.
  */
 export async function buildWindowsSpeechOptional(
   root: string,

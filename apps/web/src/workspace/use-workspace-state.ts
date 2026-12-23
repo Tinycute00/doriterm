@@ -1,0 +1,182 @@
+import { useMachineName } from "../connection/attached-name.ts";
+import type { HcConnection } from "@doriface/client";
+import { useToastManager } from "@doriface/ui";
+import { useCallback, useMemo, useSyncExternalStore } from "react";
+import { connectionStore } from "../connection/store.ts";
+import { usePhoneRoute } from "./use-phone-route.ts";
+import { usePanelActions } from "./use-pane-actions.ts";
+import { useMachines } from "./use-machines.ts";
+import { phoneView, useSourceView } from "../transitions/source.ts";
+import { useWorkspaceCompact } from "../transitions/presentation.ts";
+import { machineIds } from "./tab-keys.ts";
+import { findTerminal, newTabWait, type LayoutTab } from "./layout-model.ts";
+import { useLayout } from "./use-layout.ts";
+import { afterEnd } from "./session-actions.ts";
+import { useDeadPanes } from "./use-dead-panes.ts";
+import { useDropOnce } from "./use-drop-once.ts";
+import { useLayoutDocs } from "./use-layout-docs.ts";
+import { useGitFacts } from "./git-facts.ts";
+import { useHostInfos } from "./host-facts.ts";
+import { useSkillUpdateNotice } from "./skill-update-toast.ts";
+import { useTodoProgress } from "./todo-progress.ts";
+import { phoneTabTitle, tabName, type Session } from "./model.ts";
+import { useAdoptLoose } from "./use-adopt-loose.ts";
+import { orderNotSaved } from "./machine-order.ts";
+import { useMachineOrder } from "./use-machine-order.ts";
+import { useTerminals } from "./use-terminals.ts";
+import { historyGaps } from "../terminal/history-gap-notice.ts";
+import { useForgetEndedNotes } from "../terminal/terminal-notes.ts";
+import { unsentInput } from "../terminal/unsent-notice.ts";
+import { useStableCallback } from "./use-stable-callback.ts";
+
+type WorkspaceToasts = Pick<ReturnType<typeof useToastManager>, "add" | "close">;
+
+/** The terminals' own notes, dropped with the terminal they were raised for (#2292). */
+const TERMINAL_NOTES = [historyGaps, unsentInput];
+
+/** The connection's roster, layout and device-local preferences, shared by both shell sizes. */
+export function useWorkspaceState(connection: HcConnection) {
+  const attachedName = useMachineName(connection);
+  const fed = useTerminals(connection);
+  useForgetEndedNotes(TERMINAL_NOTES, fed.loaded, fed.terminals);
+  const roster = useMachines(connection, fed.terminals);
+  const { entries: listed, terminals, views, heard: heardMachines, listed: machineReads } = roster;
+  // Opened and re-read on what hc said: a document read while its line was down is read again once the line is back.
+  const { layouts } = useLayoutDocs(connection, heardMachines, views);
+  const gitOf = useGitFacts(connection, views);
+  const hostOf = useHostInfos(connection, views);
+  useSkillUpdateNotice(connection.hello.core.id, hostOf, views);
+  const todoOf = useTodoProgress(connection, fed.terminals);
+  const order = useMachineOrder(connection, listed);
+  const entries = order.entries;
+  const toasts: WorkspaceToasts = useToastManager();
+  const { move: saveMove } = order;
+  const moveMachine = useCallback(
+    function move(core: string, to: number): Promise<boolean> {
+      return saveMove(core, to).catch((cause: unknown) => {
+        const id = toasts.add({
+          type: "error",
+          ...orderNotSaved(cause),
+          actionProps: {
+            children: "Retry",
+            onClick: () => {
+              toasts.close(id);
+              void move(core, to);
+            },
+          },
+        });
+        return false;
+      });
+    },
+    [saveMove, toasts],
+  );
+  // A write the link dropped under is made again once it is back (use-layout.ts), so only a write refused on a live link
+  // says it failed.
+  const failed = useCallback(
+    (message: string) => toasts.add({ type: "error", title: "The layout was not saved", description: message }),
+    [toasts],
+  );
+  // Only whether the session is up: a state change that leaves it so (a round trip measured) draws nothing here (#2607).
+  const linkUp = useSyncExternalStore(connectionStore.subscribe, () => {
+    const state = connectionStore.state;
+    return state.phase === "open" && state.resuming !== true && !connection.closed;
+  });
+  const told = useCallback((message: string) => toasts.add({ type: "info", title: message }), [toasts]);
+  const unsaved = useCallback(
+    (message: string) =>
+      toasts.add({
+        type: "error",
+        title: "The tab selection was not saved",
+        description: `${message.replace(/\.$/, "")}. This window keeps it until it reloads.`,
+      }),
+    [toasts],
+  );
+  const layout = useLayout(
+    connection.hello.core.id,
+    layouts,
+    fed.loaded ? terminals : [],
+    failed,
+    linkUp,
+    told,
+    unsaved,
+    machineReads > 0,
+  );
+  // A session that ends is dropped from the layout once; a refused drop keeps the pane, showing the ended session.
+  const inDocument = useStableCallback((address: string): boolean => {
+    const found = findTerminal(layout.tabs, address);
+    return found !== null && !found.tab.transient;
+  });
+  const drops = useDropOnce(terminals, layout.dropPane, inDocument);
+  useAdoptLoose(connection, layouts, fed.loaded ? terminals : null, failed);
+  const narrow = useWorkspaceCompact();
+  const ids = useMemo(() => machineIds(views, connection.hello.core.id), [views, connection.hello.core.id]);
+  // New tab starts its terminal on the machine of the tab in view: offered disabled while that machine is offline past
+  // its reconnect grace, never offered and then refused (#2455). A reachable machine whose layout takes no edits still
+  // starts it, and this screen keeps the terminal until the layout takes it (#2569).
+  const newWait = newTabWait(layout.active);
+  const newDisabled = newWait !== null;
+  return {
+    connection,
+    attachedName,
+    fed,
+    roster,
+    layouts,
+    gitOf,
+    hostOf,
+    todoOf,
+    entries,
+    moveMachine,
+    toasts,
+    failed,
+    told,
+    layout,
+    drops,
+    narrow,
+    ids,
+    newWait,
+    newDisabled,
+  };
+}
+
+export type WorkspaceState = ReturnType<typeof useWorkspaceState>;
+
+/** Tracks the current route and the focused pane that owns the screen's transitions. */
+export function useWorkspaceRoute({ connection, roster, fed, ids, layout, narrow, drops }: WorkspaceState) {
+  const { terminals, heard: heardMachines } = roster;
+  const { dropEnded } = drops;
+  const phone = usePhoneRoute(narrow, ids, connection.hello.core.id);
+  const panelActions = usePanelActions(layout);
+  const { open: phoneOpen, show: showOnPhone } = phone;
+  const phoneTab = phoneOpen === null ? null : findTerminal(layout.tabs, phoneOpen);
+  const view = narrow ? phoneView(phone) : "desktop";
+  useSourceView(
+    narrow
+      ? {
+          view,
+          tab: phoneTab?.tab.key ?? phone.panel?.tab ?? view,
+          pane: phoneTab?.pane.id ?? phone.panel?.pane ?? null,
+          space: phone.space ?? phoneTab?.tab.spaceKey ?? null,
+        }
+      : {
+          view,
+          tab: layout.active?.key ?? null,
+          pane: layout.focused?.id ?? null,
+          space: layout.active?.spaceKey ?? null,
+        },
+  );
+  // As a view's end does: an End of the session drops its pane only once it has removed the terminal (see afterEnd).
+  const dropDead = useCallback((address: string) => afterEnd(address, () => dropEnded(address)), [dropEnded]);
+  // A pane is asked about only on what hc said: a machine held connected through a redial may have no terminals listed.
+  useDeadPanes(connection, layout.tabs, fed.loaded ? terminals : null, heardMachines, dropDead);
+  return { phone, phoneOpen, showOnPhone, panelActions, ...phoneTabDetails(phoneTab?.tab, terminals) };
+}
+
+function phoneTabDetails(tab: LayoutTab | undefined, terminals: readonly Session[]) {
+  if (tab === undefined) return { phonePanes: [], phoneTitle: null };
+  const phonePanes = tab.panes.flatMap((pane) => (pane.address === null ? [] : [pane.address]));
+  const sole = tab.panes.length === 1 ? tab.panes[0]?.address : undefined;
+  const terminal = sole == null ? undefined : terminals.find((each) => each.address === sole);
+  return { phonePanes, phoneTitle: phoneTabTitle(tabName(tab.name, terminal)) };
+}
+
+export type WorkspaceRoute = ReturnType<typeof useWorkspaceRoute>;

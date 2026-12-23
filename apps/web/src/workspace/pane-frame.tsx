@@ -115,7 +115,8 @@ export function PaneFrame(props: PaneFrameProps) {
       data-pane-grab={onGrab === undefined ? undefined : ""}
       className={cn(
         "flex h-7 shrink-0 items-center gap-1.5 border-b border-border pr-0.5 pl-2.5 text-xs transition-colors duration-(--duration-color)",
-        focused ? "bg-raised text-foreground" : "text-muted-foreground",
+        // The header paints its own surface: the desktop window material clears the card behind a terminal (#4628).
+        focused ? "bg-raised text-foreground" : "bg-card text-muted-foreground",
         onGrab !== undefined && "cursor-grab",
       )}
     >
@@ -145,7 +146,7 @@ export function PaneFrame(props: PaneFrameProps) {
       onFocusCapture={props.onFocusCapture}
       onPointerDownCapture={props.onPointerDownCapture}
       className={cn(
-        "relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-card data-agent:border-status-working",
+        "relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-workspace border border-border bg-card data-agent:border-status-working",
         props.className,
       )}
     >

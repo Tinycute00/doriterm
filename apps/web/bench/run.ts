@@ -17,13 +17,14 @@
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { inOrder } from "./in-order.ts";
 import { type BenchRun, type Thresholds, compareRuns, renderTable, renderVerdict } from "./render-stats.ts";
 
 const { values } = parseArgs({
   args: Bun.argv.slice(2),
   options: {
     panes: { type: "string", default: "1,15,50" },
-    rounds: { type: "string", default: "1" },
+    rounds: { type: "string" },
     out: { type: "string", default: "bench-out" },
     build: { type: "string", multiple: true, default: [] },
     compare: { type: "string" },
@@ -34,7 +35,7 @@ const { values } = parseArgs({
 
 const WEB = join(import.meta.dir, "..");
 const out = resolve(values.out);
-const rounds = Number(values.rounds);
+const rounds = Number(values.rounds ?? 1);
 if (!Number.isInteger(rounds) || rounds < 1)
   throw new Error(`--rounds must be a positive integer, got ${values.rounds}`);
 const merging = values.merge.length > 0;
@@ -59,16 +60,16 @@ const readRuns = (dir: string): BenchRun[] =>
     .map((name) => JSON.parse(readFileSync(join(dir, name), "utf8")) as BenchRun);
 
 /**
- * Every run the benches in `dirs` left, refusing a build measured at one pane count in two of them: its rounds would be
+ * Every run the benches in `dirs` left, refusing any pane count measured in two of them: rounds would be
  * pooled across runners, and the comparison holds only between builds measured on one runner.
  */
 function mergedRuns(dirs: readonly string[]): BenchRun[] {
-  const seen = new Map<string, string>();
+  const seen = new Map<number, string>();
   const all = dirs.flatMap((dir) => {
     const found = readRuns(join(resolve(dir), "runs"));
-    for (const key of new Set(found.map((run) => `${run.build} at ${run.panes} panes`))) {
+    for (const key of new Set(found.map((run) => run.panes))) {
       const other = seen.get(key);
-      if (other !== undefined) throw new Error(`--merge: ${other} and ${dir} both measured ${key}`);
+      if (other !== undefined) throw new Error(`--merge: ${other} and ${dir} both measured ${key} panes`);
       seen.set(key, dir);
     }
     return found;
@@ -79,28 +80,31 @@ function mergedRuns(dirs: readonly string[]): BenchRun[] {
   return all.toSorted((a, b) => (a.build === b.build ? a.panes - b.panes : a.build < b.build ? -1 : 1));
 }
 
-for (let round = 0; round < (merging ? 0 : rounds); round += 1) {
-  const order = round % 2 === 0 ? builds : builds.toReversed();
-  for (const build of order) {
-    console.log(`render bench: round ${round + 1}/${rounds}, ${build.label}`);
-    const env: Record<string, string | undefined> = {
-      ...process.env,
-      BENCH_BUILD: build.label,
-      BENCH_OUT: runsDir,
-      BENCH_PANES: values.panes,
-      BENCH_PLAYWRIGHT_DIR: join(out, "playwright", `${round}-${build.label}`),
-    };
-    if (build.dist === "") delete env["BENCH_WEB_DIST"];
-    else env["BENCH_WEB_DIST"] = build.dist;
-    // oxlint-disable-next-line no-await-in-loop -- runs are sequential: two at once would share the machine
-    const code = await Bun.spawn(["bunx", "playwright", "test", "-c", "bench/playwright.config.ts"], {
-      cwd: WEB,
-      env,
-      stdio: ["inherit", "inherit", "inherit"],
-    }).exited;
-    if (code !== 0) throw new Error(`the render bench failed for ${build.label} in round ${round + 1} (exit ${code})`);
-  }
-}
+await inOrder(
+  Array.from({ length: merging ? 0 : rounds }, (_, round) => round),
+  async (round) => {
+    const order = round % 2 === 0 ? builds : builds.toReversed();
+    await inOrder(order, async (build) => {
+      console.log(`render bench: round ${round + 1}/${rounds}, ${build.label}`);
+      const env: Record<string, string | undefined> = {
+        ...process.env,
+        BENCH_BUILD: build.label,
+        BENCH_OUT: runsDir,
+        BENCH_PANES: values.panes,
+        BENCH_PLAYWRIGHT_DIR: join(out, "playwright", `${round}-${build.label}`),
+      };
+      if (build.dist === "") delete env["BENCH_WEB_DIST"];
+      else env["BENCH_WEB_DIST"] = build.dist;
+      const code = await Bun.spawn(["bunx", "playwright", "test", "-c", "bench/playwright.config.ts"], {
+        cwd: WEB,
+        env,
+        stdio: ["inherit", "inherit", "inherit"],
+      }).exited;
+      if (code !== 0)
+        throw new Error(`the render bench failed for ${build.label} in round ${round + 1} (exit ${code})`);
+    });
+  },
+);
 
 const runs = merging ? mergedRuns(values.merge) : readRuns(runsDir);
 const sections = [`## Render bench\n\n${renderTable(runs)}`];
@@ -108,7 +112,17 @@ let regressed = false;
 if (values.compare !== undefined) {
   const thresholds = JSON.parse(readFileSync(values.thresholds, "utf8")) as { limits: Thresholds };
   const baseline = runs.filter((run) => run.build === values.compare);
-  for (const label of new Set(runs.map((run) => run.build).filter((build) => build !== values.compare))) {
+  const labels = new Set(runs.map((run) => run.build));
+  if (!labels.delete(values.compare) || labels.size === 0)
+    throw new Error("--compare needs a baseline and a candidate");
+  // Timestamped files sort chronologically within each build and pane count. Require the whole series before pairing.
+  const expected =
+    merging && values.rounds === undefined ? baseline.filter((run) => run.panes === baseline[0]?.panes).length : rounds;
+  for (const panes of new Set(baseline.map((run) => run.panes))) {
+    if (baseline.filter((run) => run.panes === panes).length !== expected)
+      throw new Error(`expected ${expected} rounds at ${panes} panes`);
+  }
+  for (const label of labels) {
     const verdict = compareRuns(
       baseline,
       runs.filter((run) => run.build === label),
@@ -116,7 +130,7 @@ if (values.compare !== undefined) {
     );
     regressed ||= verdict.regressions.length > 0;
     sections.push(
-      `## ${label} against ${values.compare} (medians of ${rounds} rounds)\n\n${renderVerdict(verdict.rows, values.compare, label)}`,
+      `## ${label} against ${values.compare} (${expected} paired rounds)\n\n${renderVerdict(verdict.rows, values.compare, label)}`,
     );
   }
 }

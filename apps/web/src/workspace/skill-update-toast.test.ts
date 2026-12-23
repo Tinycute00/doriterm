@@ -24,7 +24,7 @@ const update = (over: Partial<SkillUpdate> = {}): SkillUpdate => ({
 });
 
 const leftAlone = (over: Partial<SkillUpdate> = {}): SkillUpdate =>
-  update({ kept: [{ skill: "doriterm-ultimate", dir: "~/.agents/skills", kept: "unmanaged" }], ...over });
+  update({ kept: [{ skill: "doriterm", dir: "~/.agents/skills", kept: "unmanaged" }], ...over });
 
 const memory = (): StorageLike => {
   const items = new Map<string, string>();
@@ -55,9 +55,9 @@ describe("which updates are announced", () => {
       type: "warning",
       title: "Agent skills not updated on 3 machines",
       description:
-        "m0: SDK skill in ~/.agents/skills, not installed by Doriterm. " +
-        "m1: SDK skill in ~/.agents/skills, not installed by Doriterm. " +
-        "m2: SDK skill in ~/.agents/skills, not installed by Doriterm.",
+        "m0: Agent skill in ~/.agents/skills, not installed by Doriterm. " +
+        "m1: Agent skill in ~/.agents/skills, not installed by Doriterm. " +
+        "m2: Agent skill in ~/.agents/skills, not installed by Doriterm.",
     });
   });
 
@@ -152,7 +152,7 @@ describe("what the notice says", () => {
           key: "b1",
           left: [
             { skill: "doriterm", dir: "~/.claude/skills", kept: "edited" },
-            { skill: "doriterm-ultimate", dir: "~/.agents/skills", kept: "unmanaged" },
+            { skill: "extra", dir: "~/.agents/skills", kept: "unmanaged" },
           ],
         },
       ]),
@@ -160,7 +160,7 @@ describe("what the notice says", () => {
       type: "warning",
       title: "Agent skills not updated on build-1",
       description:
-        "Agent skill in ~/.claude/skills, changed by you; SDK skill in ~/.agents/skills, not installed by Doriterm.",
+        "Agent skill in ~/.claude/skills, changed by you; extra skill in ~/.agents/skills, not installed by Doriterm.",
     });
   });
 

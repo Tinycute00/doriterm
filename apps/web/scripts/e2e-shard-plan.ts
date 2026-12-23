@@ -57,10 +57,11 @@ export function planShards(files: readonly string[], timings: Timings, shards: n
 export function coverageGaps(all: readonly string[], ran: readonly (readonly string[])[]): string[] {
   const count = new Map<string, number>();
   for (const files of ran) for (const file of files) count.set(file, (count.get(file) ?? 0) + 1);
+  const specs = new Set(all);
   const gaps = all.filter((file) => !count.has(file)).map((file) => `not run: ${file}`);
   for (const [file, n] of count) {
     if (n > 1) gaps.push(`run by ${n} shards: ${file}`);
-    if (!all.includes(file)) gaps.push(`not a spec file: ${file}`);
+    if (!specs.has(file)) gaps.push(`not a spec file: ${file}`);
   }
   return gaps.toSorted();
 }

@@ -1,7 +1,15 @@
 import { applyMotionTokens, REDUCED_MOTION_QUERY, STYLE_TOKENS, themeVariables } from "@doriface/ui";
 import { useSyncExternalStore } from "react";
 import { themeChoices } from "./choices.ts";
-import { activePaletteKey, activeThemeId, parseAppearance, terminalThemeId, type Appearance } from "./stored.ts";
+import {
+  activePaletteKey,
+  activeThemeId,
+  parseAppearance,
+  terminalThemeId,
+  WINDOW_OPACITY,
+  type Appearance,
+} from "./stored.ts";
+import { setDesktopWindowOpacity } from "../desktop/bridge.ts";
 import { guardedLocalStorage } from "../storage/guarded.ts";
 import { effectiveMotion, motionVariables } from "./motion-style.ts";
 
@@ -73,6 +81,7 @@ class AppearanceStore {
     this.#value = { ...this.#value, ...patch };
     guardedLocalStorage().setItem(KEY, JSON.stringify(this.#value));
     applyAppearance(this.#value);
+    if (patch.windowOpacity !== undefined) setDesktopWindowOpacity(patch.windowOpacity);
     for (const listener of this.#listeners) listener();
   }
 }
@@ -81,10 +90,11 @@ export const appearanceStore = new AppearanceStore();
 
 /**
  * Applies the stored appearance now and again whenever the system switches between light and dark or turns Reduce
- * Motion on or off.
+ * Motion on or off, and gives the desktop shell the stored window opacity.
  */
 export function startAppearance(): void {
   applyAppearance(appearanceStore.value);
+  setDesktopWindowOpacity(appearanceStore.value.windowOpacity ?? WINDOW_OPACITY.default);
   for (const query of [DARK_QUERY, REDUCED_MOTION_QUERY])
     matchMedia(query).addEventListener("change", () => applyAppearance(appearanceStore.value));
 }

@@ -1,7 +1,7 @@
 import type { TerminalStream } from "@doriface/client";
-import { MOTION, reducedMotion as reduced } from "@doriface/ui";
+import { MOTION, reducedMotion as reduced, useCommittedRef } from "@doriface/ui";
 import type { WTerm } from "@wterm/react";
-import { type RefObject, useEffect, useRef } from "react";
+import { type RefObject, useEffect } from "react";
 import { fitGrid, type HostSize } from "./host-size.ts";
 import { fontPixels } from "../ghostty/values.ts";
 import { applyFontMetrics } from "./font-metrics.ts";
@@ -35,11 +35,12 @@ export function useTerminalPinch(
   drawnSize: number,
   host: { readonly size: HostSize; readonly stream: RefObject<TerminalStream | null> },
 ): void {
-  const size = useRef(drawnSize);
-  size.current = drawnSize;
+  const size = useCommittedRef(drawnSize);
   useEffect(() => {
     if (wt === null) return undefined;
     const element = wt.element;
+    // A reconnect can replace the stream mid-gesture. Release the settled grid to the live stream.
+    const releasePinch = (): void => host.size.release(host.stream.current, "pinch");
     let frame = 0;
     const clearPreview = (): void => {
       for (const property of PREVIEW_PROPERTIES) element.style.removeProperty(property);
@@ -54,7 +55,7 @@ export function useTerminalPinch(
           clearPreview();
           applyFontMetrics(element);
           fitGrid(wt);
-          host.size.release(host.stream.current, "pinch");
+          releasePinch();
         });
       });
     };
@@ -87,7 +88,7 @@ export function useTerminalPinch(
       detach();
       cancelAnimationFrame(frame);
       clearPreview();
-      host.size.release(host.stream.current, "pinch");
+      releasePinch();
     };
-  }, [wt, address, host.size, host.stream]);
+  }, [wt, address, host, size]);
 }

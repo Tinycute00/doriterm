@@ -27,6 +27,7 @@ import type { Unsubscribe } from "./listeners.ts";
 import { EventFeed } from "./event-feed.ts";
 import { RttEstimator, type RttEstimate } from "./rtt.ts";
 import { attachParamsFor, type ResumeParams } from "./resume-position.ts";
+import { negotiatedSizeControl, sizeControlParamsFor, type SizeControlParams } from "./size-control.ts";
 import { TerminalStream } from "./terminal-stream.ts";
 import { isStreamChannel, Wire } from "./wire.ts";
 
@@ -157,13 +158,18 @@ export class HcConnection {
   }
 
   /** Attaches as a viewer. Kind 6 is used only when both the core and this attach path offer it. */
-  attach(params: TerminalAttachParams & ResumeParams, options: AttachOptions = {}): Promise<TerminalStream> {
-    return this.#request("terminal.attach", attachParamsFor(this.features, params), options, (result) => {
+  attach(
+    params: TerminalAttachParams & ResumeParams & SizeControlParams,
+    options: AttachOptions = {},
+  ): Promise<TerminalStream> {
+    const sent = sizeControlParamsFor(this.features, attachParamsFor(this.features, params));
+    return this.#request("terminal.attach", sent, options, (result) => {
       if (!isStreamChannel(result.channel) || !isTerminal(result.terminal)) {
         throw new HcProtocolError("terminal.attach replied without a stream channel and terminal");
       }
       const automaticInput = this.features.has("automatic_input") && result.automatic_input === true;
-      const stream = new TerminalStream(this.#wire, result, automaticInput, options.autoCredit ?? true);
+      const sizeControl = sent.size_control === true && negotiatedSizeControl(this.features, result);
+      const stream = new TerminalStream(this.#wire, result, automaticInput, options.autoCredit ?? true, sizeControl);
       this.#wire.register(result.channel, stream);
       return stream;
     });

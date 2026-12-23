@@ -8,7 +8,8 @@ import { TerminalsOnScreen } from "./device/keep-awake.ts";
 import { ActionsPaused } from "./keys/dispatcher.ts";
 import { keyboardIsIdle, mayTakeFocus } from "./terminal/may-take-focus.ts";
 import { capturePairingLink } from "./pair/link-capture.ts";
-import { SettingsDialog, SettingsInDialog, SettingsSheet, useSettingsSheet } from "./settings/settings-dialog.tsx";
+import { SettingsDialog, SettingsSheet } from "./settings/settings-dialog.tsx";
+import { SettingsInDialog, useSettingsSheet } from "./settings/settings-presentation.ts";
 import { useSettingsKeys } from "./settings/use-close-settings.ts";
 import { WorkspaceRoute } from "./routes/workspace-route.tsx";
 import { RouteStack } from "./workspace/push-stack.tsx";
@@ -133,6 +134,7 @@ function Root() {
       <TelemetryConsentGate />
       {settings ? <SettingsKeys /> : null}
       <RouteStack
+        compact={workspace.compact}
         dialog={settings && !asSheet}
         sheet={
           sheet ? (

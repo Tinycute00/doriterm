@@ -22,15 +22,13 @@ test("type-latin", async ({ page }) => {
 });
 
 test("type-hangul", async ({ page }) => {
-  const terminal = await openPhoneTerminal(page, 393);
-  const cdp = await cdpOf(page);
+  const [terminal, cdp] = await Promise.all([openPhoneTerminal(page, 393), cdpOf(page)]);
   await measure(page, "type-hangul", () => typeHangul(page, terminal, cdp));
 });
 
 test("ime-preedit", async ({ page, browserName }) => {
   test.skip(browserName !== "chromium", "a real composition is driven through CDP's Input.imeSetComposition");
-  const terminal = await openPhoneTerminal(page, 393);
-  const cdp = await cdpOf(page);
+  const [terminal, cdp] = await Promise.all([openPhoneTerminal(page, 393), cdpOf(page)]);
   if (cdp === null) throw new Error("no CDP session on Chromium");
   await measure(page, "ime-preedit", () => preeditLatencies(terminal, cdp));
 });
@@ -50,10 +48,15 @@ test("key-repeat", async ({ page }) => {
 });
 
 test("type-latin-rtt150", async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem("doriface.terminal.predict-typing", "adaptive"));
-  const link = await routeHcSocket(page);
-  const terminal = await openPhoneTerminal(page, 393);
-  link.delay(RTT_MS);
+  // Install both before openPhoneTerminal navigates. Only delay traffic once the shell is ready.
+  const terminal = await Promise.all([
+    routeHcSocket(page),
+    page.addInitScript(() => localStorage.setItem("doriface.terminal.predict-typing", "adaptive")),
+  ]).then(async ([link]) => {
+    const ready = await openPhoneTerminal(page, 393);
+    link.delay(RTT_MS);
+    return ready;
+  });
   // An epoch's first key is never predicted: one confirmed key first, as keystroke-latency-relay.e2e.ts types an `e`.
   await typeKeys(page, terminal, "e");
   await measure(page, "type-latin-rtt150", () => typeKeys(page, terminal, LATIN));

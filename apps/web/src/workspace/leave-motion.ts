@@ -1,3 +1,4 @@
+import { useStableCallback } from "./use-stable-callback.ts";
 import { type MotionTiming, reducedMotion } from "@doriface/ui";
 import { createContext, type RefObject, use, useLayoutEffect, useRef } from "react";
 
@@ -112,10 +113,11 @@ export function shadeOver(ghost: HTMLElement, [from, to]: readonly [number, numb
  * page drops while that leave still runs (the phone's Settings sheet) leaves a picture that plays the rest of it.
  */
 export const SWIPED = "data-swiped";
+export const SWIPE_EXIT = "doriterm-swipe-exit";
 
 /** The rest of the leave a swipe started on `element`, as a motion for its picture and how far in it is (ms). */
 function restOfSwipe(element: HTMLElement): { readonly motion: LeaveMotion; readonly at: number } | null {
-  const slide = element.getAnimations().find((motion) => motion.playState === "running");
+  const slide = element.getAnimations().find((motion) => motion.id === SWIPE_EXIT && motion.playState === "running");
   if (!(slide?.effect instanceof KeyframeEffect)) return null;
   const { duration, easing } = slide.effect.getTiming();
   return {
@@ -236,28 +238,27 @@ export function useLeaveMotion(
   plays: () => boolean = () => true,
 ): void {
   const pending = use(LeaveCommit);
-  const latest = useRef({ motion, plays });
-  latest.current = { motion, plays };
+  const latest = useStableCallback(() => ({ motion, plays }));
   useLayoutEffect(() => {
     const element = ref.current;
-    const tag = latest.current.motion.tag;
+    const tag = latest().motion.tag;
     if (tag !== undefined && element) cancelLeave(tag);
     return () => {
       if (element === null || !element.isConnected || reducedMotion()) return;
       const swiped = element.hasAttribute(SWIPED) ? restOfSwipe(element) : null;
       if (element.hasAttribute(SWIPED) && swiped === null) return;
-      const { box, motion: exit } = departure(element, latest.current.motion);
+      const { box, motion: exit } = departure(element, latest().motion);
       const picture = pictureOf(element, box);
       if (picture === null) return;
       const leave = () => {
         if (pending && !pending.delete(leave)) return;
-        if (element.isConnected || !latest.current.plays()) return;
+        if (element.isConnected || !latest().plays()) return;
         if (swiped === null) play(picture, exit);
-        else play(picture, { ...latest.current.motion, ...swiped.motion }, swiped.at);
+        else play(picture, { ...latest().motion, ...swiped.motion }, swiped.at);
       };
       pending?.add(leave);
       // Also covers a stack that itself unmounted and the StrictMode setup/cleanup probe.
       queueMicrotask(leave);
     };
-  }, [ref, pending]);
+  }, [ref, pending, latest]);
 }

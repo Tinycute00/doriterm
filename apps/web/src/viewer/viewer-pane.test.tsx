@@ -5,6 +5,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { HcConnection } from "@doriface/client";
 import { ToastProvider } from "@doriface/ui";
+// React DOM loads here, before happy-dom is registered, as it does in every other file: it keeps the queueMicrotask and
+// setTimeout it finds as it loads, and happy-dom's stop running once this file unregisters it, so a React DOM loaded
+// under happy-dom never flushes a render again in any file run after this one in the same process (#4043).
+import { createRoot } from "react-dom/client";
 
 let home = "";
 
@@ -51,7 +55,6 @@ function localConnection(onImageReads: (count: number) => void) {
 }
 
 test("a Markdown file's image outside its project shows as a missing image; one inside it still shows", async () => {
-  const { createRoot } = await import("react-dom/client");
   const { ViewerPane } = await import("./viewer-pane.tsx");
   const { promise: bothRead, resolve } = Promise.withResolvers<void>();
   const { connection, replies } = localConnection((count) => count === 2 && resolve());

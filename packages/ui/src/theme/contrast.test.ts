@@ -1,9 +1,19 @@
 import { describe, expect, test } from "bun:test";
 import { BUILTIN_PALETTES } from "./builtins.ts";
-import { contrast, mix, parseRgba, type Rgb } from "./color.ts";
+import { contrast, luminance, mix, parseRgba, type Rgb } from "./color.ts";
 import { DISABLED_GLYPH_FLOOR, DISABLED_STEP, disabledGlyph, themeVariables } from "./css.ts";
 import { AA_GRAPHIC, AA_TEXT, flatten, worstContrast } from "./guard.ts";
 import { resolveTheme } from "./resolve.ts";
+
+test("each 8-bit channel follows the WCAG sRGB transfer curve at full precision", () => {
+  for (let byte = 0; byte < 256; byte += 1) {
+    const c = byte / 255;
+    const expected = c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    expect(luminance(byte << 16)).toBe(0.2126 * expected);
+    expect(luminance(byte << 8)).toBe(0.7152 * expected);
+    expect(luminance(byte)).toBe(0.0722 * expected);
+  }
+});
 
 /**
  * Whether a disabled glyph can be the full DISABLED_STEP from `muted` and still hold 3:1 on `surface`, on the path the

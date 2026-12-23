@@ -19,7 +19,7 @@ const LABEL: Readonly<Record<TimingKind, string>> = {
 };
 
 /** Every build's summaries as one line to paste: the same numbers the panel shows, with the device they came from. */
-export function timingsReport(log: TimingLog): string {
+function timingsReport(log: TimingLog): string {
   const builds = log.builds.map(({ build, samples }) => ({
     build,
     ...Object.fromEntries(TIMING_KINDS.map((kind) => [kind, summarize(samples[kind])])),

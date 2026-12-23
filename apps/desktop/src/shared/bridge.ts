@@ -1,5 +1,5 @@
 import type { CoreUpdateBridge } from "./core-update.ts";
-import type { UpdateChannel, UpdateStatus } from "./update.ts";
+import type { UpdateChannel, UpdateNotice, UpdateStatus } from "./update.ts";
 import type { BrowserBridge } from "./browser.ts";
 import type { NoticeContext } from "@doriface/protocol";
 import type { PasteInviteAnswer, PasteTextAnswer } from "./paste-invite.ts";
@@ -18,6 +18,8 @@ export const Channel = {
   /** Renderer to main: end this computer's doriface-host; the page's next retry starts a new one (#2378). */
   restartLocalHost: "doriface:restart-local-host",
   setWindowBackground: "doriface:set-window-background",
+  /** Renderer to main: the workspace's opacity over the window's material, from Settings > Appearance (#3459 U7). */
+  setWindowOpacity: "doriface:set-window-opacity",
   closeWindow: "doriface:close-window",
   /** Renderer to main: whether Keep running in the background is on (#1500). */
   runInBackground: "doriface:run-in-background",
@@ -48,6 +50,13 @@ export const Channel = {
   setUpdateChannel: "doriface:set-update-channel",
   /** Renderer to main: check for an update now. */
   checkForUpdates: "doriface:check-for-updates",
+  /** Renderer to main: whether Install updates automatically is on, and turning it on or off; kept across launches. */
+  autoInstallUpdates: "doriface:auto-install-updates",
+  setAutoInstallUpdates: "doriface:set-auto-install-updates",
+  /** Main to renderer: an update notice is waiting; it carries no data. */
+  updateNotice: "doriface:update-notice",
+  /** Renderer to main: hands over the waiting update notice once, or null. */
+  takeUpdateNotice: "doriface:take-update-notice",
   /** Renderer to main: download, verify and install herdr-core for this user (Install herdr-core). */
   installHc: "doriface:install-hc",
   /** Main to renderer: the phase an Install herdr-core has reached, e.g. `download`. */
@@ -74,6 +83,9 @@ export const Channel = {
   directForward: "doriface:direct-forward",
   /** Renderer to main: the page gave up on a capability, so its late upgrade is refused. */
   cancelDirectForward: "doriface:cancel-direct-forward",
+  /** Renderer to main: ask the host mesh to expose a remote loopback port on this machine. */
+  remoteForward: "doriface:remote-forward",
+  remoteForwardClose: "doriface:remote-forward-close",
   /** Renderer to main: where this Mac recognizes a language: on the device, only on Apple's servers, or nowhere. */
   dictationAvailable: "doriface:dictation-available",
   /**
@@ -99,6 +111,9 @@ export const VERSION_ARG = "--doriface-app-version=";
 /** Present only when this build's system recognizer loaded (macOS), so the preload offers dictation (#726). */
 export const DICTATION_ARG = "--doriface-dictation";
 
+/** Present only in a window drawn over a material (#3459 U7), so the preload offers the workspace's opacity over it. */
+export const MATERIAL_ARG = "--doriface-window-material";
+
 /** Present only when DORIFACE_RELAY_TRAFFIC=test|internal is set in the main process (#3463). */
 export const RELAY_TRAFFIC_ARG = "--doriface-relay-traffic=";
 
@@ -110,11 +125,16 @@ export const DICTATION_REFUSALS = [
   "mic-windows",
   "device-windows",
   "busy",
+  "start-failed",
   "service",
 ] as const;
 export type DictationRefusal = (typeof DICTATION_REFUSALS)[number];
 
-export type DictationStartAnswer = { readonly session: number } | { readonly refused: DictationRefusal };
+/** `detail` comes with `start-failed` only: the native addon's own error message. */
+export type DictationStartAnswer =
+  { readonly session: number } | { readonly refused: DictationRefusal; readonly detail?: string };
+
+export const MAX_START_DETAIL = 200;
 
 /** Where macOS can recognize a language: on this Mac, only on Apple's servers (no on-device download), or nowhere. */
 export const DICTATION_REACHES = ["device", "server", "none"] as const;
@@ -169,7 +189,11 @@ export function isDictationStartAnswer(value: unknown): value is DictationStartA
   if (typeof value !== "object" || value === null) return false;
   if (isDictationSession(Reflect.get(value, "session"))) return true;
   const refused: unknown = Reflect.get(value, "refused");
-  return DICTATION_REFUSALS.some((known) => known === refused);
+  const detail: unknown = Reflect.get(value, "detail");
+  return (
+    DICTATION_REFUSALS.some((known) => known === refused) &&
+    (detail === undefined || (typeof detail === "string" && detail.length <= MAX_START_DETAIL))
+  );
 }
 
 export type DesktopPlatform = "darwin" | "linux" | "win32";
@@ -378,6 +402,11 @@ export interface LocalHostFailure {
   readonly searched?: readonly string[];
   /** The host's own output, for a Details disclosure; never its usage text. */
   readonly details: string;
+  /**
+   * For `already-running`: the device offer of the host already running as a service on this computer (#2805), which
+   * the page pairs with as a device instead of starting a second host.
+   */
+  readonly offer?: PairOffer;
 }
 
 /** A release the updater downloaded and staged: Restart to update installs it. */
@@ -399,6 +428,15 @@ export interface DirectForwardRefused {
 }
 
 export type DirectForwardAnswer = DirectForward | DirectForwardRefused;
+
+export type RemoteForward = { readonly url: string; readonly localPort: number; readonly machine: string };
+export type RemoteForwardAnswer = RemoteForward | DirectForwardRefused;
+export const isRemoteForward = (value: unknown): value is RemoteForward =>
+  typeof value === "object" &&
+  value !== null &&
+  typeof Reflect.get(value, "url") === "string" &&
+  typeof Reflect.get(value, "localPort") === "number" &&
+  typeof Reflect.get(value, "machine") === "string";
 
 export const isDirectForwardRefused = (value: unknown): value is DirectForwardRefused =>
   typeof value === "object" && value !== null && typeof Reflect.get(value, "refused") === "string";
@@ -434,7 +472,7 @@ export interface DorifaceBridge
   extends CoreUpdateBridge, LocalFilesBridge, OpenPathBridge, MeshJoinBridge, MeshRevokeBridge, TelemetryBridge {
   readonly version: string;
   /** The mesh vault keyholder in the main process; its answers carry handles, never a key. */
-  readonly vaultKeyholder: { call(request: unknown): Promise<unknown> };
+  readonly vaultKeyholder: { call(request: unknown): Promise<unknown>; context(input: unknown): Promise<void> };
   /** Browser panes; absent in a shell built before them. */
   readonly browser?: BrowserBridge;
   readonly platform: DesktopPlatform;
@@ -465,6 +503,11 @@ export interface DorifaceBridge
   onNavigate(listener: (path: string) => void): void;
   /** Paints the window, now and at the next launch, with the in-app theme's background (`#rrggbb`). */
   setWindowBackground(color: string): Promise<boolean>;
+  /**
+   * Sets how opaque the workspace is over the window's material, now and at the next launch: a whole percent; resolves
+   * false when it is refused. Present only in a window drawn over a material (macOS vibrancy, Windows 11 Mica).
+   */
+  setWindowOpacity?(opacity: number): Promise<boolean>;
   /** Closes the window as File > Close Window does; the page's own window.close() would skip the close events. */
   closeWindow(): Promise<void>;
   /**
@@ -495,6 +538,12 @@ export interface DorifaceBridge
   setUpdateChannel(channel: UpdateChannel): Promise<boolean>;
   /** Checks for an update now; the answer arrives as a status. */
   checkForUpdates(): Promise<void>;
+  /** Whether a staged update restarts the app on its own after time away; null in a build without an updater. */
+  autoInstallUpdates(): Promise<boolean | null>;
+  /** Turns Install updates automatically on or off for this and every later launch; resolves false when refused. */
+  setAutoInstallUpdates(enabled: boolean): Promise<boolean>;
+  /** Calls `listener` with each update notice, at once with one already waiting, until the answered function is called. */
+  onUpdateNotice(listener: (notice: UpdateNotice) => void): () => void;
   /** Whether this system shows native notifications at all (a Linux desktop may run no notification service). */
   noticesSupported(): Promise<boolean>;
   /** The OS's standing answer about this app's notifications; `unknown` where this shell cannot read one. */
@@ -512,6 +561,9 @@ export interface DorifaceBridge
   forwardDirect(): Promise<DirectForwardAnswer>;
   /** Tells the shell the page gave up on a capability, so no socket is opened for it later. */
   cancelDirectForward(url: string): Promise<boolean>;
+  /** Asks the mesh host to expose `machine`'s loopback port through a local listener. */
+  forwardLoopback(machine: string, port: number): Promise<RemoteForwardAnswer>;
+  closeLoopback(machine: string, localPort: number): Promise<boolean>;
   /** Dictation through the system recognizer: present only on a Mac build where it loaded (#726). */
   dictationAvailable?(lang: string): Promise<DictationReach>;
   /** `server`: the person said yes to Apple's servers for this language. */

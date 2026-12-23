@@ -1,6 +1,6 @@
-import type { EventFeed, HcConnection } from "@doriface/client";
+import type { CallArgs, EventFeed } from "@doriface/client";
 import { DEFAULT_PAIRING_WEB_ORIGIN } from "@doriface/crypto";
-import { HcRpcError, MESH_OFFER_DOC, parseMeshOfferDoc } from "@doriface/protocol";
+import { type HcResult, HcRpcError, MESH_OFFER_DOC, parseMeshOfferDoc } from "@doriface/protocol";
 import { useEffect, useRef, useState } from "react";
 
 /** get.doriterm.com answers curl with the stable channel's install.sh, and GitHub's when it is not mirrored (#1969). */
@@ -36,6 +36,25 @@ export function joinCommand(link: string): string {
   return `curl -fsSL ${INSTALL_SCRIPT_URL} | DORIFACE_JOIN='${link.replaceAll("'", "'\\''")}' sh`;
 }
 
+/** The system of the computer to add: the install line runs on macOS and Linux; Windows joins in the app (#3416). */
+export type JoinSystem = "unix" | "windows";
+
+/** What the computer to add is handed: the install line, or on Windows the invite its Doriterm app opens. */
+export function joinShown(system: JoinSystem, offer: { readonly command: string; readonly link: string }) {
+  return system === "windows"
+    ? {
+        label: "Join invite",
+        text: offer.link,
+        where:
+          "On the Windows PC, install Doriterm from get.doriterm.com, then open this invite there (or paste it into Connect a device) and choose Join this computer:",
+      }
+    : {
+        label: "Join command",
+        text: offer.command,
+        where: "On the machine to add, run this. It joins without asking:",
+      };
+}
+
 export type JoinOffer =
   | { readonly phase: "asking" }
   | { readonly phase: "ready"; readonly command: string; readonly link: string; readonly expiresAt: number }
@@ -48,7 +67,15 @@ interface OfferCalls {
   set(value: { request: string; client?: true; own?: true }, version: number): Promise<unknown>;
 }
 
-const callsOf = (connection: HcConnection): OfferCalls => ({
+type OfferFeed = Pick<EventFeed, "onSnapshot" | "onEvent" | "onClose" | "close">;
+
+interface OfferConnection {
+  readonly closed: boolean;
+  subscribe(): Promise<OfferFeed>;
+  call<M extends "doc.get" | "doc.set">(method: M, ...args: CallArgs<M>): Promise<HcResult<M>>;
+}
+
+const callsOf = (connection: OfferConnection): OfferCalls => ({
   get: () => connection.call("doc.get", { name: MESH_OFFER_DOC }),
   set: (value, version) => connection.call("doc.set", { name: MESH_OFFER_DOC, value, version }),
 });
@@ -69,7 +96,7 @@ export function offerFor(value: unknown, request: string): JoinOffer | undefined
  * Re-read the offer on its doc event or when missed events are replaced by a snapshot without documents; a feed that
  * ends for any reason but the dialog's own close is opened again (`reopen`), so a join is never missed (#1780).
  */
-export function followJoinOffer(feed: EventFeed, read: () => void, reopen?: () => void): void {
+export function followJoinOffer(feed: OfferFeed, read: () => void, reopen?: () => void): void {
   // onEvent drains queued deliveries, including snapshots received before the listener was installed.
   feed.onSnapshot(read);
   feed.onEvent((event) => {
@@ -112,98 +139,111 @@ export async function askOnce(
  * The request lasts while the dialog is open: a new connection reads it back before asking again, so a join the host
  * took on a connection that dropped still shows (#1780).
  */
-export function useJoinOffer(connection: HcConnection, open: boolean, client = false): JoinOffer {
-  const [offer, setOffer] = useState<JoinOffer>({ phase: "asking" });
+export function useJoinOffer(connection: OfferConnection, open: boolean, client = false): JoinOffer {
+  const [answer, setAnswer] = useState<{ readonly connection: OfferConnection; readonly offer: JoinOffer }>();
+  if (!open && answer !== undefined) setAnswer(undefined);
   const asked = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (!open) {
       asked.current = undefined;
       return;
     }
-    const calls = callsOf(connection);
     const request = asked.current ?? crypto.randomUUID();
     const fresh = asked.current === undefined;
     asked.current = request;
-    let answered = false;
-    let closed = false;
-    // A new connection asks again: a "did not answer" from the one before is not the new one's answer.
-    if (fresh) setOffer({ phase: "asking" });
-    else setOffer((shown) => (shown.phase === "failed" ? { phase: "asking" } : shown));
-    const settle = (next: JoinOffer): void => {
-      if (closed) return;
-      answered = true;
-      setOffer(next);
-    };
-    const read = async (): Promise<boolean> => {
-      const answer = offerFor((await calls.get()).value, request);
-      if (answer !== undefined) settle(answer);
-      return answer !== undefined;
-    };
-    let feed: EventFeed | undefined;
-    const timer = setTimeout(() => {
-      if (answered) return;
-      settle({
-        phase: "failed",
-        reason:
-          "This host did not answer. It may be older than this app: update doriface-host, or use the steps below.",
-      });
-    }, OFFER_ANSWER_MS);
-    let failures = 0;
-    let retry: ReturnType<typeof setTimeout> | undefined;
-    let reread: ReturnType<typeof setTimeout> | undefined;
-    // The read after following again is what finds a join written while no feed was open: one that fails is tried
-    // again on the same backoff, on the feed it has, until one is answered or the dialog closes.
-    const readAfterFollow = (attempt: number): void => {
-      // One reread chain at a time: a newer follow replaces a pending reread, so cleanup always holds the only timer.
-      clearTimeout(reread);
-      void read().catch(() => {
-        // A connection that closed is replaced as a whole, which runs this effect again: it is not read meanwhile.
-        if (closed || connection.closed) return;
-        reread = setTimeout(() => readAfterFollow(attempt + 1), refollowMs(attempt + 1));
-      });
-    };
-    // A failed subscribe is tried again; a failed read after it is read again, without a new feed.
-    const followAndRead = (): void =>
-      void follow().then(
-        () => readAfterFollow(0),
-        () => refollow(false),
-      );
-    const follow = async (): Promise<void> => {
-      const subscribed = await connection.subscribe();
-      if (closed) return subscribed.close();
-      feed = subscribed;
-      const since = Date.now();
-      followJoinOffer(
-        subscribed,
-        () => void read().catch(() => {}),
-        () => refollow(Date.now() - since >= FOLLOWED_MS),
-      );
-    };
-    // Follows the offer again on this connection, at once or after a backoff, and reads it so a join written while no
-    // feed was open still shows; a connection that closed is replaced as a whole, which runs this effect again.
-    const refollow = (lived: boolean): void => {
-      if (closed || connection.closed) return;
-      failures = lived ? 0 : failures;
-      const wait = refollowMs(failures);
-      failures += 1;
-      if (wait === 0) followAndRead();
-      else retry = setTimeout(followAndRead, wait);
-    };
-    void (async () => {
-      await follow();
-      if (closed || (!fresh && (await read()))) return;
-      await askOnce(calls, { request, ...(client ? { client: true } : {}) }, () => closed);
-      await read();
-    })().catch((error: unknown) =>
-      settle({ phase: "failed", reason: error instanceof Error ? error.message : String(error) }),
-    );
-    return () => {
-      closed = true;
-      clearTimeout(timer);
-      clearTimeout(retry);
-      clearTimeout(reread);
-      feed?.close();
-    };
+    return watchOffer(connection, { request, fresh, client }, (offer) => setAnswer({ connection, offer }));
   }, [connection, open, client]);
-  return offer;
+  // An accepted offer survives reconnecting. A failure belongs only to the connection that reported it.
+  if (!open || !answer || (answer.connection !== connection && answer.offer.phase === "failed"))
+    return { phase: "asking" };
+  return answer.offer;
+}
+
+function watchOffer(
+  connection: OfferConnection,
+  { request, fresh, client }: { readonly request: string; readonly fresh: boolean; readonly client: boolean },
+  setOffer: (offer: JoinOffer) => void,
+): () => void {
+  const calls = callsOf(connection);
+  let answered = false;
+  let closed = false;
+  const settle = (next: JoinOffer): void => {
+    if (closed) return;
+    answered = true;
+    setOffer(next);
+  };
+  const read = async (): Promise<boolean> => {
+    const answer = offerFor((await calls.get()).value, request);
+    if (answer !== undefined) settle(answer);
+    return answer !== undefined;
+  };
+  let feed: OfferFeed | undefined;
+  const timer = setTimeout(() => {
+    if (answered) return;
+    settle({
+      phase: "failed",
+      reason: "This host did not answer. It may be older than this app: update doriface-host, or use the steps below.",
+    });
+  }, OFFER_ANSWER_MS);
+  let failures = 0;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  let reread: ReturnType<typeof setTimeout> | undefined;
+  // The read after following again is what finds a join written while no feed was open: one that fails is tried
+  // again on the same backoff, on the feed it has, until one is answered or the dialog closes.
+  const readAfterFollow = (attempt: number): void => {
+    if (closed || feed === undefined) return;
+    const source = feed;
+    clearTimeout(reread);
+    void read().catch(() => {
+      // A failed read can outlive its feed. Only the current feed can schedule a retry (#2323).
+      if (closed || connection.closed || source !== feed) return;
+      reread = setTimeout(() => readAfterFollow(attempt + 1), refollowMs(attempt + 1));
+    });
+  };
+  // A failed subscribe is tried again; a failed read after it is read again, without a new feed.
+  const followAndRead = (): void =>
+    void follow().then(
+      () => readAfterFollow(0),
+      () => refollow(false),
+    );
+  const follow = async (): Promise<void> => {
+    const subscribed = await connection.subscribe();
+    if (closed) return subscribed.close();
+    feed = subscribed;
+    const since = Date.now();
+    followJoinOffer(
+      subscribed,
+      () => void read().catch(() => {}),
+      () => {
+        feed = undefined;
+        clearTimeout(reread);
+        refollow(Date.now() - since >= FOLLOWED_MS);
+      },
+    );
+  };
+  // Follows the offer again on this connection, at once or after a backoff, and reads it so a join written while no
+  // feed was open still shows; a connection that closed is replaced as a whole, which runs this effect again.
+  const refollow = (lived: boolean): void => {
+    if (closed || connection.closed) return;
+    failures = lived ? 0 : failures;
+    const wait = refollowMs(failures);
+    failures += 1;
+    if (wait === 0) followAndRead();
+    else retry = setTimeout(followAndRead, wait);
+  };
+  void (async () => {
+    await follow();
+    if (closed || (!fresh && (await read()))) return;
+    await askOnce(calls, { request, ...(client ? { client: true } : {}) }, () => closed);
+    if (!closed) await read();
+  })().catch((error: unknown) =>
+    settle({ phase: "failed", reason: error instanceof Error ? error.message : String(error) }),
+  );
+  return () => {
+    closed = true;
+    clearTimeout(timer);
+    clearTimeout(retry);
+    clearTimeout(reread);
+    feed?.close();
+  };
 }

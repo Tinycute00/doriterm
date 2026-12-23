@@ -1,7 +1,7 @@
 import { machineName } from "../connection/attached-name.ts";
 import type { HcConnection } from "@doriface/client";
 import type { Terminal, TerminalRunParams } from "@doriface/protocol";
-import { useToastManager } from "@doriface/ui";
+import { useCommittedRef, useToastManager } from "@doriface/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { readDisplay } from "../terminal/display.ts";
 import { type Opening, openingCallsOf, openingTerminal, runWithAttach } from "../terminal/opening-attach.ts";
@@ -45,8 +45,7 @@ export function useMachineRuns(
 ): MachineRuns {
   const toasts = useToastManager();
   // Read when a run answers, not when it was asked: the feed may list its terminal in between.
-  const fed = useRef<readonly Terminal[]>(terminals);
-  fed.current = terminals;
+  const fed = useCommittedRef(terminals);
   // The starts not settled yet, by the name each gives its terminal, with what the feed showed of that terminal meanwhile.
   const [inFlight, setInFlight] = useState<ReadonlyMap<string, OpeningSeen>>(new Map());
   watchOpenings(inFlight, terminals, endingNow);
@@ -58,15 +57,18 @@ export function useMachineRuns(
       return next;
     });
   }, []);
-  const live = useCallback((opening: Opening): string | null => {
-    const found = fed.current.find(
-      (terminal) =>
-        terminal.state === "live" &&
-        terminal.name === opening.name &&
-        (machineOf(terminal.address) ?? null) === opening.machine,
-    );
-    return found?.address ?? null;
-  }, []);
+  const live = useCallback(
+    (opening: Opening): string | null => {
+      const found = fed.current.find(
+        (terminal) =>
+          terminal.state === "live" &&
+          terminal.name === opening.name &&
+          (machineOf(terminal.address) ?? null) === opening.machine,
+      );
+      return found?.address ?? null;
+    },
+    [fed],
+  );
   // A run that answers after the workspace closed starts nothing here: no tab, no handing over of held keys (which would
   // wait for a view that never mounts), no toast.
   const mounted = useRef(true);
@@ -78,8 +80,7 @@ export function useMachineRuns(
   }, []);
   // The placement current when a start is asked for, as a closure of that render: by the time the run answers, the
   // terminal is listed (shown alone in a transient tab), and a later placement would find it there and write no tab.
-  const openedNow = useRef(opened);
-  openedNow.current = opened;
+  const openedNow = useCommittedRef(opened);
   const start = useCallback(
     (params: TerminalRunParams, place: (address: string) => unknown = openedNow.current, failed?: () => void): void => {
       const core = machineName(connection);
@@ -117,7 +118,7 @@ export function useMachineRuns(
         return refresh();
       });
     },
-    [connection, live, refresh, settle, toasts, typeAhead],
+    [connection, fed, live, openedNow, refresh, settle, toasts, typeAhead],
   );
   const newTerminalOn = useCallback((machine: string): void => start({ on: machine }), [start]);
   const opening = useCallback(

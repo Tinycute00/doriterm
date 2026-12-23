@@ -1,7 +1,13 @@
-import type { HcConnection } from "@doriface/client";
 import { readTodoProgress, readsTodos, type TodoProgress } from "@doriface/protocol";
 import { createContext, use, useCallback, useEffect, useRef, useState } from "react";
 import type { Session } from "./model.ts";
+
+interface ScreenReader {
+  call(
+    method: "terminal.read",
+    params: { readonly terminal: string; readonly lines: 0 },
+  ): Promise<{ readonly text: string }>;
+}
 
 /** A terminal's agent todo list, when its agent draws one this reads. */
 export type TodoOf = (address: string) => TodoProgress | undefined;
@@ -41,11 +47,26 @@ function sameProgress(a: ReadonlyMap<string, TodoProgress>, b: ReadonlyMap<strin
   return true;
 }
 
+/** Each status owns its two reads. A cancelled read can still answer, even with the same status on the next link. */
+function watchScreen(connection: ScreenReader, address: string, show: (text: string) => void): () => void {
+  let current = true;
+  const read = async (): Promise<void> => {
+    // A terminal that ended or a dropped link leaves the last known progress in place.
+    const screen = await connection.call("terminal.read", { terminal: address, lines: 0 }).catch(() => undefined);
+    if (current && screen !== undefined) show(screen.text);
+  };
+  const timers = READ_WAITS_MS.map((wait) => setTimeout(() => void read(), wait));
+  return () => {
+    current = false;
+    for (const timer of timers) clearTimeout(timer);
+  };
+}
+
 /**
  * Each agent's todo progress, read from its live screen (`terminal.read`, the visible lines only) when its status
  * changes. A read that finds no list clears the terminal's progress, and a read overtaken by a newer status is dropped.
  */
-export function useTodoProgress(connection: HcConnection, terminals: readonly Session[]): TodoOf {
+export function useTodoProgress(connection: ScreenReader, terminals: readonly Session[]): TodoOf {
   const [progress, setProgress] = useState<ReadonlyMap<string, TodoProgress>>(() => new Map());
   const signature = terminals
     .flatMap((terminal) => {
@@ -55,8 +76,14 @@ export function useTodoProgress(connection: HcConnection, terminals: readonly Se
       return [`${terminal.address}\u0001${terminal.status?.app ?? ""}\u0001${key}\u0001${hold}`];
     })
     .join("\n");
-  const keys = useRef(new Map<string, string>());
-  const timers = useRef(new Map<string, ReturnType<typeof setTimeout>[]>());
+  const readers = useRef(new Map<string, { readonly key: string; readonly stop: () => void }>());
+  useEffect(() => {
+    const active = readers.current;
+    return () => {
+      for (const reader of active.values()) reader.stop();
+      active.clear();
+    };
+  }, [connection]);
 
   useEffect(() => {
     const wanted = new Map<string, { readonly app: string; readonly key: string; readonly hold: boolean }>();
@@ -64,55 +91,30 @@ export function useTodoProgress(connection: HcConnection, terminals: readonly Se
       const [address = "", app = "", key = "", hold = ""] = line.split("\u0001");
       wanted.set(address, { app, key, hold: hold !== "" });
     }
-    // A copy: the loop deletes from the map it walks.
-    for (const address of Array.from(keys.current.keys())) {
-      if (wanted.has(address)) continue;
-      keys.current.delete(address);
-      for (const timer of timers.current.get(address) ?? []) clearTimeout(timer);
-      timers.current.delete(address);
+    for (const [address, reader] of readers.current) {
+      const next = wanted.get(address);
+      if (next?.key === reader.key && !next.hold) continue;
+      reader.stop();
+      readers.current.delete(address);
     }
     setProgress((before) => {
       const kept = new Map([...before].filter(([address]) => wanted.has(address)));
       return kept.size === before.size ? before : kept;
     });
     for (const [address, { app, key, hold }] of wanted) {
-      if (keys.current.get(address) === key) continue;
-      keys.current.set(address, key);
-      for (const timer of timers.current.get(address) ?? []) clearTimeout(timer);
-      timers.current.delete(address);
-      if (hold) continue;
-      const read = async (): Promise<void> => {
-        let found: TodoProgress | undefined;
-        try {
-          const screen = await connection.call("terminal.read", { terminal: address, lines: 0 });
-          found = readTodoProgress(app, screen.text);
-        } catch {
-          // A read that fails (a dropped link, a terminal that just ended) leaves the row as it was.
-          return;
-        }
-        if (keys.current.get(address) !== key) return;
+      if (hold || readers.current.has(address)) continue;
+      const stop = watchScreen(connection, address, (text) => {
+        const found = readTodoProgress(app, text);
         setProgress((before) => {
           const next = new Map(before);
           if (found === undefined) next.delete(address);
           else next.set(address, found);
           return sameProgress(before, next) ? before : next;
         });
-      };
-      timers.current.set(
-        address,
-        READ_WAITS_MS.map((wait) => setTimeout(() => void read(), wait)),
-      );
+      });
+      readers.current.set(address, { key, stop });
     }
   }, [connection, signature]);
-
-  useEffect(
-    () => () => {
-      for (const list of timers.current.values()) for (const timer of list) clearTimeout(timer);
-      timers.current.clear();
-      keys.current.clear();
-    },
-    [],
-  );
 
   // One getter per progress map, so the context and the agents memo keyed on it change only when progress does (#910).
   return useCallback((address) => progress.get(address), [progress]);

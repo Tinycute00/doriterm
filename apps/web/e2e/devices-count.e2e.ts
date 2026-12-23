@@ -143,6 +143,24 @@ test("a connected machine whose layout is not read yet shows no number, then its
   expect((await texts()).filter((text) => ZERO.test(text))).toEqual([]);
 });
 
+test("the sidebar header of a machine whose layout is not read yet shows no tab count, then its own (#3256)", async ({
+  page,
+}, testInfo) => {
+  const layouts = await holdMachineLayouts(page);
+  layouts.hold();
+  await page.goto("/");
+  const header = page
+    .getByRole("complementary", { name: "Workspace" })
+    .locator(`[data-machine-header="${MACHINE_NAME}"]`);
+  await expect(header).toContainText("connected", { timeout: STATE_BOUND_MS, ignoreCase: true });
+  const count = header.locator("[data-numeric]");
+  await expect(count).toHaveText("");
+  await header.screenshot({ path: testInfo.outputPath("3256-held.png") });
+  layouts.release();
+  await expect(count).toHaveText("0", { timeout: STATE_BOUND_MS });
+  await header.screenshot({ path: testInfo.outputPath("3256-read.png") });
+});
+
 test("a machine keeps its last count through its reconnect and a reload, never reading 0 spaces", async ({ page }) => {
   test.setTimeout(OFFLINE_TEST_TIMEOUT_MS);
   const texts = await rowTexts(page);

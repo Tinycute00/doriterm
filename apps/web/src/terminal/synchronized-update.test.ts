@@ -13,6 +13,8 @@ describe("SynchronizedUpdate (#757)", () => {
   test.each([
     ["DECSET 2026 opens, DECRST 2026 ends", ["a\u001b[?2026hb", "c\u001b[?2026l"], [true, false]],
     ["among other modes in one sequence", ["\u001b[?25;2026h", "\u001b[?7;2026l"], [true, false]],
+    ["first and middle modes", ["\u001b[?2026;25h", "\u001b[?7;2026;25l"], [true, false]],
+    ["an invalid terminator discards all parameters", ["\u001b[?2026;25m"], [false]],
     ["a full reset ends it", ["\u001b[?2026h", "x\u001bc"], [true, false]],
     [
       "other modes and sequences leave it",

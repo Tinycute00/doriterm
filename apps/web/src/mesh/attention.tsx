@@ -1,8 +1,9 @@
 import type { MeshPendingJoin, MeshRemovedStatus, MeshStatus, MeshStuckReason } from "@doriface/protocol";
 import { Button, Fingerprint, Notice, SettingRow, cn } from "@doriface/ui";
-import { rowValueClass } from "../settings/settings-layout.tsx";
+import { rowValueClass } from "../settings/row-classes.ts";
 import { formatAge } from "../workspace/model.ts";
-import { type Disagreement, type PendingAnswer, approvalConsequence, pendingAnswer } from "./groups.ts";
+import { type Disagreement, approvalConsequence, pendingAnswer } from "./groups.ts";
+import { refusalText, settledText } from "./join-answer-text.ts";
 import { logFullText } from "./log-capacity.ts";
 import { LogFillingBanner } from "./log-filling.tsx";
 import { Command, type NameOf } from "./mesh-rows.tsx";
@@ -11,7 +12,7 @@ import type { Verdict } from "./use-mesh.ts";
 import { useJoinAnswer } from "./use-join-answer.ts";
 
 /** What an owner runs on an affected machine to found a fresh mesh after a fail-closed removal (design section 3.7). */
-export const REFOUND_COMMAND = "doriface-host mesh leave && doriface-host mesh pair";
+const REFOUND_COMMAND = "doriface-host mesh leave && doriface-host mesh pair";
 
 export interface ExpiredJoinRowProps {
   readonly join: MeshPendingJoin;
@@ -43,30 +44,6 @@ export interface PendingRowProps {
   readonly answered: Answered | undefined;
   readonly onAnswer: (verdict: Verdict) => Promise<void>;
 }
-
-/** What a join that takes no answer says: the host's word on the last one, never more than the host said (#2936). */
-export function settledText(state: Exclude<PendingAnswer, "open" | "expired">, name: string, holder: string): string {
-  switch (state) {
-    case "sending":
-      return `Sending the answer to ${holder}`;
-    case "approve":
-      return `Waiting for ${name} to confirm the code`;
-    case "deny":
-      return "Denied: the codes differed. Open a new invite.";
-    case "gone":
-      return `${holder} no longer holds this join: it expired or was answered elsewhere. Open a new invite.`;
-  }
-}
-
-/** The holder's reason for refusing the last answer to this join, when it refused one. */
-export const refusalText = (
-  join: MeshPendingJoin,
-  holder: string,
-  answered: Answered | undefined,
-): string | undefined =>
-  answered?.nonce === join.nonce && answered.outcome.kind === "refused"
-    ? `${holder} refused that answer: ${answered.outcome.reason}`
-    : undefined;
 
 /** What a join asks to be, as the row's title names it. */
 const JOIN_KINDS: Readonly<Record<MeshPendingJoin["kind"], string>> = {

@@ -21,6 +21,7 @@ import { watchParentDeath } from "./parent-death.ts";
 import { seedMeshDoc } from "./mesh-doc.ts";
 import { writeSavedEnv } from "./saved-env.ts";
 import { seed } from "./seed.ts";
+import { scratchHome } from "./scratch-home.ts";
 import { shellEnv } from "./shell-env.ts";
 
 const layout = process.argv[2] === "layout";
@@ -36,18 +37,19 @@ const own = {
   XDG_STATE_HOME: join(dir, "state"),
   XDG_RUNTIME_DIR: join(dir, "run"),
   // hc's config and templates (`herdr-core/templates`) of this run alone, never the account's: a spec adds templates here.
-  XDG_CONFIG_HOME: join(dir, "config"),
+  // The core's HOME is this run's too, so the host's skill install and every `hc exec` stay in it (#3220).
+  ...scratchHome(dir),
   HC_SOCKET: join(dir, "c.sock"),
 };
 const env = {
   ...process.env,
   ...own,
+  // Web e2e hosts are test fixtures. They must not contact the signed release mirror in the
+  // background while browser workers are measuring terminal behavior.
+  DORIFACE_HC_AUTO_UPDATE: "0",
   // A plain shell and a neutral core name keep captures free of this machine's identity.
   ...shellEnv(dir),
 };
-// The host installs the agent skill under a HOME of its own, so a run never touches the account's skill directories.
-const hostHome = join(dir, "home");
-mkdirSync(hostHome, { recursive: true });
 const coreDir = join(dir, "state", "herdr-core", session);
 mkdirSync(coreDir, { recursive: true });
 writeFileSync(
@@ -81,7 +83,7 @@ const host = Bun.spawn(
     "--push-test-origin",
     E2E_PUSH_ORIGIN,
   ],
-  { env: { ...env, HOME: hostHome, DORIFACE_HOST_TOKEN: E2E_TOKEN }, stdout: "inherit", stderr: "inherit" },
+  { env: { ...env, DORIFACE_HOST_TOKEN: E2E_TOKEN }, stdout: "inherit", stderr: "inherit" },
 );
 
 async function stopCore(): Promise<void> {

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { type ClientConnectOptions, RELAY_CONNECT_TIMEOUT_MS, connectRelayClient } from "./connector.ts";
+import { createDialMemory, DIAL_MEMORY_MAX_AGE_MS } from "./dial-memory.ts";
 import { RelayCloseError } from "./link.ts";
 import type { WebSocketLink } from "./websocket-link.ts";
 
@@ -86,7 +87,12 @@ function closeCodeOf(link: WebSocketLink): Promise<number> {
 describe("best-of-N relay dial", () => {
   test("a session to a named relay opens three sockets, keeps the one the Room answered, and closes the others before any data", async () => {
     const relay = started(fakeRelay({ answersPing: (index) => index === 1 }));
-    const link = await connectRelayClient({ relayUrl: "https://relay.example", hostId, createSocket: relay.redirect });
+    const link = await connectRelayClient({
+      dialMemory: createDialMemory(),
+      relayUrl: "https://relay.example",
+      hostId,
+      createSocket: relay.redirect,
+    });
     expect(relay.accepted.length).toBe(3);
     link.send(new Uint8Array([1, 3, 5, 1]));
     expect(await Promise.all([relay.accepted[0]?.closed, relay.accepted[2]?.closed])).toEqual([1000, 1000]);
@@ -107,6 +113,7 @@ describe("best-of-N relay dial", () => {
     const dialed = async (relayUrl: string): Promise<string[]> => {
       const urls: string[] = [];
       const link = await connectRelayClient({
+        dialMemory: createDialMemory(),
         relayUrl,
         hostId,
         createSocket: (url) => {
@@ -127,6 +134,7 @@ describe("best-of-N relay dial", () => {
   test("a refusal still reaches the caller as the kept link's close code", async () => {
     const relay = started(fakeRelay({ closeWith: 4404 }));
     const outcome = await connectRelayClient({
+      dialMemory: createDialMemory(),
       relayUrl: "https://relay.example",
       hostId,
       createSocket: relay.redirect,
@@ -140,6 +148,7 @@ describe("best-of-N relay dial", () => {
     const silent = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data: () => undefined } });
     const startedAt = performance.now();
     const outcome = await connectRelayClient({
+      dialMemory: createDialMemory(),
       relayUrl: "https://relay.example",
       hostId,
       createSocket: (url) =>
@@ -155,7 +164,12 @@ describe("best-of-N relay dial", () => {
     const relay = started(fakeRelay({ answersPing: () => true }));
     const dial = async (options: Partial<ClientConnectOptions>): Promise<number> => {
       const before = relay.accepted.length;
-      const link = await connectRelayClient({ relayUrl: "https://relay.example", hostId, ...options });
+      const link = await connectRelayClient({
+        dialMemory: createDialMemory(),
+        relayUrl: "https://relay.example",
+        hostId,
+        ...options,
+      });
       const closed = closeCodeOf(link);
       link.close();
       await closed;
@@ -174,6 +188,7 @@ describe("best-of-N relay dial", () => {
     const relay = started(fakeRelay({}));
     const cancelled = new AbortController();
     const dialing = connectRelayClient({
+      dialMemory: createDialMemory(),
       relayUrl: "https://relay.example",
       hostId,
       createSocket: relay.redirect,
@@ -183,5 +198,61 @@ describe("best-of-N relay dial", () => {
     cancelled.abort(new Error("the person changed the settings"));
     expect(String(await dialing)).toBe("Error: the person changed the settings");
     expect(await Promise.all(relay.accepted.map(({ closed }) => closed))).toEqual([1000, 1000, 1000]);
+  });
+});
+
+/** One dial through the fake relay with `memory`; `refusePort` fails at once, as a refused connect does. */
+const dialWith = async (relay: FakeRelay, memory: ReturnType<typeof createDialMemory>, refusePort?: string) => {
+  const ports: string[] = [];
+  const link = await connectRelayClient({
+    dialMemory: memory,
+    relayUrl: "https://relay.example",
+    hostId,
+    createSocket: (url) => {
+      const port = new URL(url).port;
+      ports.push(port);
+      // A port this network cannot reach: the socket fails at once, as a refused connect does.
+      return port === refusePort ? new WebSocket("ws://127.0.0.1:1") : relay.redirect(url);
+    },
+  });
+  const closed = closeCodeOf(link);
+  link.close();
+  await closed;
+  return ports;
+};
+
+describe("a dial that remembers the last winner on this network", () => {
+  test("the next dial opens one socket, on the port that won", async () => {
+    const relay = started(fakeRelay({ answersPing: () => true }));
+    const memory = createDialMemory();
+    const first = await dialWith(relay, memory);
+    expect(first).toEqual(["", "8443", "2053"]);
+    const second = await dialWith(relay, memory);
+    expect(second).toHaveLength(1);
+    expect(first).toContain(second[0] ?? "none");
+  });
+
+  test("a remembered port that fails races all of them in the same attempt", async () => {
+    const relay = started(fakeRelay({ answersPing: () => true }));
+    const memory = createDialMemory();
+    await dialWith(relay, memory);
+    const winner = (await dialWith(relay, memory))[0] ?? "";
+    expect(memory.takeFallbacks()).toBe(0);
+    const fallback = await dialWith(relay, memory, winner);
+    expect(memory.takeFallbacks()).toBe(1);
+    expect(fallback.slice(0, 1)).toEqual([winner]);
+    expect(fallback.slice(1).toSorted()).toEqual(["", "2053", "8443"]);
+  });
+
+  test("a network change, or a winner a day old, races again", async () => {
+    const relay = started(fakeRelay({ answersPing: () => true }));
+    let now = 0;
+    const memory = createDialMemory(() => now);
+    await dialWith(relay, memory);
+    memory.networkChanged();
+    expect(await dialWith(relay, memory)).toHaveLength(3);
+    expect(await dialWith(relay, memory)).toHaveLength(1);
+    now += DIAL_MEMORY_MAX_AGE_MS;
+    expect(await dialWith(relay, memory)).toHaveLength(3);
   });
 });

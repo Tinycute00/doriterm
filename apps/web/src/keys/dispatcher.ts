@@ -1,4 +1,5 @@
-import { createContext, useContext, useEffect, useMemo, useRef } from "react";
+import { useCommittedRef } from "@doriface/ui";
+import { createContext, useContext, useEffect, useMemo } from "react";
 import { browserKeyAt } from "../browser/browser-keys.ts";
 import { type FeatureEntry, withFeatureEntry } from "../telemetry/feature-entry.ts";
 import { actionFor, type Scope } from "./actions.ts";
@@ -56,18 +57,15 @@ export function runAction(id: string, entry?: FeatureEntry): boolean {
 export const ActionsPaused = createContext(false);
 
 export function useActionHandler(scope: Scope, handler: ActionHandler): void {
-  const latest = useRef(handler);
-  latest.current = handler;
-  const paused = useRef(false);
-  paused.current = useContext(ActionsPaused);
+  const latest = useCommittedRef({ handler, paused: useContext(ActionsPaused) });
   useEffect(() => {
     const entry: ActionHandler = (action, programReceives = true) =>
-      !paused.current && latest.current(action, programReceives);
+      !latest.current.paused && latest.current.handler(action, programReceives);
     handlers[scope].add(entry);
     return () => {
       handlers[scope].delete(entry);
     };
-  }, [scope]);
+  }, [scope, latest]);
 }
 
 function inTerminal(target: EventTarget | null): boolean {

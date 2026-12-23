@@ -1,4 +1,14 @@
 import { type DirEntry, type DirList, TREE_LIMIT } from "@doriface/protocol";
+import type { ChangeStatus } from "@doriface/protocol/panels";
+
+export const MARK_WORDS: Readonly<Record<ChangeStatus, string>> = {
+  M: "modified",
+  A: "added",
+  D: "deleted",
+  R: "renamed",
+  U: "conflicted",
+  "?": "untracked",
+};
 
 /** One folder of the tree as read: its entries, or why it could not be read. */
 export type FolderRead =

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
-import { act } from "react";
+import { act, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { PluginListenerHandle } from "@capacitor/core";
 import type { NativePushPlugin, NoticeTap } from "../native/shell.ts";
@@ -104,4 +104,22 @@ test("a launch notice its pane takes in a render before the start decides still 
   expect(
     placeStart({ atBareList: true, landedHere: true, launchPending: false, remembered: "/spaces/s1", noticePending }),
   ).toBe("stay");
+});
+
+test("one pending tap asks for its pane once when StrictMode replays the mount", async () => {
+  const request = spyOn(pushChannel, "requestOnce").mockResolvedValue({ t: "notice", terminal: "t9", kind: "input" });
+  const open = mock((_address: string) => undefined);
+  listenForNotices(() => undefined);
+  worker.dispatchEvent(
+    new MessageEvent("message", { data: { type: "doriface-notice", url: `/?notice=${NOTICE}&host=h` } }),
+  );
+  await act(async () => {
+    root.render(
+      <StrictMode>
+        <NoticeOpen open={open} />
+      </StrictMode>,
+    );
+  });
+  expect(request.mock.calls).toEqual([[{ t: "notice", id: NOTICE }]]);
+  expect(open.mock.calls).toEqual([["t9"]]);
 });

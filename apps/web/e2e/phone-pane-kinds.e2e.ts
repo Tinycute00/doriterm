@@ -123,3 +123,25 @@ for (const kind of KINDS) {
     await expect(page.getByRole("heading", { level: 1, name: "kinds", exact: true })).toBeVisible();
   });
 }
+
+const setPaneOrder = (children: readonly Block[]) =>
+  setCoreDoc(LAYOUT_DOC, {
+    spaces: [{ folder: "/tmp", id: "spc-kinds", name: "kinds", tabs: [tab("tb-two", "Two", children)] }],
+  });
+
+test("a reordered tab map keeps each preview button with its pane", async ({ page }) => {
+  const devices = block("p-devices", { mod: "doriterm.devices" });
+  const sessions = block("p-sessions", { mod: "doriterm.sessions" });
+  setPaneOrder([devices, sessions]);
+  await page.goto("/?v=spaces&s=space%3Aspc-kinds");
+  const panels = page.locator("[data-tab-map] [data-panel-cell]");
+  await expect(panels.first()).toHaveAttribute("data-panel-cell", "p-devices", { timeout: 15_000 });
+  const original = await panels.first().evaluateHandle((button) => button);
+  try {
+    setPaneOrder([sessions, devices]);
+    await expect(panels.last()).toHaveAttribute("data-panel-cell", "p-devices");
+    expect(await panels.last().evaluate((button, before) => button === before, original)).toBe(true);
+  } finally {
+    await original.dispose();
+  }
+});

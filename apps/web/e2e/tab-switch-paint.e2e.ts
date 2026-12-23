@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
 import { routeHcSocket } from "./hc-socket.ts";
+import { tabOf } from "./tab-strip.ts";
 
 // The service worker reloads the page once it takes control; only pwa.e2e.ts tests it.
 test.use({ serviceWorkers: "block" });
@@ -87,8 +88,11 @@ test("switching back to a tab draws the output it gathered while hidden at once,
     writeFileSync(go, "");
     await expect.poll(() => existsSync(done), { timeout: 30_000 }).toBe(true);
 
+    // The workspace can already have a tab before the two we opened (#4065).
+    const address = (await first.getAttribute("data-terminal")) ?? "";
+    const tab = await tabOf(page, address);
     await startVisibleLineSampler(first);
-    await page.getByRole("tablist", { name: "Tabs" }).getByRole("tab").first().click();
+    await tab.click();
     await expect(first).toBeVisible();
     // Sixty painted frames after it shows: a switch that paints in steps, or a resize its program answers, shows by then.
     await expect

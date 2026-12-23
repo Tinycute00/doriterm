@@ -1,10 +1,8 @@
 import type { HcConnection } from "@doriface/client";
 import { WaitingKeysCard } from "@doriface/ui";
-import { useState, useSyncExternalStore } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import { mirroredScreen, onMirroredScreen } from "../terminal/mirrored-screens.ts";
-import { latestPress, promptLine, WAITING_KEYS } from "./waiting-keys.ts";
-
-const nothing = () => () => undefined;
+import { latestPress, promptStore, WAITING_KEYS } from "./waiting-keys.ts";
 
 /** The waiting agent's prompt line on the page's screen, kept current as output lands. */
 function usePromptLine(address: string): string | undefined {
@@ -12,9 +10,8 @@ function usePromptLine(address: string): string | undefined {
     (changed) => onMirroredScreen(address, changed),
     () => mirroredScreen(address),
   );
-  return useSyncExternalStore(screen?.onWritten ?? nothing, () =>
-    screen === undefined ? undefined : promptLine(screen.text(), screen.cursorRow()),
-  );
+  const prompt = useMemo(() => promptStore(screen), [screen]);
+  return useSyncExternalStore(prompt.subscribe, prompt.snapshot);
 }
 
 /**

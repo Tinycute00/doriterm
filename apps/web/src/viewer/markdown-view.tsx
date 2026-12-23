@@ -1,6 +1,6 @@
 import { File as PierreFile } from "@pierre/diffs";
 import { Spinner } from "@doriface/ui";
-import { type MouseEvent, useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CODE_CLASS, CODE_OPTIONS } from "../code/code-theme.ts";
 import { besideFile, isExternal, type ReadImage } from "./markdown-links.ts";
 import { fenceLanguage, renderMarkdown } from "./markdown-render.ts";
@@ -46,31 +46,45 @@ function highlightFences(root: HTMLElement): readonly PierreFile<undefined, unde
   });
 }
 
+function showImage(image: HTMLImageElement, blob: Blob): () => void {
+  const url = URL.createObjectURL(blob);
+  image.src = url;
+  return () => URL.revokeObjectURL(url);
+}
+
 /** Images beside the file, read from its machine; a web image loads as the page would. */
-function loadImages(root: HTMLElement, path: string, readImage: ReadImage, shown: () => boolean): () => void {
-  const urls: string[] = [];
+function loadImages(root: HTMLElement, path: string, readImage: ReadImage): () => void {
+  const releases: (() => void)[] = [];
+  let shown = true;
   for (const image of root.querySelectorAll("img")) {
     const src = image.getAttribute("src");
     if (src === null || src === "" || isExternal(src)) continue;
     image.removeAttribute("src");
+    const file = besideFile(path, src);
+    if (file === null) continue;
     const show = async (): Promise<void> => {
-      const url = await readImage(besideFile(path, src));
-      if (url === null) return;
-      if (!shown()) return URL.revokeObjectURL(url);
-      urls.push(url);
-      image.src = url;
+      let blob: Blob | null;
+      try {
+        blob = await readImage(file);
+      } catch (error) {
+        if (shown) image.title = error instanceof Error ? error.message : "Image unavailable";
+        return;
+      }
+      if (shown && blob !== null) releases.push(showImage(image, blob));
     };
     void show();
   }
-  return () => urls.forEach((url) => URL.revokeObjectURL(url));
+  return () => {
+    shown = false;
+    releases.forEach((release) => release());
+  };
 }
 
 /** A link inside the preview never moves the app: a web or mail link opens outside it, a file link does nothing yet. */
-function onLink(event: MouseEvent<HTMLDivElement>): void {
-  if (!(event.target instanceof Element)) return;
-  const link = event.target.closest("a");
-  if (link === null) return;
+function onLink(event: MouseEvent): void {
   event.preventDefault();
+  const link = event.currentTarget;
+  if (!(link instanceof Element)) return;
   const href = link.getAttribute("href") ?? "";
   if (isExternal(href)) window.open(href, "_blank", "noopener,noreferrer");
 }
@@ -98,14 +112,18 @@ export default function MarkdownView({
     };
   }, [text]);
   const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (html === null) return;
+    const links = ref.current?.querySelectorAll("a");
+    links?.forEach((link) => link.addEventListener("click", onLink));
+    return () => links?.forEach((link) => link.removeEventListener("click", onLink));
+  }, [html]);
   useEffect(() => {
     const root = ref.current;
     if (root === null || html === null) return;
-    let shown = true;
     const views = highlightFences(root);
-    const release = loadImages(root, path, readImage, () => shown);
+    const release = loadImages(root, path, readImage);
     return () => {
-      shown = false;
       views.forEach((view) => view.cleanUp());
       release();
     };
@@ -123,7 +141,6 @@ export default function MarkdownView({
         ref={ref}
         className="dt-markdown"
         data-full-width={fullWidth ? "" : undefined}
-        onClick={onLink}
         dangerouslySetInnerHTML={{ __html: html }}
       />
     </div>

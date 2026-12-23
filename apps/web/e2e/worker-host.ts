@@ -4,6 +4,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { dirname } from "node:path";
 import { E2E_LAYOUT_PORT, E2E_SLOT, E2E_WEB_PORT, hostEnvOf, hostPortOf } from "./config.ts";
+import { HOST_BLOCK } from "./port-block.ts";
 import { coresLeftUnder } from "./core-processes.ts";
 import { readSavedEnv, readSavedEnvIfWhole } from "./saved-env.ts";
 import { beginWorker, endWorker, WHERE } from "./terminal-guard.ts";
@@ -98,6 +99,9 @@ async function previousGone(envFile: string): Promise<void> {
 /** Starts this worker's e2e host and resolves once it answers; the returned stop ends it, core included. */
 export async function startWorkerHost(): Promise<() => Promise<void>> {
   // The host reads its port from E2E_HOST_PORT; without a worker slot of its own it takes that port as is.
+  if (E2E_SLOT >= HOST_BLOCK) {
+    throw new Error(`worker ${E2E_SLOT} is outside this run's host port block. Use --workers=${HOST_BLOCK} or fewer.`);
+  }
   const port = hostPortOf(E2E_SLOT);
   if (port === E2E_LAYOUT_PORT || port === E2E_WEB_PORT) {
     throw new Error(

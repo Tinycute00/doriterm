@@ -100,10 +100,10 @@ for (const { width, use } of WIDTHS) {
       await openKeyBar(page);
       await page.getByRole("button", { name: "Reorder Control", exact: true }).focus();
       await page.keyboard.press("Enter");
-      await expect(page.locator('p[aria-live="polite"]')).toContainText("Control picked up");
+      await expect(inTheBar(page).locator('p[aria-live="polite"]')).toContainText("Control picked up");
       await page.keyboard.press("ArrowUp");
       await page.keyboard.press("Enter");
-      await expect(page.locator('p[aria-live="polite"]')).toContainText("Control dropped at position 1 of 9");
+      await expect(inTheBar(page).locator('p[aria-live="polite"]')).toContainText("Control dropped at position 1 of 9");
       expect((await order(page)).slice(0, 2)).toEqual(["ctrl", "esc"]);
       expect((await barNames(hero(page))).slice(0, 2)).toEqual(["Control", "Escape"]);
     });

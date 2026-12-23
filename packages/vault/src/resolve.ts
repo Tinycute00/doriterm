@@ -28,7 +28,15 @@ export function resolveVault(doc: VaultDoc, ctx: VaultContext): ResolvedVault {
   const devices = new Map<string, DeviceBody>();
   for (const [signPub, record] of Object.entries(doc.devices)) {
     const body = readDevice(record, ctx.mesh);
-    if (body !== undefined && body.signPub === signPub && ctx.members.has(signPub)) devices.set(signPub, body);
+    if (body === undefined || body.signPub !== signPub || !ctx.members.has(signPub)) continue;
+    // A member's vault key is the one this device pinned; another one only waits for a desktop's confirmation (#2828).
+    if (signPub === ctx.self.signPub) {
+      devices.set(signPub, body);
+      continue;
+    }
+    const recipient = ctx.pins.pinned(signPub, body.recipient);
+    ctx.pins.propose(signPub, body.recipient);
+    devices.set(signPub, recipient === body.recipient ? body : { ...body, recipient });
   }
   let tier: (TierBody & { readonly id: string }) | undefined;
   let highestGen = 0;

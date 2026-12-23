@@ -18,13 +18,22 @@ export interface SkillSite {
 
 const sha256 = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 
+/** What the host leaves out when it installs the skill (DEV_ONLY in apps/host/src/skill/bundle-macro.ts): the SDK's
+ * tests, evals and development tools stay in the repository, so the download is the skill an agent gets installed. */
+const DEV_ONLY = /^(?:evals\/|scripts\/(?:tests|tools|lint|node_modules)\/)/;
+
+/** The skill's manual, which the page renders: SKILL.md and its references, not the Markdown inside the SDK. */
+const isManual = (path: string): boolean => path === "SKILL.md" || /^references\/[^/]+\.md$/.test(path);
+
 function walk(root: string, dir: string, into: { path: string; bytes: Uint8Array }[]): void {
   for (const name of readdirSync(dir).toSorted()) {
     const path = join(dir, name);
     const info = lstatSync(path);
     if (!info.isDirectory() && !info.isFile()) throw new Error(`Unexpected skill entry: ${relative(root, path)}`);
-    if (info.isDirectory()) walk(root, path, into);
-    else into.push({ path: relative(root, path).split(sep).join("/"), bytes: readFileSync(path) });
+    const shown = relative(root, path).split(sep).join("/");
+    if (info.isDirectory()) {
+      if (!DEV_ONLY.test(`${shown}/`)) walk(root, path, into);
+    } else if (!DEV_ONLY.test(shown)) into.push({ path: shown, bytes: readFileSync(path) });
   }
 }
 
@@ -61,7 +70,7 @@ export function skillPage(template: string, site: SkillSite): string {
       .find((line) => line.endsWith(`  ${ARCHIVE}`))
       ?.split(" ")[0] ?? "";
   const sections = site.files
-    .filter((file) => file.path.endsWith(".md"))
+    .filter((file) => isManual(file.path))
     .map((file) => {
       const html = Bun.markdown.html(withoutFrontmatter(new TextDecoder().decode(file.bytes)));
       const raw = `/skill/${file.path.split("/").map(encodeURIComponent).join("/")}`;
@@ -73,7 +82,7 @@ export function skillPage(template: string, site: SkillSite): string {
           <h1 class="docs__title">The Doriterm skill <span class="soft">for your agents</span></h1>
           <p class="docs__lede">
             Give an agent this skill and it can run, read, message and wait on terminals, files and machines through
-            Doriterm, with the <code>hc</code> CLI. Install it with <code>doriface-host skill install</code>, or download it here.
+            Doriterm, with the <code>hc</code> CLI or its TypeScript SDK. Install it with <code>doriface-host skill install</code>, or download it here.
           </p>
           <p><a href="/skill/${ARCHIVE}" download>Download ${ARCHIVE}</a></p>
           <p>SHA-256 <code>${archiveSum}</code>. Every file's checksum is in <a href="/skill/SHA256SUMS">SHA256SUMS</a>.</p>

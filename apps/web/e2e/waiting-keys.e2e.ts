@@ -13,9 +13,10 @@ test.use({ serviceWorkers: "block" });
 const osc = (fields: string) => `printf '\\033]7501;${fields}\\033\\\\'`;
 
 /** Asks "Continue?" as a blocked agent, then prints the line it read (cat -v) as working. */
-function startWaiting(name: string, app: string): string {
+function startWaiting(name: string, app: string, generic = false): string {
   const script = [
-    osc(`state=blocked:kind=permission:app=${app}`),
+    osc(generic ? `state=blocked:app=${app}` : `state=blocked:kind=permission:app=${app}`),
+    ...(generic ? ["seq 1 100"] : []),
     "printf 'Continue? [Y/n] '",
     "IFS= read -r line",
     osc(`state=working:app=${app}`),
@@ -28,6 +29,27 @@ function startWaiting(name: string, app: string): string {
 }
 
 const strip = (page: Page) => page.getByRole("group", { name: "Answer the waiting agent" });
+
+test("desktop: generic blocked output leaves the whole grid visible and accepts hardware input", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const address = startWaiting("blocked-output", "demo-agent", true);
+  try {
+    await page.goto("/");
+    await agentRow(page, "blocked-output", false).click({ timeout: 20_000 });
+    const output = page.locator(`[data-terminal="${address}"]`);
+    await expect(output).toContainText("Continue?", { timeout: 15_000 });
+    await expect(page.locator(`[data-approval-live="${address}"]`)).toHaveText(WAITING_ANNOUNCEMENT);
+    await expect(strip(page)).toHaveCount(0);
+    await expect(page.locator("[data-held-grid]")).toHaveCount(0);
+    expect(await output.evaluate((element) => element.style.marginTop)).toBe("");
+    await output.locator("textarea").focus();
+    await page.keyboard.type("yes");
+    await page.keyboard.press("Enter");
+    await expect(output).toContainText("got:yes");
+  } finally {
+    endAgent("host", address);
+  }
+});
 
 test("desktop: Esc, an arrow and Enter reach the waiting agent, and the strip goes once it moves on", async ({
   page,
@@ -71,7 +93,7 @@ test.describe("phone", () => {
   test.use(PHONE);
 
   test("one tap of Enter answers, with the keyboard down and 44 pt keys", async ({ page }) => {
-    const address = startWaiting("asker-phone", "demo-agent");
+    const address = startWaiting("asker-phone", "demo-agent", true);
     try {
       await page.goto("/");
       await agentRow(page, "asker-phone", false).click({ timeout: 20_000 });

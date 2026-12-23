@@ -33,3 +33,4 @@ export type { Unsubscribe } from "./listeners.ts";
 export type { StreamClose } from "./stream-close.ts";
 export { TerminalStream, type TerminalSize } from "./terminal-stream.ts";
 export { POSITIONS_FEATURE, resumeOf, type Resume, type ResumeParams } from "./resume-position.ts";
+export { SIZE_CONTROL_FEATURE, type SizeControlParams } from "./size-control.ts";

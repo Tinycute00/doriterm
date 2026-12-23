@@ -1,5 +1,6 @@
 import { moveTab as moveDocTab } from "@doriface/protocol/layout";
-import { useCallback, useRef, useState } from "react";
+import { useCommittedRef } from "@doriface/ui";
+import { useCallback, useState } from "react";
 import type { LayoutTab } from "./layout-model.ts";
 import { moveTabTo, type TabMove } from "./tab-order.ts";
 import type { DropTarget } from "./use-drop-pane.ts";
@@ -13,8 +14,7 @@ export function useTabMoves(
   layoutOf: (machine: string | null) => DropTarget | undefined,
 ): { readonly moveTab: (key: string, to: number) => void; readonly lastMove: TabMove | null } {
   const [lastMove, setLastMove] = useState<TabMove | null>(null);
-  const shown = useRef(tabs);
-  shown.current = tabs;
+  const shown = useCommittedRef(tabs);
   const moveTab = useCallback(
     (key: string, to: number): void => {
       const tab = shown.current.find((each) => each.key === key);
@@ -31,7 +31,7 @@ export function useTabMoves(
           return moved;
         });
     },
-    [layoutOf],
+    [layoutOf, shown],
   );
   return { moveTab, lastMove };
 }

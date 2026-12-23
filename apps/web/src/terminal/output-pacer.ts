@@ -216,7 +216,7 @@ export class OutputPacer {
     this.#visible = visible;
     this.#cancel?.();
     this.#cancel = null;
-    if (visible && !this.#hidden) this.#flush(Infinity);
+    if (visible && !this.#hidden) this.#drain();
     this.#schedule();
   }
 
@@ -230,7 +230,7 @@ export class OutputPacer {
     this.#hidden = hidden;
     this.#cancel?.();
     this.#cancel = null;
-    if (!hidden && this.#visible) this.#flush(Infinity);
+    if (!hidden && this.#visible) this.#drain();
     if (!hidden) this.#startCatchUp();
     this.#schedule();
   }
@@ -271,7 +271,7 @@ export class OutputPacer {
     if (this.#queue.length === 0) return;
     this.#cancel?.();
     this.#cancel = null;
-    this.#flush(Infinity);
+    this.#drain();
   }
 
   drop(): void {
@@ -317,7 +317,7 @@ export class OutputPacer {
     if (this.#hidden) {
       this.#cancel = this.#timer(() => {
         this.#cancel = null;
-        this.#flush(Infinity);
+        this.#drain();
         this.#schedule();
       }, HIDDEN_DRAIN_MS);
       return;
@@ -335,6 +335,17 @@ export class OutputPacer {
     let size = 0;
     for (const pending of this.#queue) size += pending.bytes.byteLength;
     return size;
+  }
+
+  /**
+   * An ordered resize ends a write batch, even with an unlimited byte budget.
+   * Apply each pending resize between its batches in this same turn so the
+   * first paint after a restore shows the final grid (#4337).
+   */
+  #drain(): void {
+    do {
+      this.#flush(Infinity);
+    } while (this.#queue[0]?.step !== undefined);
   }
 
   /**

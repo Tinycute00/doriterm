@@ -24,35 +24,44 @@ export interface ShortcutFieldProps {
   readonly className?: string;
 }
 
+const NO_KEYS: readonly string[] = [];
+
+function shortcutLabel({ action, keys, state = "idle", pending = NO_KEYS, conflictWith }: ShortcutFieldProps): string {
+  switch (state) {
+    case "idle":
+      return `${action}: ${keys.join(" ")}. Record a new shortcut`;
+    case "recording":
+      return `${action}: recording, press the new keys`;
+    case "conflict":
+      return `${action}: ${pending.join(" ")} is already used by ${conflictWith ?? "another action"}`;
+  }
+}
+
 /**
  * A key binding you can re-record. Idle shows the chips as a button that starts recording;
  * recording says so in words; a conflict names the other action and asks before taking its keys.
  */
-export function ShortcutField({
-  action,
-  keys,
-  state = "idle",
-  pending = [],
-  conflictWith,
-  modified = false,
-  onRecord,
-  onCancel,
-  onReplace,
-  onReset,
-  className,
-}: ShortcutFieldProps) {
+export function ShortcutField(props: ShortcutFieldProps) {
+  const {
+    action,
+    keys,
+    state = "idle",
+    pending = NO_KEYS,
+    conflictWith,
+    modified = false,
+    onRecord,
+    onCancel,
+    onReplace,
+    onReset,
+    className,
+  } = props;
+  const displayed = state === "idle" ? keys : pending;
   return (
     <div className={cn("flex flex-col items-end gap-2", className)}>
       <div className="flex items-center gap-1">
         <button
           type="button"
-          aria-label={
-            {
-              idle: `${action}: ${keys.join(" ")}. Record a new shortcut`,
-              recording: `${action}: recording, press the new keys`,
-              conflict: `${action}: ${pending.join(" ")} is already used by ${conflictWith ?? "another action"}`,
-            }[state]
-          }
+          aria-label={shortcutLabel(props)}
           aria-disabled={state === "idle" ? undefined : true}
           onClick={state === "idle" ? onRecord : undefined}
           className={cn(
@@ -60,9 +69,11 @@ export function ShortcutField({
             state === "idle" ? "border-input hover:bg-hover" : "border-ring bg-surface text-foreground",
           )}
         >
-          {state === "idle" ? <Kbd keys={keys} persistent /> : null}
-          {state !== "idle" && pending.length === 0 ? <span className="text-muted-foreground">Press keys…</span> : null}
-          {state !== "idle" && pending.length > 0 ? <Kbd keys={pending} persistent /> : null}
+          {state !== "idle" && displayed.length === 0 ? (
+            <span className="text-muted-foreground">Press keys…</span>
+          ) : (
+            <Kbd keys={displayed} persistent />
+          )}
         </button>
         <span role="status" className="sr-only">
           {state === "recording" ? "Press keys…" : ""}

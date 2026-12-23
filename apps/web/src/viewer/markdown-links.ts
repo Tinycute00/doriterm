@@ -1,7 +1,7 @@
 import type { ReadRoot } from "@doriface/protocol";
 
-/** An image a Markdown file points at, read from the file's machine as an object URL; null when it can't be read. */
-export type ReadImage = (path: string) => Promise<string | null>;
+/** An image a Markdown file points at, read from the file's machine as a blob; null when it can't be read. */
+export type ReadImage = (path: string) => Promise<Blob | null>;
 
 export const isMarkdown = (path: string): boolean => /\.(md|markdown|mdx)$/i.test(path);
 
@@ -12,8 +12,14 @@ export const isExternal = (href: string): boolean => /^(https?:|mailto:)/i.test(
  * The path `href` names, read from the folder of the Markdown file at `file`, as that file's machine spells paths
  * (absolute, or under `~/`). A query or fragment is not part of the file.
  */
-export function besideFile(file: string, href: string): string {
-  const target = decodeURI(href.replace(/[?#].*$/, ""));
+export function besideFile(file: string, href: string): string | null {
+  let target: string;
+  try {
+    target = decodeURI(href.replace(/[?#].*$/, ""));
+  } catch (error) {
+    if (error instanceof URIError) return null;
+    throw error;
+  }
   const absolute = target.startsWith("/");
   const parts = absolute ? [] : file.split("/").slice(0, -1);
   for (const part of target.split("/")) {

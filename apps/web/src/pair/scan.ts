@@ -145,31 +145,35 @@ export interface PollOptions {
 export async function pollForCode(read: () => Promise<string | undefined>, options: PollOptions = {}): Promise<string> {
   const everyMs = options.everyMs ?? 250;
   const deadline = Date.now() + (options.timeoutMs ?? 90_000);
-  return new Promise<string>((resolve, reject) => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const stopBecause = (failure: ScanFailure, reason: string): void => {
-      if (timer !== undefined) clearTimeout(timer);
-      reject(new ScanError(failure, reason));
-    };
-    const tick = async (): Promise<void> => {
-      if (options.signal?.aborted === true) return stopBecause("stopped", "The scan was stopped.");
-      let text: string | undefined;
-      try {
-        text = await read();
-      } catch (cause) {
-        return stopBecause("decode", cause instanceof Error ? cause.message : String(cause));
-      }
-      if (text !== undefined) {
-        if (timer !== undefined) clearTimeout(timer);
-        return resolve(text);
-      }
-      if (Date.now() > deadline) {
-        return stopBecause("timeout", "No QR code was read. Move closer, or open the invite link instead.");
-      }
-      timer = setTimeout(() => void tick(), everyMs);
-    };
+  const { signal } = options;
+  const result = Promise.withResolvers<string>();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const stop = (): void => result.reject(new ScanError("stopped", "The scan was stopped."));
+  const tick = async (): Promise<void> => {
+    if (signal?.aborted) return stop();
+    let text: string | undefined;
+    try {
+      text = await read();
+    } catch (cause) {
+      return result.reject(new ScanError("decode", cause instanceof Error ? cause.message : String(cause)));
+    }
+    if (signal?.aborted) return;
+    if (text !== undefined) return result.resolve(text);
+    if (Date.now() > deadline) {
+      return result.reject(
+        new ScanError("timeout", "No QR code was read. Move closer, or open the invite link instead."),
+      );
+    }
+    timer = setTimeout(() => void tick(), everyMs);
+  };
+  signal?.addEventListener("abort", stop, { once: true });
+  try {
     void tick();
-  });
+    return await result.promise;
+  } finally {
+    signal?.removeEventListener("abort", stop);
+    clearTimeout(timer);
+  }
 }
 
 export interface StartScanOptions {
@@ -193,12 +197,17 @@ export async function startScan(options: StartScanOptions): Promise<string> {
     handles.stop();
     throw new ScanError("stopped", "The scan was stopped.");
   }
-  element.srcObject = handles.stream;
+  const { signal } = options;
+  const stopped = Promise.withResolvers<never>();
+  const stop = (): void => stopped.reject(new ScanError("stopped", "The scan was stopped."));
+  signal.addEventListener("abort", stop, { once: true });
   try {
-    await element.play();
-    return await read(element, { signal: options.signal });
+    element.srcObject = handles.stream;
+    await Promise.race([element.play(), stopped.promise]);
+    return await Promise.race([read(element, { signal }), stopped.promise]);
   } finally {
+    signal.removeEventListener("abort", stop);
     handles.stop();
-    element.srcObject = null;
+    if (element.srcObject === handles.stream) element.srcObject = null;
   }
 }

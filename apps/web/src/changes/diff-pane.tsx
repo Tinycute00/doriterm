@@ -189,6 +189,8 @@ export function DiffPaneView(props: {
           ) : null}
           <div
             data-slot="diff-body"
+            role="region"
+            aria-label={`Changed lines in ${path}`}
             tabIndex={0}
             className="flex min-h-0 flex-1 flex-col py-2 outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
           >

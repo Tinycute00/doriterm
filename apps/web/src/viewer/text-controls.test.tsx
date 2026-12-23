@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { FullWidthToggle, MarkdownModes, ViewerModesInMenu } from "./text-controls.tsx";
-import { ViewerNamesFile } from "./viewer-header.tsx";
+import { FullWidthToggle, MarkdownModes } from "./text-controls.tsx";
+import { ViewerModesInMenu, ViewerNamesFile } from "./viewer-context.ts";
 
 const modes = (phone: boolean, named = true): string =>
   renderToStaticMarkup(

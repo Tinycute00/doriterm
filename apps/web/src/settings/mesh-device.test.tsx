@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
-import { HcConnection } from "@doriface/client";
+import type { HcConnection } from "@doriface/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { FakeCore } from "../../../../packages/client/src/testing/fake-core.ts";
-import { HELLO_REPLY_LINE } from "../../../../packages/client/src/testing/fixtures.ts";
+import { openMemberConnection } from "./member.test-support.ts";
 import type { MemberEntry } from "../connection/mesh-connections.ts";
+import { MemberConnections } from "./members-section.tsx";
 import { MeshDevice, MeshMachineList } from "./mesh-device.tsx";
 
 const entries: readonly MemberEntry[] = [
@@ -98,16 +98,42 @@ const rowOf = (entry: MemberEntry): string =>
   renderToStaticMarkup(<MeshMachineList entries={[entry]} ownComputer={undefined} retry={() => {}} />);
 
 test("a member whose session is being carried on reads Reconnecting, as the status bar does, not Online (#2421)", async () => {
-  const core = new FakeCore();
-  const opening = HcConnection.open(core.client);
-  await core.waitHello();
-  core.push(`${HELLO_REPLY_LINE}\n`);
-  const connection = await opening;
+  const connection = await openMemberConnection();
   try {
     const carriedOn = rowOf(openMember("Gamma", true, connection));
     expect(carriedOn).toContain("Reconnecting · Relay");
     expect(carriedOn).not.toContain("Online");
     expect(rowOf(openMember("Delta", false, connection))).toContain("Online · Relay");
+  } finally {
+    connection.close();
+  }
+});
+
+const connections = (entry: MemberEntry) =>
+  renderToStaticMarkup(<MemberConnections members={[entry]} selectedHostId="studio" />);
+
+test("Machines and Connections show the reconnect reason only after the first failed dial", async () => {
+  const connection = await openMemberConnection();
+  try {
+    const member = openMember("Studio", true, connection);
+    const failed: MemberEntry = {
+      ...member,
+      state: {
+        phase: "open",
+        path: "relay",
+        connection,
+        resuming: true,
+        resumeFailure: Object.assign(new Error("private detail"), { code: 4404 }),
+      },
+    };
+    for (const render of [rowOf, connections]) {
+      const reason = "Check that its computer is awake and doriface-host is running.";
+      expect(render(member)).not.toContain(reason);
+      const message = render(failed);
+      expect(message).toContain("Reconnecting");
+      expect(message).toContain(reason);
+      expect(message).not.toContain("private detail");
+    }
   } finally {
     connection.close();
   }

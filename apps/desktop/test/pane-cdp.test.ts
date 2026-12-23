@@ -117,3 +117,18 @@ test("revoking a grant while its listener is starting leaves no orphan server li
   expect(gateway.granted("tb/p1")).toBe(false);
   await gateway.stop();
 });
+
+test("revoking one opening pane leaves the shared listener only with its remaining owner", async () => {
+  const gateway = new PaneCdpGateway(() => fakeContents().contents);
+  try {
+    const first = gateway.grant("tb/p1", keyOf("one"));
+    const second = gateway.grant("tb/p2", keyOf("two"));
+    gateway.revoke("tb/p1");
+    await expect(first).rejects.toThrow("grant ended");
+    expect((await second).port).toBeGreaterThan(0);
+    expect(gateway.granted("tb/p1")).toBe(false);
+    expect(gateway.granted("tb/p2")).toBe(true);
+  } finally {
+    await gateway.stop();
+  }
+});

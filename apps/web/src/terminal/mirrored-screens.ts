@@ -4,7 +4,7 @@
  */
 export interface MirroredScreen {
   /** One line per row, as screenText reads the page's grid. */
-  readonly text: () => string;
+  readonly text: (firstRow?: number, endRow?: number) => string;
   /** The cursor's row on that screen, once the grid is up. */
   readonly cursorRow: () => number | undefined;
   /** Resolves once output this page has already received is written to the grid (at once when none waits). */

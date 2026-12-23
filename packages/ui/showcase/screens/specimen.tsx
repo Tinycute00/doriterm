@@ -39,10 +39,3 @@ export function Cell({
 export function Row({ children, className }: { readonly children: ReactNode; readonly className?: string }) {
   return <div className={cn("flex flex-wrap items-start gap-x-6 gap-y-4", className)}>{children}</div>;
 }
-
-export const FORCED = [
-  { label: "default", force: undefined },
-  { label: "hover", force: "hover" },
-  { label: "pressed", force: "active" },
-  { label: "focus-visible", force: "focus" },
-] as const;

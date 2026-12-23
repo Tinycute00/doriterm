@@ -9,14 +9,11 @@ import {
   type HeldMembership,
   LEGACY_KEY,
   type MeshRecord,
-  membershipOf,
+  legacyMembership,
   storedRecord,
   withMeshLock,
   writeRecord,
 } from "./membership-list.ts";
-
-export const legacyMembership = async (storage: KeyValueStore): Promise<BrowserMembership | undefined> =>
-  membershipOf(await storage.get(LEGACY_KEY));
 
 /** The public half of the default identity's stored signing key, in every form a release has stored it. */
 async function defaultSignPub(storage: KeyValueStore): Promise<string | undefined> {
@@ -70,8 +67,7 @@ async function reconcile(
  * Runs inside the mesh lock (`withMeshLock`): a migration racing a join could write the record back without the join.
  */
 export async function readRecord(storage: KeyValueStore): Promise<MeshRecord> {
-  const record = await storedRecord(storage);
-  const legacy = await legacyMembership(storage);
+  const [record, legacy] = await Promise.all([storedRecord(storage), legacyMembership(storage)]);
   if (legacy === undefined) return record;
   const taken = await reconcile(storage, record, legacy);
   if (taken === undefined) return record;

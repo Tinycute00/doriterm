@@ -133,3 +133,35 @@ test("the pairing page says the device is offline, and a lookup that cannot reac
   await expect(reason).toBeVisible({ timeout: 15_000 });
   await expect(reason).not.toContainText(/scan/i);
 });
+
+for (const [width, height] of [
+  [1440, 900],
+  [390, 844],
+  [320, 480],
+] as const) {
+  test(`the first connection title stays in place when the host fails at ${width}×${height} (#2420)`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    const held = Promise.withResolvers<() => Promise<void>>();
+    await page.routeWebSocket(`ws://127.0.0.1:${E2E_HOST_PORT}/v1/hc`, (socket) => {
+      held.resolve(() => socket.close({ code: 1011, reason: "host unreachable" }));
+    });
+    await page.clock.install({ time: CLOCK_START });
+    await page.clock.pauseAt(CLOCK_START + CLOCK_PAUSE_STEP_MS);
+    await page.goto("/");
+    await expect(page.locator("main")).toBeAttached();
+    await page.clock.runFor(1_000);
+    const connecting = page.getByRole("heading", { name: "Connecting to your host" });
+    await expect(connecting).toBeVisible();
+    await page.evaluate(() => document.fonts.ready.then(() => true));
+    const top = await connecting.evaluate((heading) => heading.getBoundingClientRect().top);
+    const fail = await held.promise;
+    await fail();
+    const failed = page.getByRole("heading", { name: "Cannot reach your host" });
+    await expect(failed).toBeVisible();
+    expect(await failed.evaluate((heading) => heading.getBoundingClientRect().top)).toBe(top);
+    await expect(page.getByRole("button", { name: "Try now" })).toBeInViewport();
+    await expect(page.getByRole("link", { name: "Open settings" })).toBeInViewport();
+  });
+}

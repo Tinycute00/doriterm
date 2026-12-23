@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import type { WTerm } from "@wterm/react";
 import { act, createElement, Fragment, type RefObject } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { type HoldSignal, useGridHold } from "./grid-hold.ts";
+import { type HoldSignal, registerGridHoldSignal, useGridHold } from "./grid-hold.ts";
 import type { HostSize } from "./host-size.ts";
 
 /**
@@ -57,16 +57,15 @@ test("a move reads the box and background of every terminal it holds before it p
   } as unknown as Element;
   const listeners = new Set<() => void>();
   let moving = false;
-  const signals: readonly HoldSignal[] = [
-    {
-      kind: "span",
-      active: () => moving,
-      subscribe: (listener) => {
-        listeners.add(listener);
-        return () => void listeners.delete(listener);
-      },
+  const signal: HoldSignal = {
+    kind: "span",
+    active: () => moving,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
     },
-  ];
+  };
+  const signals = [signal];
   const host = { hold() {}, release() {} } as unknown as HostSize;
   const stream = { current: null };
   const terminals = elements.map((element) => ({ element }) as unknown as WTerm);
@@ -82,6 +81,13 @@ test("a move reads the box and background of every terminal it holds before it p
     ),
   );
 
+  const removeShared = registerGridHoldSignal(signal);
+  try {
+    expect(listeners.size).toBe(3);
+  } finally {
+    removeShared();
+  }
+  expect(listeners.size).toBe(3);
   await act(async () => {
     moving = true;
     for (const listener of listeners) listener();
@@ -93,4 +99,7 @@ test("a move reads the box and background of every terminal it holds before it p
     ["400px", "300px"],
     ["400px", "300px"],
   ]);
+  await act(async () => root?.unmount());
+  root = null;
+  expect(listeners.size).toBe(0);
 });

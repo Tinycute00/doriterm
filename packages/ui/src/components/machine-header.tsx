@@ -12,8 +12,8 @@ export interface MachineHeaderProps {
   readonly state: string;
   /** Says the state in the blocked ink: offline or needs login. */
   readonly alarm?: boolean;
-  /** The tabs of the spaces listed under it: the sum of their rows' counts. */
-  readonly tabs: number;
+  /** The tabs of the spaces listed under it: the sum of their rows' counts; undefined (not read yet) shows no number. */
+  readonly tabs: number | undefined;
   /** Its spaces are folded away under the header. */
   readonly collapsed?: boolean;
   /**
@@ -91,33 +91,59 @@ export function MachineHeader({
               {state}
             </span>
             {/* At least one digit wide, so single digits keep their column, and as wide as more digits need (#878). */}
-            <span data-numeric aria-label={`${tabs} tabs`} className="min-w-4 shrink-0 text-right whitespace-nowrap">
+            <span
+              data-numeric
+              {...(tabs === undefined ? {} : { "aria-label": `${tabs} tabs` })}
+              className="min-w-4 shrink-0 text-right whitespace-nowrap"
+            >
               {tabs}
             </span>
           </>
         )}
       </button>
       {rail ? null : (
-        <IconButton
-          label={`New space on ${name}`}
-          icon={<Plus />}
-          disabled={!connected}
-          onClick={onNewSpace}
-          className="size-6 text-muted-foreground"
+        <MachineActions
+          name={name}
+          connected={connected}
+          alarm={alarm}
+          collapsed={collapsed}
+          onToggle={onToggle}
+          onNewSpace={onNewSpace}
         />
       )}
-      {rail ? null : (
-        <span
-          aria-hidden
-          data-machine-dot={connected ? "online" : "offline"}
-          className={cn(
-            // On a coarse pointer the dot keeps the buttons on its sides 20 px apart, so their 44 px hit areas do not meet.
-            "mx-1.5 size-1.5 shrink-0 rounded-full coarse:mx-2",
-            connected ? "bg-online" : alarm ? "bg-status-blocked" : "bg-status-unknown",
-          )}
-        />
-      )}
-      {rail ? null : onToggle === undefined ? (
+    </div>
+  );
+}
+
+function MachineActions({
+  name,
+  connected,
+  alarm,
+  collapsed,
+  onToggle,
+  onNewSpace,
+}: Pick<MachineHeaderProps, "name" | "connected" | "alarm" | "collapsed" | "onNewSpace"> & {
+  readonly onToggle: MachineHeaderProps["onToggle"];
+}) {
+  return (
+    <>
+      <IconButton
+        label={`New space on ${name}`}
+        icon={<Plus />}
+        disabled={!connected}
+        onClick={onNewSpace}
+        className="size-6 text-muted-foreground"
+      />
+      <span
+        aria-hidden
+        data-machine-dot={connected ? "online" : "offline"}
+        className={cn(
+          // On a coarse pointer the dot keeps the buttons on its sides 20 px apart, so their 44 px hit areas do not meet.
+          "mx-1.5 size-1.5 shrink-0 rounded-full coarse:mx-2",
+          connected ? "bg-online" : alarm ? "bg-status-blocked" : "bg-status-unknown",
+        )}
+      />
+      {onToggle === undefined ? (
         // A filter takes the toggle away (#850); its slot stays reserved so New space and the dot beside it do not move
         // by its width (#1158).
         <span aria-hidden className="mr-1 size-6 shrink-0" />
@@ -137,6 +163,6 @@ export function MachineHeader({
           className="mr-1 size-6 text-muted-foreground"
         />
       )}
-    </div>
+    </>
   );
 }

@@ -27,7 +27,13 @@ test("a split whose write another device beats on every retry keeps its new term
   await page.goto("/");
   await expect(paneOf(page, one)).toContainText("$", { timeout: 20_000 });
 
-  const writes = (): number => socket.sent().filter((frame) => frame.includes('"method":"doc.set"')).length;
+  // The split's own layout writes: the page also writes other documents (the machine order, #2531) whenever its
+  // machines settle, which may be before or after this point, so those and any earlier layout write are not counted.
+  const layoutWrites = (): number =>
+    socket.sent().filter((frame) => frame.includes('"method":"doc.set"') && frame.includes('"name":"herdr-app"'))
+      .length;
+  const before = layoutWrites();
+  const writes = (): number => layoutWrites() - before;
   let release = socket.hold("doc.set");
   /** Another device writes the layout between the split's read and its compare-and-set number `attempt`. */
   const beat = async (attempt: number): Promise<void> => {

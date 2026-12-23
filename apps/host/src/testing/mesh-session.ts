@@ -49,6 +49,7 @@ function socketPathState(socket: string): string {
   }
 }
 
+export const MESH_READY_MS = 15_000;
 const PROBE_MS = 50;
 
 function isErrno(error: unknown, code: string): boolean {
@@ -117,7 +118,7 @@ async function probe(socket: string, startup: Startup, done: () => boolean): Pro
  */
 export async function ownMeshSession(
   session: HcSession,
-  { readyWithinMs = 15_000 }: { readonly readyWithinMs?: number } = {},
+  { readyWithinMs = MESH_READY_MS }: { readonly readyWithinMs?: number } = {},
 ): Promise<HcSession> {
   const socket = session.env["HC_SOCKET"];
   if (socket === undefined) throw new Error("mesh session has no socket");

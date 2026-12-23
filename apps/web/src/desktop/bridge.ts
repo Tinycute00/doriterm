@@ -7,6 +7,7 @@ export interface LocalHostEndpoint {
   readonly token: string;
 }
 import type { KeyholderRequest } from "@doriface/vault";
+import type { VaultVouch } from "../vault/mesh-vault.ts";
 
 /** Why this computer's host did not start; `details` is its raw output, shown only on request. */
 export interface HostStartFailure {
@@ -19,6 +20,8 @@ export interface HostStartFailure {
   /** For `hc-binary-missing`: the folders the shell searched for hc after PATH, on this platform. */
   readonly searched?: readonly string[];
   readonly details: string;
+  /** For `already-running`: the device-offer link of the host already running as a service here (#2805). */
+  readonly offerLink?: string;
 }
 
 export class HostStartError extends Error {
@@ -50,6 +53,8 @@ function failureOf(value: unknown): HostStartFailure | undefined {
   const searched: unknown = Reflect.get(failure, "searched");
   const folders =
     Array.isArray(searched) && searched.every((dir): dir is string => typeof dir === "string") ? searched : undefined;
+  const offer: unknown = Reflect.get(failure, "offer");
+  const offerLink: unknown = typeof offer === "object" && offer !== null ? Reflect.get(offer, "link") : undefined;
   if (typeof code !== "string" || typeof message !== "string" || typeof details !== "string") return undefined;
   if (path === null || address === null || version === null) return undefined;
   return {
@@ -60,6 +65,7 @@ function failureOf(value: unknown): HostStartFailure | undefined {
     ...(address === undefined ? {} : { address }),
     ...(version === undefined ? {} : { version }),
     ...(folders === undefined ? {} : { searched: folders }),
+    ...(typeof offerLink === "string" ? { offerLink } : {}),
   };
 }
 
@@ -82,6 +88,37 @@ export interface DirectForwardBridge {
   forward(): Promise<ForwardedSocket>;
   /** Gives a capability up, so its late upgrade is refused instead of opening a socket. */
   cancel(url: string): Promise<boolean>;
+}
+
+export interface RemoteForwardBridge {
+  forward(
+    machine: string,
+    port: number,
+  ): Promise<{ readonly url: string; readonly localPort: number } | { readonly refused: string }>;
+  close(machine: string, localPort: number): Promise<boolean>;
+}
+
+export function remoteForwardBridge(scope: object = globalThis): RemoteForwardBridge | null {
+  const method = bridgeMethod("forwardLoopback", scope);
+  if (method === null) return null;
+  return {
+    forward: async (machine, port) => {
+      const answer: unknown = await method(machine, port);
+      if (
+        typeof answer === "object" &&
+        answer !== null &&
+        typeof Reflect.get(answer, "url") === "string" &&
+        typeof Reflect.get(answer, "localPort") === "number"
+      )
+        return { url: Reflect.get(answer, "url"), localPort: Reflect.get(answer, "localPort") };
+      const refused = typeof answer === "object" && answer !== null ? Reflect.get(answer, "refused") : undefined;
+      return { refused: typeof refused === "string" ? refused : "the desktop shell returned no forward" };
+    },
+    close: async (machine, localPort) => {
+      const close = bridgeMethod("closeLoopback", scope);
+      return close !== null && (await close(machine, localPort)) === true;
+    },
+  };
 }
 
 /** The shell's byte forwarder, or null outside the desktop app or in a build without it. */
@@ -189,6 +226,20 @@ export function setDesktopBackground(color: string, scope: object = globalThis):
     painted.catch((error: unknown) => console.error(`window background: ${String(error)}`));
 }
 
+/**
+ * Whether this window is drawn over a material (macOS vibrancy, Windows 11 Mica) whose opacity the page sets: the desktop
+ * shell offers setWindowOpacity only there, so elsewhere the setting would change nothing.
+ */
+export function desktopTakesWindowOpacity(scope: object = globalThis): boolean {
+  return bridgeMethod("setWindowOpacity", scope) !== null;
+}
+
+/** Hands the workspace's opacity (a whole percent) to a window over a material, which keeps it for the next launch too. */
+export function setDesktopWindowOpacity(opacity: number, scope: object = globalThis): void {
+  const taken = bridgeMethod("setWindowOpacity", scope)?.(opacity);
+  if (taken instanceof Promise) taken.catch((error: unknown) => console.error(`window opacity: ${String(error)}`));
+}
+
 /** Runs `open` with each pairing link fragment the desktop app hands over; does nothing outside the desktop app. */
 export function onDesktopPairingLink(open: (fragment: string) => void, scope: object = globalThis): void {
   bridgeMethod(
@@ -245,6 +296,19 @@ export function desktopKeyholderCall(
   return async (request) => Reflect.apply(call, holder, [request]);
 }
 
+/**
+ * The desktop app's vault context call (#2828): main checks the mesh records and vault document itself before it wraps a
+ * tier key to anyone. Null outside the desktop app, whose vault worker is as strong as its origin anyway.
+ */
+export function desktopVaultContext(scope: object = globalThis): ((input: VaultVouch) => Promise<void>) | null {
+  const bridge: unknown = Reflect.get(scope, "doriface");
+  const holder: unknown =
+    typeof bridge === "object" && bridge !== null ? Reflect.get(bridge, "vaultKeyholder") : undefined;
+  const call: unknown = typeof holder === "object" && holder !== null ? Reflect.get(holder, "context") : undefined;
+  if (typeof call !== "function") return null;
+  return async (input) => void (await Reflect.apply(call, holder, [input]));
+}
+
 export function desktopBridge(scope: object = globalThis): DesktopBridge | null {
   const bridge: unknown = Reflect.get(scope, "doriface");
   if (typeof bridge !== "object" || bridge === null) return null;
@@ -265,8 +329,14 @@ export function desktopBridge(scope: object = globalThis): DesktopBridge | null 
   };
 }
 
+/** Why Install herdr-core failed. `noBuild`: herdr-core has none for this app's Windows on ARM build (#4744). */
+export interface HcInstallFailure {
+  readonly error: string;
+  readonly noBuild?: true;
+}
+
 /** How Install herdr-core ended: the installed version, or the cause it failed with. */
-export type HcInstallOutcome = { readonly version: string } | { readonly error: string };
+export type HcInstallOutcome = { readonly version: string } | HcInstallFailure;
 
 /**
  * The shell's Install herdr-core (a verified download it installs for this user and keeps as the hc), or null when it
@@ -287,7 +357,9 @@ export function desktopHcInstaller(
       typeof installed === "object" && installed !== null ? Reflect.get(installed, "version") : undefined;
     const message: unknown = typeof failed === "object" && failed !== null ? Reflect.get(failed, "message") : undefined;
     if (typeof version === "string") return { version };
-    return { error: typeof message === "string" ? message : "the desktop app gave no answer" };
+    if (typeof message !== "string") return { error: "the desktop app gave no answer" };
+    const noBuild = typeof failed === "object" && failed !== null && Reflect.get(failed, "phase") === "target";
+    return noBuild ? { error: message, noBuild } : { error: message };
   };
 }
 

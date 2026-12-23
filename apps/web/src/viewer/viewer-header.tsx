@@ -1,8 +1,9 @@
+import { ViewerMachine, ViewerNamesFile } from "./viewer-context.ts";
 import type { ChangeStatus } from "@doriface/protocol/panels";
 import { Badge } from "@doriface/ui";
 import { FileImage, FileText, type LucideIcon } from "lucide-react";
-import { createContext, useContext, type ReactNode } from "react";
-import { MARK_WORDS } from "../files/file-tree-view.tsx";
+import { useContext, type ReactNode } from "react";
+import { MARK_WORDS } from "../files/file-tree.ts";
 import { fileName, type ViewerKind } from "./viewer-kind.ts";
 import { crumbsOf } from "./viewer-place.ts";
 
@@ -10,11 +11,6 @@ const ICONS: Readonly<Record<ViewerKind, LucideIcon>> = { text: FileText, image:
 
 /** Where a file opened from Files lives (ViewerState `root`, `git`, `on`); absent for a file opened another way. */
 export type ViewerPlace = { readonly root: string; readonly git?: ChangeStatus; readonly on: string | null };
-
-/** False in a pane of the layout, whose frame or tab names the file already: the header then shows what is left. */
-export const ViewerNamesFile = createContext(true);
-/** The machine that served this client's bytes; never written into shared layout props. */
-export const ViewerMachine = createContext<string | null>(null);
 
 const capital = (word: string): string => word.charAt(0).toUpperCase() + word.slice(1);
 

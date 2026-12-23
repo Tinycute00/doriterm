@@ -1,7 +1,7 @@
 import type { HcConnection } from "@doriface/client";
 import type { Terminal } from "@doriface/protocol";
-import { Button, Dialog, Notice } from "@doriface/ui";
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { Button, Dialog, Notice, useCommittedRef } from "@doriface/ui";
+import { useMemo, useState, type ReactNode } from "react";
 import type { ListedSpace } from "./model.ts";
 import { NotNowLine } from "./not-now-line.tsx";
 import { closeCounts, closeRefusal, closeSpace, type SpaceCloseDrops } from "./space-close.ts";
@@ -57,8 +57,7 @@ export function SpaceClose({
     setError(null);
   }
   // Read when the close runs, so a question opened before the latest lists still closes the space as it is now.
-  const latest = useRef({ terminals, layouts, spaces });
-  latest.current = { terminals, layouts, spaces };
+  const latest = useCommittedRef({ terminals, layouts, spaces });
   // From this render's layouts, so the menu's Close follows the machine going and coming back.
   const closing = useMemo<SpaceClosing>(
     () => ({ ask: onAsk, refusal: (id) => closeRefusal(layouts, id) }),

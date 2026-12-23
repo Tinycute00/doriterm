@@ -212,6 +212,7 @@ export interface QuietBusyEnv {
   readonly render: (node: ReactNode) => Promise<void>;
   readonly unmount: () => Promise<void>;
   readonly advanceTime: (ms: number) => Promise<void>;
+  readonly mediaListenerCount: (query: string) => number;
   readonly dispatchMediaChange: (query: string) => void;
   readonly cleanup: () => Promise<void>;
 }
@@ -303,6 +304,7 @@ export function mountQuietBusyEnv(
       await act(async () => root.unmount());
     },
     advanceTime,
+    mediaListenerCount: (query) => mediaListeners.get(query)?.size ?? 0,
     dispatchMediaChange: (query: string) => {
       for (const fn of mediaListeners.get(query) ?? []) fn();
     },

@@ -40,12 +40,13 @@ import { router } from "./router.tsx";
 import { guardedSessionStorage } from "./storage/guarded.ts";
 import { keepStorageOnceOpen } from "./storage/keep-storage.ts";
 import { currentContainer, markWhenOpen, readStorageMark } from "./storage/storage-mark.ts";
+import { recoverChunk, reloadAfterChunkFailure, trackPageExit } from "./update/chunk-recovery.ts";
 import { reloadIntoWaitingWorker, resumeUpdate } from "./update/reload-into-waiting.ts";
 import { updateStore } from "./update/update-store.ts";
+import { DesktopUpdateToasts } from "./update/desktop-update-toasts.tsx";
 import { startCrashReporting, startTelemetry } from "./telemetry/track.ts";
 import { reportCrash } from "./telemetry/crash-sink.ts";
 import { stepTerminalFont } from "./workspace/terminal-text-size.ts";
-import { takesTextSizeKey } from "./workspace/use-app-actions.ts";
 import { restoreMembership } from "./mesh/membership-lifecycle.ts";
 import { followMeshHeads } from "./mesh/roster-follow.ts";
 import { desktopSessionDeps, followRoster } from "./mesh/roster-refresh.ts";
@@ -84,6 +85,19 @@ if (!native && (location.protocol === "https:" || location.protocol === "http:")
     storage: guardedSessionStorage(),
     after: (ms: number, run: () => void) => void setTimeout(run, ms),
   };
+  const leaving = trackPageExit(window);
+  window.addEventListener("vite:preloadError", (event) => {
+    if (!navigator.onLine) return;
+    recoverChunk(
+      event,
+      import.meta.url,
+      updateDeps.storage,
+      () => {
+        void reloadAfterChunkFailure(updateDeps).catch(updateDeps.reload);
+      },
+      leaving(),
+    );
+  });
   registerSW({
     immediate: true,
     onNeedRefresh: () =>
@@ -152,12 +166,10 @@ function paintWindow(): void {
 
 onDesktopNavigate((path) => router.history.push(path));
 onDesktopUpdateReady((version) => updateStore.set({ apply: "restart", version, run: () => installDesktopUpdate() }));
-// Screens with no workspace (Settings, pairing) handle no text-size action, so the text-size keys (and the desktop
-// app's View menu) step the terminal text from here, as Settings > Appearance hints, in a browser too (#859); the window
-// itself is never zoomed (#388). The workspace and Settings take these keys themselves, so in a browser this fallback is
-// reached only where no screen shows what a step changes, and there the page zooms (#1162).
+// The workspace and Settings handle text size themselves. Elsewhere the desktop shell still steps the terminal
+// font, and a browser keeps its own zoom (#388, #1162).
 for (const action of ["app.zoom_in", "app.zoom_out", "app.zoom_reset"]) {
-  setActionFallback(action, () => (takesTextSizeKey(desktop !== null) ? stepTerminalFont(action) : false));
+  setActionFallback(action, () => (desktop !== null ? stepTerminalFont(action) : false));
 }
 if (desktopBridge() !== null) {
   // The desktop app's Close Window leaves Cmd+W to the keymap; with no pane, tab or Settings to close, it closes the window.
@@ -208,6 +220,7 @@ createRoot(container).render(
         <ToastProvider>
           <TerminalStyle />
           <Keys />
+          <DesktopUpdateToasts />
           <RouterProvider router={router} />
           <ToastViewport />
         </ToastProvider>

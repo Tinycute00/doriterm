@@ -34,6 +34,8 @@ export type Dropped = "expired" | "overflow";
 /** The added machine a terminal is on: while its line is down, input waits for it instead of being lost (#1489). */
 export interface MachineHold {
   readonly lines: MachineLines;
+  /** Retire the old viewer before the queue drains. Its replacement is writable after the attach reply. */
+  readonly renewViewer?: () => void;
   /** The terminal's added machine by name; undefined for a terminal on the machine the page is connected to. */
   readonly machine: () => string | undefined;
   /** Input that waited was dropped, none of it sent; `machine` is the added machine it waited for, if any. */
@@ -169,6 +171,9 @@ export class HeldInput {
   #back(): void {
     // Only a drop started for a machine's line is this return's to change: another machine's change is not.
     if (this.#expiry === undefined || this.#expiryFor === undefined) return;
+    // The core announces a connected machine before it reattaches that machine's viewers (#4113).
+    // The old stream accepts writes in this gap but forwards them to the dead line.
+    if (this.pending.length > 0 && this.#sink() !== null) this.#hold?.renewViewer?.();
     // The stream is down too: the drop already due stays, now in this terminal's words. A stream that is open (a link
     // being proved, or one that takes it now) has no drop due: the check, or the write, settles it.
     if (this.#sink() === null) this.#expiryFor = undefined;

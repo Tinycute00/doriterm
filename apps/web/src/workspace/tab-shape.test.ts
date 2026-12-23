@@ -20,15 +20,16 @@ describe("tabShape: a tab's panes as its layout lays them out", () => {
       kind: "split",
       axis: "row",
       parts: [
-        { share: 2, shape: { kind: "pane", address: "box/t1" } },
+        { key: "a", share: 2, shape: { kind: "pane", address: "box/t1" } },
         {
+          key: "c",
           share: 1,
           shape: {
             kind: "split",
             axis: "column",
             parts: [
-              { share: 1, shape: { kind: "pane", address: "box/t2" } },
-              { share: 1, shape: { kind: "pane", address: "box/t3" } },
+              { key: "b", share: 1, shape: { kind: "pane", address: "box/t2" } },
+              { key: "d", share: 1, shape: { kind: "pane", address: "box/t3" } },
             ],
           },
         },
@@ -52,6 +53,18 @@ describe("tabShape: a tab's panes as its layout lays them out", () => {
     expect(both === null ? [] : shapePanels(both)).toEqual([panel]);
     // A panel has no program to end, so keeping only live terminals keeps it.
     expect(both === null ? null : keepPanes(both, () => false)).toEqual(panel);
+  });
+
+  test("filtering a sibling preserves pane identities, including an older block with no id", () => {
+    const root = {
+      type: "row",
+      children: [block("a", "t1"), block("b", "t2"), { type: "block", content: { terminal: "t3" } }],
+    };
+    const shape = tabShape(root, remote);
+    if (shape?.kind !== "split") throw new Error("no split");
+    const kept = keepPanes(shape, (address) => address !== "box/t1");
+    if (kept?.kind !== "split") throw new Error("split collapsed too soon");
+    expect(kept.parts.map((part) => part.key)).toEqual(["b", "terminal:box/t3"]);
   });
 
   test("keepPanes drops ended panes and collapses what is left; shapePanes lists them in order", () => {

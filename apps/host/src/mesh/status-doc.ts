@@ -5,6 +5,8 @@ import {
   type JsonValue,
   MESH_STATUS_DOC,
   type MeshStatus,
+  PAIRED_DEVICES_DOC,
+  type PairedDevicesDoc,
   RELAY_USAGE_DOC,
   type RelayUsageDoc,
   SOLO_JOINS_DOC,
@@ -66,6 +68,15 @@ export function publishRelayUsage(
   self: string,
 ): Promise<MeshStatusPublish> {
   return attemptPublish(store, RELAY_USAGE_DOC, current, self, 1);
+}
+
+/** Writes the devices paired to this host to `doriface-devices` (#2002), in a mesh or not, by the same rules. */
+export function publishPairedDevices(
+  store: DocStore,
+  current: () => PairedDevicesDoc | undefined,
+  self: string,
+): Promise<MeshStatusPublish> {
+  return attemptPublish(store, PAIRED_DEVICES_DOC, current, self, 1);
 }
 
 /** Writes the machines attached to this host's core that it shares with the mesh (#2997), by the same rules. */

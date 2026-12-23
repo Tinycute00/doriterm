@@ -1,6 +1,6 @@
 import type { Terminal } from "@doriface/protocol";
 import { useNavigate } from "@tanstack/react-router";
-import { actionChosen, useActionHandler, type ActionHandler } from "../keys/dispatcher.ts";
+import { useActionHandler, type ActionHandler } from "../keys/dispatcher.ts";
 import { toggleShortcuts } from "../keys/shortcuts-store.ts";
 import type { Direction } from "../layout/neighbor.ts";
 import { DEVICES_MOD, type Axis } from "@doriface/protocol/layout";
@@ -9,7 +9,7 @@ import type { Layout, PaneTarget } from "./use-layout.ts";
 import { steppedAgents } from "./agent-order.ts";
 import { closeFocused, closeTabKey } from "./close-keys.ts";
 import { nextNeedingYou } from "./attention.ts";
-import { FONT_DELTA, isTextSize, stepTerminalFont } from "./terminal-text-size.ts";
+import { stepTerminalFont } from "./terminal-text-size.ts";
 
 export interface AppActionTargets {
   readonly terminals: readonly Terminal[];
@@ -57,13 +57,6 @@ function sessionAction(action: string, onSession: SessionVerb): boolean {
   return stepTerminalFont(action);
 }
 
-/**
- * Whether a text-size key here steps the saved terminal text size, rather than being left to the browser's own zoom.
- * The workspace and Settings take it through their app handler, since the terminals or Appearance's hint are on screen
- * (#859, #1162); the desktop window is never zoomed, so its fallback steps the text on every screen (#388).
- */
-export const takesTextSizeKey = (desktop: boolean): boolean => desktop;
-
 /** Whether selecting the address does anything: a null target or the active tab leaves the key unhandled. */
 export function shouldSelect(address: string | null, active: string | null): boolean {
   return address !== null && address !== active;
@@ -89,8 +82,6 @@ export function phoneActions(
     if (action === "voice.dictate") return onDictate();
     if (action === "app.settings") return (openSettings(), true);
     if (action === "app.devices") return (openDevices(), true);
-    // The size it steps is on this screen (#1162).
-    if (FONT_DELTA[action] !== undefined) return stepTerminalFont(action);
     return sessionAction(action, onSession);
   };
 }
@@ -177,9 +168,6 @@ export function desktopActions(
   openSettings: () => void,
 ): ActionHandler {
   return (action, programReceives = true) => {
-    // An action chosen from the palette or the Shell menu is one the person asked for, so the size it steps is all
-    // it needs; the browser keeps a key pressed on a screen that shows nothing (#1162).
-    if (actionChosen() && isTextSize(action)) return stepTerminalFont(action);
     const live = terminals.filter((terminal) => terminal.state === "live").map((terminal) => terminal.address);
     // Next and Previous agent walk the rows as the Agents list draws them, not as the feed lists them (#2746).
     const agents = steppedAgents(live);
@@ -256,10 +244,6 @@ export function desktopActions(
       case "layout.filter":
         onFilterSidebar();
         return true;
-      case "app.zoom_in":
-      case "app.zoom_out":
-      case "app.zoom_reset":
-        return stepTerminalFont(action);
       case "app.settings":
         openSettings();
         return true;

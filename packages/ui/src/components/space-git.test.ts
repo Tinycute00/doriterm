@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { gitText, gitWords } from "./space-row.tsx";
+import { gitText, gitWords } from "./space-details.ts";
 
 describe("a space row's git state", () => {
   test("branch, a star for uncommitted changes, then ahead and behind", () => {

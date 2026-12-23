@@ -28,6 +28,12 @@ let reads = 0;
 const keyboardAddress = (page: Page): Promise<string | null> =>
   page.evaluate(() => document.activeElement?.closest("[data-terminal]")?.getAttribute("data-terminal") ?? null);
 
+/**
+ * The pane the layout has selected, which a pane chord moves from: the keyboard alone is not enough, since a chord pressed
+ * before the selection follows it starts from the pane selected before (#2891).
+ */
+const selectedPane = (page: Page) => page.locator('[data-focused="true"] [data-terminal]');
+
 /** The box of the pane that holds the terminal at `address`. */
 const paneBox = (page: Page, address: string) =>
   page.locator("section", { has: page.locator(`[data-terminal="${address}"]`) }).boundingBox();
@@ -65,6 +71,7 @@ async function terminalInFocus(page: Page): Promise<{ terminal: Locator; address
   const address = await addressOf(terminal);
   await terminal.getByRole("textbox").focus();
   await expect.poll(() => keyboardAddress(page), { timeout: 5_000 }).toBe(address);
+  await expect(selectedPane(page)).toHaveAttribute("data-terminal", address);
   return { terminal, address };
 }
 
@@ -95,6 +102,7 @@ async function splitRight(page: Page): Promise<{ terminal: Locator; address: str
   await expect(terminal).toContainText("$", { timeout: 15_000 });
   await terminal.getByRole("textbox").focus();
   await expect.poll(() => keyboardAddress(page), { timeout: 5_000 }).toBe(address);
+  await expect(selectedPane(page)).toHaveAttribute("data-terminal", address);
   return { terminal, address };
 }
 

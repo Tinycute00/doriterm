@@ -1,5 +1,5 @@
 import { RowDropCaret, RowDropIndicator, rowPlacement, useListDrag } from "@doriface/ui";
-import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from "react";
 import type { RowReorder } from "./machine-group.tsx";
 import { refocusMoved } from "./refocus-moved.ts";
 import type { MachineEntry } from "./machines.ts";
@@ -75,19 +75,17 @@ export function useMachineReorder(
     refocusMoved(buttons.current.get(moved.core), document.activeElement, document.body);
   }, [moved, entries]);
 
-  useEffect(() => {
-    if (announced === null) return;
-    if (announced.order === null) {
-      const at = entries.findIndex((machine) => machine.core === announced.moved.core);
-      const machine = entries[at];
-      if (machine === undefined) return setAnnounced(null);
+  if (announced?.order === null) {
+    const at = entries.findIndex((machine) => machine.core === announced.moved.core);
+    const machine = entries[at];
+    if (machine === undefined) setAnnounced(null);
+    else {
       // The count's parity changes the text each time, so a second move to the same place is still read out.
       const mark = announced.moved.count % 2 === 0 ? "" : "\u00a0";
       const text = `Moved ${machine.name} to position ${at + 1} of ${entries.length}${mark}`;
-      return setAnnounced({ ...announced, text, order });
+      setAnnounced({ ...announced, text, order });
     }
-    if (announced.order !== order) setAnnounced(null);
-  }, [announced, entries, order]);
+  } else if (announced !== null && announced.order !== order) setAnnounced(null);
   const announcement = announced?.order === order ? (announced.text ?? "") : "";
 
   const reorderOf = (machine: MachineEntry, index: number): RowReorder | undefined => {

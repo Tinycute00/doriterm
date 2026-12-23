@@ -1,3 +1,4 @@
+import { type DialMemory, pageDialMemory } from "./dial-memory.ts";
 import { raceFastest } from "./fastest.ts";
 import { RelayCloseError } from "./link.ts";
 import type { RelayProofs } from "./pass-book.ts";
@@ -45,6 +46,8 @@ export interface ClientConnectOptions {
   readonly wakeClock?: WakeClock | undefined;
   /** Optional traffic bucket (`?traffic=test` or `?traffic=internal`); omitted for normal end-user sessions. */
   readonly traffic?: TrafficClass | undefined;
+  /** Which socket won the last best-of-N dial on this network; default this page's or process's own (dial-memory.ts). */
+  readonly dialMemory?: DialMemory | undefined;
 }
 
 export const RELAY_BEST_OF = 3;
@@ -104,15 +107,68 @@ export async function connectRelayClient(options: ClientConnectOptions): Promise
   if (signal?.aborted === true) throw cancelledBy(signal);
   const count = clientSocketCount(options);
   if (count === 1) return openSocket(options).opened;
-  const entrants = Array.from({ length: count }, (_, index) => {
-    const { ws, opened } = openSocket(options, index);
-    return {
-      opened,
-      roundTrip: () => roomRoundTrip(ws, RELAY_PROBE_TIMEOUT_MS),
-      discard: (link: WebSocketLink) => link.close(),
-    };
-  });
-  return raceFastest(entrants, { graceMs: RELAY_BEST_OF_GRACE_MS, signal });
+  const memory = options.dialMemory ?? (defaultMemory ??= pageDialMemory());
+  const remembered = memory.winner(options.relayUrl);
+  if (remembered === undefined || remembered >= count) return race(options, count, memory, new Map());
+  // The last winner alone first (one socket instead of `count`). A refusal or a connect error races all of them at once;
+  // a socket still not open after the probe budget is joined by the others, so a reconnect never waits longer than
+  // today's race plus that budget.
+  const first = entrant(options, remembered);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const hedge = await Promise.race([
+    first.opened.then(
+      (link) => ({ kind: "open" as const, link }),
+      () => ({ kind: "failed" as const }),
+    ),
+    new Promise<{ readonly kind: "slow" }>((resolve) => {
+      timer = setTimeout(() => resolve({ kind: "slow" }), RELAY_PROBE_TIMEOUT_MS);
+    }),
+  ]);
+  clearTimeout(timer);
+  if (hedge.kind === "open") return hedge.link;
+  memory.fellBack();
+  return race(options, count, memory, hedge.kind === "slow" ? new Map([[remembered, first]]) : new Map());
+}
+
+let defaultMemory: DialMemory | undefined;
+
+/** How many of this page's or process's dials fell back from their remembered winner since this was last asked. */
+export function takeDialFallbacks(): number {
+  return defaultMemory?.takeFallbacks() ?? 0;
+}
+
+type Entrant = {
+  readonly opened: Promise<WebSocketLink>;
+  readonly roundTrip: () => Promise<number>;
+  readonly discard: (link: WebSocketLink) => void;
+};
+
+function entrant(options: ClientConnectOptions, index: number): Entrant {
+  const { ws, opened } = openSocket(options, index);
+  return { opened, roundTrip: () => roomRoundTrip(ws, RELAY_PROBE_TIMEOUT_MS), discard: (link) => link.close() };
+}
+
+/** The full best-of-`count` race, reusing any socket already opening; its winner is remembered for the next dial. */
+async function race(
+  options: ClientConnectOptions,
+  count: number,
+  memory: DialMemory,
+  started: ReadonlyMap<number, Entrant>,
+): Promise<WebSocketLink> {
+  const entrants = Array.from({ length: count }, (_, index) => started.get(index) ?? entrant(options, index));
+  // Each socket names itself once open; the race keeps one of them, and that one's index is what the next dial tries.
+  const indexOf = new Map<WebSocketLink, number>();
+  entrants.forEach(
+    (e, index) =>
+      void e.opened.then(
+        (link) => indexOf.set(link, index),
+        () => undefined,
+      ),
+  );
+  const won = await raceFastest(entrants, { graceMs: RELAY_BEST_OF_GRACE_MS, signal: options.signal });
+  const index = indexOf.get(won);
+  if (index !== undefined) memory.remember(options.relayUrl, index);
+  return won;
 }
 
 /** The relay URL a best-of-N dial's `index`th socket dials: see {@link RELAY_BEST_OF_PORTS}. */

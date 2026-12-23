@@ -76,3 +76,54 @@ test("a phone that cannot receive a link scans the host's QR and joins", async (
     await host.stop();
   }
 });
+
+test("stopping while the detector reads releases the camera before that frame returns", async ({ browser }) => {
+  const page = await browser.newPage({ serviceWorkers: "block" });
+  try {
+    await page.goto("/");
+    const camera = await page.evaluateHandle(() => {
+      const reading = Promise.withResolvers<void>();
+      const frame = Promise.withResolvers<void>();
+      const opened = Promise.withResolvers<MediaStream>();
+      // Start capture on request, as in the QR join above. A prestarted canvas stream can stay live in WebKit
+      // without ever delivering a frame to the preview, so the detector never gets a read to hold.
+      const getUserMedia = async () => {
+        const canvas = document.createElement("canvas");
+        const context = canvas.getContext("2d");
+        if (!context) throw new Error("expected a 2D camera source");
+        context.fillRect(0, 0, canvas.width, canvas.height);
+        const stream = canvas.captureStream(10);
+        const paint = (): void => {
+          if (!stream.active) return;
+          context.fillRect(0, 0, canvas.width, canvas.height);
+          requestAnimationFrame(paint);
+        };
+        requestAnimationFrame(paint);
+        opened.resolve(stream);
+        return stream;
+      };
+      Object.defineProperty(navigator, "mediaDevices", { value: { getUserMedia } });
+      class Detector {
+        static getSupportedFormats() {
+          return ["qr_code"];
+        }
+        async detect() {
+          reading.resolve();
+          await frame.promise;
+          return [{ rawValue: "not an invite" }];
+        }
+      }
+      Object.assign(window, { BarcodeDetector: Detector });
+      return { opened: opened.promise, reading: reading.promise, release: frame.resolve };
+    });
+    await page.getByRole("button", { name: "Scan the QR code" }).click();
+    await camera.evaluate(({ reading }) => reading);
+    expect(await camera.evaluate(async ({ opened }) => (await opened).active)).toBe(true);
+    await page.getByRole("button", { name: "Stop scanning" }).click();
+    await expect.poll(() => camera.evaluate(async ({ opened }) => (await opened).active)).toBe(false);
+    await camera.evaluate(({ release }) => release());
+    await expect(page.getByRole("button", { name: "Scan the QR code" })).toBeVisible();
+  } finally {
+    await page.close();
+  }
+});

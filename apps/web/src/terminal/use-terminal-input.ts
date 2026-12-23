@@ -1,7 +1,7 @@
 import type { HcConnection, TerminalStream } from "@doriface/client";
-import { useToastManager } from "@doriface/ui";
+import { useCommittedRef, useToastManager } from "@doriface/ui";
 import type { TerminalHandle, WTerm } from "@wterm/react";
-import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { unprovenLinks } from "../connection/wake.ts";
 import { machineOf } from "../workspace/model.ts";
 import { type Dropped, type HeldEntry, HeldInput, HOLD_MS, streamSink } from "./held-input.ts";
@@ -11,7 +11,7 @@ import { pasteInto } from "./terminal-port.ts";
 import { quotePaths } from "./paste-files.ts";
 import { sendFiles } from "./file-send.ts";
 import { desktopHolder } from "../desktop/local-files.ts";
-import { scrollTerminal } from "./terminal-scroll.tsx";
+import { scrollTerminal } from "./terminal-scroll-store.ts";
 import type { TerminalInput } from "./terminal-view-props.ts";
 import { unsentInput } from "./unsent-notice.ts";
 
@@ -73,38 +73,36 @@ export function notSent(why: Dropped, machine: string | undefined): string {
 
 /** What a pane does with what the person types: one ordered path to the program, queued while no stream is open. */
 export function useTerminalInput(sources: InputSources): TerminalInputPath {
-  const { wt, handle, stream, connection, address, transformInput, typesComposition, predict } = sources;
+  const { wt, handle, stream, address, transformInput, typesComposition } = sources;
   const toasts = useToastManager();
-  const latestConnection = useRef(connection);
-  latestConnection.current = connection;
-  const latestAddress = useRef(address);
-  latestAddress.current = address;
+  const latest = useCommittedRef(sources);
   // Every human-input write goes through send, so keys pressed during a reconnect or a wake replay in the order pressed.
   const [held] = useState(
     () =>
       new HeldInput(
         unprovenLinks,
-        () => latestConnection.current,
-        () => (stream.current === null ? null : streamSink(stream.current)),
+        () => latest.current.connection,
+        () => (stream.current?.state === "open" ? streamSink(stream.current) : null),
         {
           lines: machineLines,
-          machine: () => machineOf(latestAddress.current),
-          dropped: (why, machine) => unsentInput.note(latestAddress.current, notSent(why, machine)),
+          // Closing the old viewer on the wire can go unanswered. Retire it locally before draining.
+          renewViewer: () => stream.current?.retireForReconnect(),
+          machine: () => machineOf(latest.current.address),
+          dropped: (why, machine) => unsentInput.note(latest.current.address, notSent(why, machine)),
         },
       ),
   );
-  useEffect(() => held.watch(), [held]);
+  useEffect(() => {
+    const stop = held.watch();
+    return () => stop();
+  }, [held]);
   const pending = useRef(held.pending);
-  const latestPredict = useRef(predict);
-  latestPredict.current = predict;
-  const latestInputStarts = useRef(sources.inputStarts);
-  latestInputStarts.current = sources.inputStarts;
   const [order] = useState(() =>
     inputOrder((data, person) => {
       // The terminal's own answers neither size the host nor predict an echo: only the person's input does (D1, #1595).
       if (person) {
-        latestInputStarts.current?.();
-        latestPredict.current?.current?.(data);
+        latest.current.inputStarts?.();
+        latest.current.predict?.current?.(data);
       }
       held.send(data, person);
     }),
@@ -152,7 +150,7 @@ export function useTerminalInput(sources: InputSources): TerminalInputPath {
   const pasteFiles = useCallback(
     (files: readonly File[]): void => {
       const holderOf = desktopHolder();
-      void sendFiles(latestConnection.current, address, files, holderOf === null ? {} : { holderOf }).then(
+      void sendFiles(latest.current.connection, address, files, holderOf === null ? {} : { holderOf }).then(
         ({ texts, refused, notes }) => {
           for (const why of refused) toasts.add({ type: "warning", title: why });
           for (const note of notes) toasts.add({ title: note });
@@ -162,17 +160,16 @@ export function useTerminalInput(sources: InputSources): TerminalInputPath {
         },
       );
     },
-    [address, toasts, handle],
+    [address, toasts, handle, latest],
   );
   // A composition is typed as it starts (see TerminalViewProps.typesComposition).
-  const typesCompositionNow = useRef(typedInto);
-  typesCompositionNow.current = typedInto;
+  const typeComposition = useEffectEvent(typedInto);
   useEffect(() => {
     if (wt === null || !typesComposition) return undefined;
     const onInput = (event: Event): void => {
       if (!(event instanceof InputEvent) || !event.isComposing) return;
       const preedit = wt.takeComposition();
-      if (preedit !== "") typesCompositionNow.current(preedit);
+      if (preedit !== "") typeComposition(preedit);
     };
     wt.element.addEventListener("input", onInput);
     return () => wt.element.removeEventListener("input", onInput);

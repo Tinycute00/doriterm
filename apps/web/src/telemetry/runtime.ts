@@ -1,3 +1,4 @@
+import { takeDialFallbacks } from "@doriface/relay-client";
 import { useSyncExternalStore } from "react";
 import { bootState } from "../connection/boot-state.ts";
 import type { PageSight } from "../connection/poll-while-visible.ts";
@@ -246,6 +247,7 @@ export function followConnections(connections: AppConnections): void {
     },
     sessionOpened: () => usageDay.add("sessions"),
     consent: { allowed: usageAllowed, subscribe: telemetryConsentStore.subscribe },
+    takeDialFallbacks,
   });
   followUsage({
     usage: usageDay,

@@ -1,3 +1,4 @@
+import { recipientPins } from "./pins.ts";
 import { base64urlEncode } from "@doriface/crypto";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { RevisionLedger, recipientOf, unseal } from "typevault/core";
@@ -25,6 +26,7 @@ export interface TestDevice {
   readonly ledger: RevisionLedger;
   readonly memory: HolderMemory;
   readonly strangers: StrangerMemory;
+  readonly pins: ReturnType<typeof recipientPins>;
 }
 
 /** A member device: an Ed25519 mesh signing key and a non-extractable WebCrypto X25519 vault key, as a browser holds. */
@@ -47,6 +49,7 @@ export async function testDevice(): Promise<TestDevice> {
     ledger: new RevisionLedger(),
     memory: holderMemory(),
     strangers: strangerMemory(),
+    pins: recipientPins(),
   };
 }
 
@@ -58,6 +61,7 @@ export const contextOf = (device: TestDevice, members: readonly TestDevice[]): V
   ledger: device.ledger,
   memory: device.memory,
   strangers: device.strangers,
+  pins: device.pins,
   removed: new Set(),
   now: () => NOW,
 });

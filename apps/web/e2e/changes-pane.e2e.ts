@@ -155,6 +155,9 @@ test("the Changes pane shows a file's diff against HEAD inline, with numbered +/
   expect(tree).toContain("Added line 3");
   expect(tree).toContain("Added line 6");
   expect(tree).toContain("Added line 7");
+  await pane.getByRole("button", { name: "Open file", exact: true }).focus();
+  await page.keyboard.press("Tab");
+  await expect(pane.getByRole("region", { name: "Changed lines in src/deploy.ts", exact: true })).toBeFocused();
   await page.screenshot({ path: info.outputPath("changes-inline-1440.png") });
 
   await pane.getByRole("button", { name: "Split" }).click();

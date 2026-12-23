@@ -18,14 +18,29 @@ const SOURCE = join(import.meta.dir, "..", "..", "..", "skills", "doriterm");
 const TEMPLATE = readFileSync(join(import.meta.dir, "..", "docs", "index.html"), "utf8");
 const sha256 = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 
+// The SDK's tests, evals, tools and dev dependencies stay in the repository, as they do when the host installs the skill.
+const devOnly = (path: string): boolean => /^(?:evals|scripts\/(?:tests|tools|lint|node_modules))\//.test(path);
+
+/** The skill's manual, which the page renders: SKILL.md and its references. */
+const manual = (name: string): boolean => name === "SKILL.md" || /^references\/[^/]+\.md$/.test(name);
+
+/** The repository's skills/doriterm files that ship: what the site must serve, byte for byte. */
 function repoFiles(dir: string, into: Record<string, Uint8Array> = {}): Record<string, Uint8Array> {
   for (const name of readdirSync(dir)) {
     const path = join(dir, name);
-    if (statSync(path).isDirectory()) repoFiles(path, into);
-    else into[relative(SOURCE, path).split(sep).join("/")] = readFileSync(path);
+    const shown = relative(SOURCE, path).split(sep).join("/");
+    if (statSync(path).isDirectory()) {
+      if (!devOnly(`${shown}/`)) repoFiles(path, into);
+    } else if (!devOnly(shown)) into[shown] = readFileSync(path);
   }
   return into;
 }
+
+test("the skill ships with its SDK and without the SDK's tests and evals", () => {
+  const repo = Object.keys(repoFiles(SOURCE));
+  expect(repo).toContain("scripts/sdk.ts");
+  expect(repo.filter((path) => path.startsWith("evals/") || path.startsWith("scripts/tests/"))).toEqual([]);
+});
 
 test("every served file is byte for byte the repo's skills/doriterm file, and nothing else is served as the skill", async () => {
   const landing = mkdtempSync(join(tmpdir(), "landing-skill-"));
@@ -68,9 +83,10 @@ test("the page renders SKILL.md and each reference inside the docs chrome, with 
   expect(page).toContain("<title>The Doriterm skill · Doriterm docs</title>");
   expect(page).toContain('href="/skill/SKILL.md"');
   expect(page).toContain(`href="/skill/${ARCHIVE}"`);
-  for (const path of Object.keys(repoFiles(SOURCE)).filter((name) => name.endsWith(".md"))) {
+  for (const path of Object.keys(repoFiles(SOURCE)).filter(manual)) {
     expect(page).toContain(`href="/skill/${path}"`);
   }
+  expect(page).not.toContain('href="/skill/scripts/');
   expect(page).toContain("<h1>Doriterm</h1>");
   for (const [open, close] of [
     ["<nav", "</nav>"],

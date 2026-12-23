@@ -2,7 +2,8 @@ import { type ReactNode, type RefObject, useEffect, useRef, useState } from "rea
 import { cn } from "../lib/cn.ts";
 import { useTabActions } from "./tab-actions.ts";
 import { type TabDragOut, useTabDrag } from "./tab-drag.ts";
-import { DropCaret, DropIndicator, DropSlot, placement, type TabDropSlot } from "./tab-drop.tsx";
+import { DropCaret, DropIndicator, DropSlot, type TabDropSlot } from "./tab-drop.tsx";
+import { placement } from "./drop-placement.ts";
 import { TabItem, type WorkspaceTab } from "./tab-item.tsx";
 import { TabNewButton } from "./tab-new-button.tsx";
 import { TabOverflowMenu } from "./tab-overflow-menu.tsx";
@@ -77,8 +78,8 @@ export interface TabBarProps {
 
 /**
  * herdr-app's tab strip: raised pill for the active tab, which alone shows its close button; status glyph instead of
- * colour bars, and a tooltip only on a title cut short; tabs reorder by drag, a wheel's notches step through them, and a tab's
- * menu renames, adds or closes.
+ * colour bars, and a tooltip only on a title cut short; tabs reorder by drag, a wheel's notches step through them, a middle
+ * click closes an unpinned tab, and a tab's menu renames, adds or closes.
  */
 export function TabBar({
   tabs: given,
@@ -111,13 +112,8 @@ export function TabBar({
   // Whether the open tab menu's item handed the keyboard to a question it opened. The choice decides, not who holds
   // the keyboard as the menu closes: the question's first paint can come after that, and the strip would take it back.
   const handedOn = useRef(false);
-  // Tabs the strip drew before its last change carry data-arrived, so reordering, pinning (#2013), or giving a
-  // provisional tab its saved id does not replay their arrival. Only a tab new to the strip arrives.
   const ids = tabs.map((tab) => tab.id);
-  const arrivals = tabs.map((tab) => tab.arrivalKey ?? tab.id);
-  const key = tabs.map((tab) => (tab.pinned === true ? `${tab.id}*` : tab.id)).join("\n");
-  const [drawn, setDrawn] = useState(() => ({ key, before: new Set<string>(), now: new Set(arrivals) }));
-  if (drawn.key !== key) setDrawn({ key, before: drawn.now, now: new Set(arrivals) });
+  const { key, before } = useTabArrivals(tabs);
   // The strip owns a touch's long press: held and moved it drags the tab, held and let go it opens the tab's menu.
   const [menuFor, setMenuFor] = useState<string | null>(null);
   // Pinned tabs lead (#1561) and sit in a group of their own that scrolls apart from the other tabs (STRIP_GROUP); each
@@ -166,20 +162,6 @@ export function TabBar({
   const pinEdges = useTabOverflow(pinnedList, overflow && pins > 0, overflowKey);
   const overflowing = edges.start || edges.end || pinEdges.start || pinEdges.end;
 
-  // Said once per move, as the strip stood then: a later title change or a tab opening or closing does not say it again.
-  // The count's parity changes the text each time, so a second move to the same place is still read out.
-  const [said, setSaid] = useState({ count: 0, text: "" });
-  const last = moved ?? null;
-  if (last !== null && last.count !== said.count) {
-    const at = tabs.findIndex((tab) => tab.id === last.id);
-    const tab = tabs[at];
-    const text =
-      tab === undefined
-        ? ""
-        : `Moved ${tab.title} to position ${at + 1} of ${tabs.length}${last.count % 2 === 0 ? "" : "\u00a0"}`;
-    setSaid({ count: last.count, text });
-  }
-
   const { actions, offers } = useTabActions(
     { onSelect, onClose, onPin, onCloseSet, onNew, onRename, onMove },
     { pinnedDrag, restDrag, touching },
@@ -212,7 +194,7 @@ export function TabBar({
         closesOthers={firstUnpinned !== -1 && (lastUnpinned !== index || firstUnpinned !== index)}
         dragging={drag?.id === tab.id}
         lifted={lifted === tab.id}
-        arrived={drawn.before.has(tab.arrivalKey ?? tab.id)}
+        arrived={before.has(tab.arrivalKey ?? tab.id)}
         offset={place.offset}
         placeClass={place.className}
         menuOpen={menuFor === tab.id}
@@ -293,10 +275,46 @@ export function TabBar({
       <TabNewButton onNew={onNew} disabled={newDisabled} menu={newMenu} keys={newTabKeys} />
       {overflowing ? <TabOverflowMenu tabs={tabs} activeId={activeId} onSelect={onSelect} /> : null}
       <div aria-hidden className="flex-1 self-stretch" />
-      <span role="status" aria-live="polite" className="sr-only">
-        {said.text}
-      </span>
+      <MoveAnnouncement tabs={tabs} moved={moved} />
       {trailing}
     </div>
+  );
+}
+
+function useTabArrivals(tabs: readonly WorkspaceTab[]) {
+  // Tabs the strip drew before its last change carry data-arrived, so reordering, pinning (#2013), or giving a
+  // provisional tab its saved id does not replay their arrival. Only a tab new to the strip arrives.
+  const arrivals = tabs.map((tab) => tab.arrivalKey ?? tab.id);
+  const key = tabs.map((tab) => (tab.pinned === true ? `${tab.id}*` : tab.id)).join("\n");
+  const [drawn, setDrawn] = useState(() => ({ key, before: new Set<string>(), now: new Set(arrivals) }));
+  if (drawn.key !== key) setDrawn({ key, before: drawn.now, now: new Set(arrivals) });
+  return drawn;
+}
+
+function MoveAnnouncement({
+  tabs,
+  moved,
+}: {
+  readonly tabs: readonly WorkspaceTab[];
+  readonly moved: TabMoved | null | undefined;
+}) {
+  // Said once per move, as the strip stood then: a later title change or a tab opening or closing does not say it again.
+  // The count's parity changes the text each time, so a second move to the same place is still read out.
+  const [said, setSaid] = useState({ count: 0, text: "" });
+  const last = moved ?? null;
+  if (last !== null && last.count !== said.count) {
+    const at = tabs.findIndex((tab) => tab.id === last.id);
+    const tab = tabs[at];
+    const text =
+      tab === undefined
+        ? ""
+        : `Moved ${tab.title} to position ${at + 1} of ${tabs.length}${last.count % 2 === 0 ? "" : "\u00a0"}`;
+    setSaid({ count: last.count, text });
+  }
+
+  return (
+    <span role="status" aria-live="polite" className="sr-only">
+      {said.text}
+    </span>
   );
 }

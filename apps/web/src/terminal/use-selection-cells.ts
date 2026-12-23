@@ -1,6 +1,6 @@
 import type { WTerm } from "@wterm/dom";
 import { useEffect } from "react";
-import { heldSelection, onHeldSelection } from "./held-selection.ts";
+import { heldSelection, onHeldSelection, pinHeldRanges } from "./held-selection.ts";
 import { selectedCells } from "./selection-cells.ts";
 
 /** The layer the selected cells are painted in, inside the grid, above the cell backgrounds and below the text. */
@@ -78,11 +78,13 @@ export function useSelectionCells(wt: WTerm | null): void {
     };
     doc.addEventListener("selectionchange", schedule);
     const stopHeld = onHeldSelection(wt.element, schedule);
+    const stopPins = pinHeldRanges(wt.element, (range, moved) => wt.pinRange(range, moved));
     const resized = new ResizeObserver(schedule);
     resized.observe(wt.element);
     return () => {
       doc.removeEventListener("selectionchange", schedule);
       stopHeld();
+      stopPins();
       resized.disconnect();
       if (frame !== 0) cancelAnimationFrame(frame);
       showText(null);

@@ -1,9 +1,10 @@
+import { useStableCallback } from "./use-stable-callback.ts";
 import type { HcConnection } from "@doriface/client";
 import type { JsonObject } from "@doriface/protocol";
 import { PANEL_MODS } from "@doriface/protocol/panels";
 import { IconButton } from "@doriface/ui";
 import { X } from "lucide-react";
-import { type ReactNode, useMemo, useRef } from "react";
+import { type ReactNode, useMemo } from "react";
 import { type PanelActions, paneKindOf } from "./pane-kinds.tsx";
 import type { PaneSends } from "./pane-sends.ts";
 import type { ListedSpace, Session } from "./model.ts";
@@ -138,7 +139,7 @@ export function PhonePaneScreen(props: {
 }
 
 /** The screen of the pane the phone's route names, from the layout; null when no pane is named or it is gone. */
-export function phonePanelView(view: {
+function phonePanelView(view: {
   readonly layout: Layout;
   readonly place: PanelPlace | null;
   readonly connection: HcConnection;
@@ -175,7 +176,7 @@ const SECTION_MODS: Partial<Record<PhoneSection, string>> = { sessions: PANEL_MO
  * the layout's pane of that kind when a tab has one (its Close takes it out), else the kind drawn with no pane behind
  * it; Sessions is reached from elsewhere and goes Back to Agents. Null for the lists that are not a pane (Agents, Spaces).
  */
-export function phoneSectionView(view: {
+function phoneSectionView(view: {
   readonly layout: Layout;
   readonly section: PhoneSection;
   readonly connection: HcConnection;
@@ -251,17 +252,16 @@ export function usePhonePaneViews(shell: {
  * restore opens its terminal there too instead of writing a pane into the layout. The same object for the screen's life.
  */
 function usePhonePanelActions(actions: PanelActions, show: (address: string) => void): PanelActions {
-  const latest = useRef(show);
-  latest.current = show;
+  const open = useStableCallback(show);
   return useMemo(
     () => ({
       ...actions,
-      show: (address: string) => latest.current(address),
-      showBeside: (address: string) => latest.current(address),
+      show: open,
+      showBeside: open,
       spaceOf: () => undefined,
       placeOf: () => undefined,
       editLayout: () => Promise.resolve(false),
     }),
-    [actions],
+    [actions, open],
   );
 }

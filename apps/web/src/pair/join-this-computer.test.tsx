@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createMemoryHistory, createRootRoute, createRouter, RouterContextProvider } from "@tanstack/react-router";
 import { renderToStaticMarkup } from "react-dom/server";
-import { joinShown } from "../workspace/join-command-block.tsx";
+import { joinShown } from "../workspace/join-command.ts";
 import type { PairingOffer } from "./fragment.ts";
 import { JoinThisComputer } from "./join-this-computer.tsx";
 

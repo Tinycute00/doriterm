@@ -60,21 +60,23 @@ test("the live rows paint nothing under a WebGL frame, and still select, copy, l
   await expect(liveRow(terminal).locator("> span").first()).toHaveCSS("clip-path", "inset(50%)");
   await expect(liveRow(terminal)).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   expect(await terminal.ariaSnapshot()).toContain(ROW);
-  // The WebGL frame draws the line: yellow ink where the row is.
-  const ink = await liveRow(terminal).evaluate((line: HTMLElement) => {
-    const canvas = line.parentElement?.querySelector<HTMLCanvasElement>("canvas.term-gpu-canvas");
-    const first = line.parentElement?.querySelector<HTMLElement>(".term-row:not(.term-scrollback-row)");
-    const context = canvas?.getContext("2d");
-    if (canvas == null || first == null || context == null) return 0;
-    const top = Math.round((line.offsetTop - first.offsetTop) * devicePixelRatio);
-    const height = Math.round(line.offsetHeight * devicePixelRatio);
-    const { data } = context.getImageData(0, top, canvas.width, height);
-    let yellow = 0;
-    for (let at = 0; at < data.length; at += 4)
-      if ((data[at] ?? 0) > 180 && (data[at + 1] ?? 0) > 150 && (data[at + 2] ?? 255) < 90) yellow += 1;
-    return yellow;
-  });
-  expect(ink).toBeGreaterThan(50);
+  // The WebGL frame draws the line: yellow ink where the row is. The renderer marks the grid term-gpu-active as it
+  // queues a frame, and copies the frame into the terminal's canvas later in the turn (#3688): wait for the copy.
+  const ink = () =>
+    liveRow(terminal).evaluate((line: HTMLElement) => {
+      const canvas = line.parentElement?.querySelector<HTMLCanvasElement>("canvas.term-gpu-canvas");
+      const first = line.parentElement?.querySelector<HTMLElement>(".term-row:not(.term-scrollback-row)");
+      const context = canvas?.getContext("2d");
+      if (canvas == null || first == null || context == null) return 0;
+      const top = Math.round((line.offsetTop - first.offsetTop) * devicePixelRatio);
+      const height = Math.round(line.offsetHeight * devicePixelRatio);
+      const { data } = context.getImageData(0, top, canvas.width, height);
+      let yellow = 0;
+      for (let at = 0; at < data.length; at += 4)
+        if ((data[at] ?? 0) > 180 && (data[at + 1] ?? 0) > 150 && (data[at + 2] ?? 255) < 90) yellow += 1;
+      return yellow;
+    });
+  await expect.poll(ink).toBeGreaterThan(50);
 
   const drag = await textBounds(terminal, SELECTED);
   await page.mouse.move(drag.left, drag.y);

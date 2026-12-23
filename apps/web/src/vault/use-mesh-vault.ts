@@ -2,13 +2,13 @@ import { base64urlEncode } from "@doriface/crypto";
 import { type Keyholder, remoteKeyholder } from "@doriface/vault";
 import { useEffect, useSyncExternalStore } from "react";
 import { connectionStore, useConnection } from "../connection/store.ts";
-import { desktopKeyholderCall } from "../desktop/bridge.ts";
+import { desktopKeyholderCall, desktopVaultContext } from "../desktop/bridge.ts";
 import { loadSignKey } from "../mesh/identity.ts";
 import { slotKeys } from "../mesh/identity-slots.ts";
 import { selectedContext, useSelectedMesh } from "../mesh/membership-state.ts";
 import { deviceStore } from "../storage/idb.ts";
 import { callOver } from "./vault-channel.ts";
-import { MeshVault, type MeshVaultSnapshot, type VaultScope } from "./mesh-vault.ts";
+import { MeshVault, type MeshVaultSnapshot, type VaultScope, type VaultVouch } from "./mesh-vault.ts";
 import { vaultScope } from "./vault-scope.ts";
 
 /**
@@ -23,6 +23,8 @@ function openKeyholder(): Promise<Keyholder> {
 }
 
 let keyholder: Promise<Keyholder> | undefined;
+
+const vouchOf = (vouch: ((input: VaultVouch) => Promise<void>) | null) => (vouch === null ? {} : { vouch });
 
 /**
  * A test hook, as crash-probe is: e2e sets `window.__dorifaceVaultScope` before the page loads to a function giving a
@@ -54,6 +56,7 @@ export const meshVault = new MeshVault({
   },
   storage: deviceStore,
   now: () => new Date().toISOString(),
+  ...vouchOf(desktopVaultContext()),
 });
 
 /**

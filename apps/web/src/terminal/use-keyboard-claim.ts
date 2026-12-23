@@ -1,10 +1,11 @@
+import { useCommittedRef } from "@doriface/ui";
 import type { TerminalHandle, WTerm } from "@wterm/react";
-import { type RefObject, useEffect, useRef } from "react";
+import { type RefObject, useEffect, useEffectEvent } from "react";
 import { keyboardIsIdle, mayTakeFocus } from "./may-take-focus.ts";
 import { askingForKeyboard } from "./terminal-port.ts";
 
 export interface KeyboardClaim {
-  /** Whether the view is the focused pane, as of the last render. */
+  /** Whether the view is the focused pane, as of the last commit. */
   readonly isFocused: RefObject<boolean>;
   /** The view in use takes keyboard focus once it is ready, unless a modal is open over it. */
   readonly focusWhenFree: (ready: WTerm) => void;
@@ -22,28 +23,23 @@ export function useKeyboardClaim(
   claimed: boolean,
   softKeyboard: boolean,
 ): KeyboardClaim {
-  const isClaimed = useRef(claimed);
-  isClaimed.current = claimed;
-  const isSoftKeyboard = useRef(softKeyboard);
-  isSoftKeyboard.current = softKeyboard;
-  const mayTakeKeyboard = (element: HTMLElement): boolean =>
-    mayTakeFocus(element) && (isClaimed.current || (!isSoftKeyboard.current && keyboardIsIdle(element)));
-
-  // Becoming the focused pane (a tab closed, a split moved) takes keyboard focus, unless a modal is open over it.
-  useEffect(() => {
-    const instance = handle.current?.instance ?? null;
-    if (!focused || instance === null || !mayTakeKeyboard(instance.element)) return;
-    askingForKeyboard(handle, isSoftKeyboard.current);
-    instance.focus();
-  }, [focused]);
-  const isFocused = useRef(focused);
-  useEffect(() => {
-    isFocused.current = focused;
-  }, [focused]);
+  const isFocused = useCommittedRef(focused);
+  const keyboard = useCommittedRef({ claimed, softKeyboard });
   const focusWhenFree = (ready: WTerm): void => {
-    if (!isFocused.current || !mayTakeKeyboard(ready.element)) return;
-    askingForKeyboard(handle, isSoftKeyboard.current);
+    if (!isFocused.current || !mayTakeFocus(ready.element)) return;
+    const settings = keyboard.current;
+    if (!settings.claimed && (settings.softKeyboard || !keyboardIsIdle(ready.element))) return;
+    askingForKeyboard(handle, settings.softKeyboard);
     ready.focus();
   };
+
+  // A new claim alone must not retake the keyboard from a text field.
+  const focusPane = useEffectEvent(() => {
+    const instance = handle.current?.instance;
+    if (instance) focusWhenFree(instance);
+  });
+  useEffect(() => {
+    if (focused) focusPane();
+  }, [focused]);
   return { isFocused, focusWhenFree };
 }

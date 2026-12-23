@@ -3,13 +3,21 @@
 // encodes, the hosted web app's pair page, checks the key, pairs and types into a terminal on this computer. Nothing is
 // stood in: the host dials relay-doriface.omo.dev and the page is doriface.omo.dev, as for a user. The release smoke
 // runs it against the downloaded AppImage, and the From zero workflow against a packed build.
-import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
+import {
+  _electron as electron,
+  expect,
+  test,
+  type ElectronApplication,
+  type Locator,
+  type Page,
+} from "@playwright/test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PAIRING_WEB_ORIGIN } from "../src/config/deep-link.ts";
 import { type DrivenApp, launchApp } from "./app-driver.ts";
 import { keepAppLog } from "./app-log.ts";
+import { watchPairingFailure } from "./pairing-failure.ts";
 import { scratchHcSession } from "./hc-session.ts";
 import { appDir, pressNewTab } from "./launch.ts";
 
@@ -56,7 +64,10 @@ test("a fresh browser pairs with the desktop app through the hosted relay and ty
   );
   app = await launchApp([`--user-data-dir=${profile}`], { env });
   // Keep the host relay lines in the failure artifact, including output during shutdown.
-  log = keepAppLog(app.process(), test.info().outputPath("desktop-main.log"));
+  let inviteClosedAt: number | undefined;
+  log = keepAppLog(app.process(), test.info().outputPath("desktop-main.log"), () => {
+    inviteClosedAt ??= Date.now();
+  });
   const page = await app.firstWindow();
   const started = page.getByRole("button", { name: "Use this computer" });
   const workspace = page
@@ -96,6 +107,15 @@ test("a fresh browser pairs with the desktop app through the hosted relay and ty
   phoneProfile = mkdtempSync(join(tmpdir(), "dd-hosted-phone-"));
   phone = await electron.launch({ args: [BROWSER_APP, phoneUrl.toString(), `--user-data-dir=${phoneProfile}`], env });
   const browser = await phone.firstWindow();
+  await watchPairingFailure(
+    browser,
+    () => inviteClosedAt,
+    (body) => test.info().attach("pairing-crash", { body, contentType: "text/plain" }),
+    () => completePairing(browser, dialog, fingerprint),
+  );
+});
+
+async function completePairing(browser: Page, dialog: Locator, fingerprint: string): Promise<void> {
   // A fresh browser on the hosted web app is a first visit: with telemetry on there (#3652) it asks the first-run
   // telemetry choice over the pair page, and a user answers it, as this browser does. The dialog loads in a chunk of its
   // own, so it can mount before or after the pair page: the handler answers it whenever it shows, through pairing.
@@ -103,13 +123,30 @@ test("a fresh browser pairs with the desktop app through the hosted relay and ty
   await browser.addLocatorHandler(consent, (choice) => choice.getByRole("button", { name: "Decline all" }).click(), {
     times: 1,
   });
-  await expect(browser.getByRole("heading", { name: "Check the host's key" })).toBeVisible({ timeout: 120_000 });
-  await expect(browser.locator("body")).toContainText(fingerprint.slice(0, 4));
-  await browser.getByRole("button", { name: "They match", exact: true }).click();
+  const alert = browser.getByRole("alert");
+  const checkKey = browser.getByRole("heading", { name: "Check the host's key" });
+  const match = browser.getByRole("button", { name: "They match", exact: true });
+  try {
+    await expect(checkKey.or(alert).first()).toBeVisible({ timeout: 120_000 });
+    expect(await alert.allInnerTexts()).toEqual([]);
+    // Run actionability checks (including the consent handler) without accepting the key yet.
+    await match.click({ trial: true });
+    await expect(consent).toBeHidden();
+    await expect(browser.locator("main figure p")).toHaveText(fingerprint);
+    await match.click();
+  } catch (cause) {
+    // The pairing secret lives in the URL fragment.
+    const { origin, pathname } = new URL(browser.url());
+    const headings = await browser.getByRole("heading").allInnerTexts();
+    const alerts = await alert.allInnerTexts();
+    throw new Error(`Host key check failed at ${origin}${pathname}: ${JSON.stringify({ headings, alerts })}`, {
+      cause,
+    });
+  }
   // The pair page answers within seconds either way; a refusal is reported as itself, not as a 120 s timeout (#3520).
   const paired = browser.getByText("Paired", { exact: true });
-  await expect(paired.or(browser.getByRole("alert"))).toBeVisible({ timeout: 120_000 });
-  expect(await browser.getByRole("alert").allInnerTexts()).toEqual([]);
+  await expect(paired.or(alert)).toBeVisible({ timeout: 120_000 });
+  expect(await alert.allInnerTexts()).toEqual([]);
   await expect(paired).toBeVisible();
   await expect(dialog.getByText(/^Paired with .+/)).toBeVisible({ timeout: 60_000 });
 
@@ -121,4 +158,4 @@ test("a fresh browser pairs with the desktop app through the hosted relay and ty
   await browser.keyboard.type("echo hosted-relay-$((40+2))");
   await browser.keyboard.press("Enter");
   await expect(terminal).toContainText("hosted-relay-42", { timeout: 60_000 });
-});
+}

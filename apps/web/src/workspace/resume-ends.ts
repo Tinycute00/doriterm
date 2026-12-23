@@ -1,6 +1,7 @@
+import { useCommittedRef } from "@doriface/ui";
 import type { HcConnection } from "@doriface/client";
 import type { MachineView, Terminal } from "@doriface/protocol";
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { type PendingEnd, type PendingEnds, resumeOf, routedPendingEnds } from "./pending-ends.ts";
 import { endSession, isGone, sessionCalls, type SessionCalls } from "./session-actions.ts";
 
@@ -15,22 +16,29 @@ export async function resumeEnds(
   calls: SessionCalls,
   stillWanted: () => boolean = () => true,
 ): Promise<void> {
-  const resume = async (end: PendingEnd): Promise<void> => {
+  // Check each session just before acting. The connection may change while its details are in flight.
+  const pending = ends.list();
+  const resume = async (index: number): Promise<void> => {
+    const end = pending[index];
+    if (end === undefined || !stillWanted()) return;
     try {
-      const step = resumeOf(end, await get(end.address));
+      const terminal = await get(end.address);
+      if (!stillWanted()) return;
+      const step = resumeOf(end, terminal);
       if (step === "end") await endSession(calls, end.address);
       else if (step === "remove") await calls.rm({ terminal: end.address });
       ends.remove(end.address, end);
     } catch (cause) {
+      if (!stillWanted()) return;
       if (isGone(cause)) ends.remove(end.address, end);
-      else console.error(`finish the End of ${end.address} later: ${String(cause)}`);
+      else {
+        const reason = cause instanceof Error ? cause.message : String(cause);
+        console.error(`finish the End of ${end.address} later: ${reason}`);
+      }
     }
+    return resume(index + 1);
   };
-  // One session at a time, each read from the core just before it is acted on.
-  await ends.list().reduce<Promise<void>>(async (previous, end) => {
-    await previous;
-    if (stillWanted()) await resume(end);
-  }, Promise.resolve());
+  return resume(0);
 }
 
 /**
@@ -51,8 +59,7 @@ export function recordedEnd(ends: PendingEnds, end: PendingEnd, calls: SessionCa
  */
 export function useResumeEnds(connection: HcConnection, machines: readonly MachineView[] | undefined): void {
   const listed = machines !== undefined;
-  const route = useRef(machines);
-  route.current = machines;
+  const route = useCommittedRef(machines);
   useEffect(() => {
     if (!listed) return undefined;
     let current = true;
@@ -65,5 +72,5 @@ export function useResumeEnds(connection: HcConnection, machines: readonly Machi
     return () => {
       current = false;
     };
-  }, [connection, listed]);
+  }, [connection, listed, route]);
 }

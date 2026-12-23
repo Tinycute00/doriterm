@@ -20,24 +20,32 @@ export interface TabMapProps {
 
 const panelTitle = (panel: PanelLeaf): string => paneKindOf(panel.mod, panel.props).title(panel.mod, panel.props);
 
-/**
- * One tab on a phone's space screen (P2): its state glyph, name and pane count over a map of its panes drawn to the
- * tab's real proportions, each cell its terminal's name and last lines at 11 px. The pane that waits on the person has
- * the blocked edge; a tap on a cell opens that pane, on the header the pane that most needs the person.
- */
-export function TabMap({ name, shape, pinned, live, tails, onOpen, onOpenPanel }: TabMapProps) {
+function tabTarget(name: string, shape: TabShape, live: ReadonlyMap<string, Session>) {
   const sessions = shapePanes(shape).flatMap((address) => live.get(address) ?? []);
   const panels = shapePanels(shape);
   const lead = sessions.reduce<Session | undefined>(
     (best, each) => (best === undefined || statusRank(agentStatus(each)) < statusRank(agentStatus(best)) ? each : best),
     undefined,
   );
-  const first = panels[0];
-  if (lead === undefined && first === undefined) return null;
-  const status = lead === undefined ? null : agentStatus(lead);
-  const label = lead === undefined ? name || (first === undefined ? "" : panelTitle(first)) : tabLabel(name, lead);
   const count = sessions.length + panels.length;
-  const FirstIcon = first === undefined ? null : paneKindOf(first.mod, first.props).icon;
+  if (lead !== undefined) {
+    return { label: tabLabel(name, lead), count, status: agentStatus(lead), address: lead.address, panel: null };
+  }
+  const panel = panels[0];
+  if (panel === undefined) return null;
+  return { label: name || panelTitle(panel), count, panel, status: null, address: null };
+}
+
+/**
+ * One tab on a phone's space screen (P2): its state glyph, name and pane count over a map of its panes drawn to the
+ * tab's real proportions, each cell its terminal's name and last lines at 11 px. The pane that waits on the person has
+ * the blocked edge; a tap on a cell opens that pane, on the header the pane that most needs the person.
+ */
+export function TabMap({ name, shape, pinned, live, tails, onOpen, onOpenPanel }: TabMapProps) {
+  const target = tabTarget(name, shape, live);
+  if (target === null) return null;
+  const { label, count, status } = target;
+  const PanelIcon = target.panel === null ? null : paneKindOf(target.panel.mod, target.panel.props).icon;
   return (
     <section
       data-tab-map
@@ -46,12 +54,12 @@ export function TabMap({ name, shape, pinned, live, tails, onOpen, onOpenPanel }
     >
       <button
         type="button"
-        onClick={() => (lead === undefined ? onOpenPanel(first?.pane ?? "") : onOpen(lead.address))}
+        onClick={() => (target.panel === null ? onOpen(target.address) : onOpenPanel(target.panel.pane))}
         className="flex min-h-(--control) items-center gap-2 rounded-md text-left outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
       >
         {status === null ? (
-          FirstIcon === null ? null : (
-            <FirstIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+          PanelIcon === null ? null : (
+            <PanelIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
           )
         ) : (
           <StatusIndicator status={status} />
@@ -80,8 +88,8 @@ function ShapeView(props: Omit<TabMapProps, "name" | "pinned">) {
   }
   return (
     <div className={cn("flex min-h-0 min-w-0 flex-1 gap-1.5", shape.axis === "column" ? "flex-col" : "flex-row")}>
-      {shape.parts.map((part, index) => (
-        <div key={index} className="flex min-h-0 min-w-0" style={{ flexGrow: part.share, flexBasis: 0 }}>
+      {shape.parts.map((part) => (
+        <div key={part.key} className="flex min-h-0 min-w-0" style={{ flexGrow: part.share, flexBasis: 0 }}>
           <ShapeView {...props} shape={part.shape} />
         </div>
       ))}

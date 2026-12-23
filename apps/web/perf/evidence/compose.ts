@@ -1,3 +1,4 @@
+import { z } from "zod/v4";
 import { chromium } from "@playwright/test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -15,8 +16,11 @@ export interface Captured {
   readonly motion: Motion;
 }
 
+const drawn = z.object({ x: z.number(), y: z.number(), width: z.number(), height: z.number(), opacity: z.number() });
+const capture = z.object({ frames: z.array(z.object({ t: z.number(), drawn: drawn.nullable() })) });
+
 export function readCapture(out: string, dir: string): Captured {
-  const { frames } = JSON.parse(readFileSync(join(out, dir, "trace.json"), "utf8")) as { frames: Frame[] };
+  const { frames } = capture.parse(JSON.parse(readFileSync(join(out, dir, "trace.json"), "utf8")));
   return { frames, motion: analyse(frames) };
 }
 

@@ -50,6 +50,7 @@ export async function vaultScope(deps: ScopeDeps): Promise<VaultScope | undefine
       mesh,
       members: new Set(memberCards(records).map((member) => member.signPub)),
       removed: viewOf(records).revoked,
+      records,
       self,
     },
     replicas: () => replicasOver(state),

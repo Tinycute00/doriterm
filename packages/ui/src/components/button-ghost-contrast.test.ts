@@ -4,7 +4,7 @@ import { contrast, parseRgba } from "../theme/color.ts";
 import { DISABLED_STEP, themeVariables } from "../theme/css.ts";
 import { AA_GRAPHIC, flatten } from "../theme/guard.ts";
 import { resolveTheme } from "../theme/resolve.ts";
-import { buttonVariants } from "./button.tsx";
+import { buttonVariants } from "./control-styles.ts";
 
 // #1897: the ghost Button's disabled icon is a fade of a theme role, read here from the classes the Button really
 // emits, so this measures what ships: it holds 3:1 on every surface a ghost button sits on, and stays the Button spec's

@@ -42,15 +42,17 @@ export function SessionsPanel({ connection, host, heading = true }: SessionsPane
   const settle = (addresses: readonly string[]): void => setHandled((was) => new Set([...was, ...addresses]));
   const runningNow = running(terminals, host.spaceOf);
   const restore = (addresses: readonly string[]): void => {
-    const picked = rows.filter((row) => addresses.includes(row.address));
+    const retry = new Set(addresses);
+    const picked = rows.filter((row) => retry.has(row.address));
     settle(addresses);
     setFailure(null);
     restoreAll(picked, {
       run: (params) => connection.call("terminal.run", params),
+      onStarted: (address) => retry.delete(address),
       editLayout: host.editLayout,
       typeWhenShown: host.typeWhenShown,
     }).catch((cause: unknown) => {
-      setHandled((was) => new Set([...was].filter((address) => !addresses.includes(address))));
+      setHandled((was) => new Set([...was].filter((address) => !retry.has(address))));
       setFailure(cause instanceof Error ? cause.message : String(cause));
     });
   };

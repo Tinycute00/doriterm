@@ -25,7 +25,7 @@ export function useSharedScreen(address: string, wt: WTerm | null, pacer: Output
   useEffect(() => {
     if (wt === null) return undefined;
     return shareScreen(address, {
-      text: () => screenText(wt),
+      text: (first, end) => screenText(wt, first, end),
       cursorRow: () => wt.bridge?.getCursor().row,
       idle: (signal) => idleOf(pacer, signal),
       onWritten: (listener) => pacer.onWrite(listener),

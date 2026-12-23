@@ -22,7 +22,7 @@ function port(name: string): number {
  * Each slot has its own e2e host, so workers never share a core.
  */
 export const E2E_SLOT = Number(process.env["TEST_PARALLEL_INDEX"] ?? 0) || 0;
-/** Slot n's host listens on the base port plus n; the layout host sits below the base. */
+/** Slot n's host listens on the base port plus n; the web and layout ports follow the worker block. */
 export const hostPortOf = (slot: number): number => port("E2E_HOST_PORT") + slot;
 /** This worker's e2e host. */
 export const E2E_HOST_PORT = hostPortOf(E2E_SLOT);

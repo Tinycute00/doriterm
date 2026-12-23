@@ -34,11 +34,11 @@ export interface SheetProps {
 /** The sheet's panel drawn in place, for static compositions. */
 export function SheetPanel({ title, side = "bottom", children }: Pick<SheetProps, "title" | "side" | "children">) {
   return (
-    <div
-      role="dialog"
+    <dialog
+      open
       aria-label={typeof title === "string" ? title : undefined}
       className={cn(
-        "flex flex-col border-border bg-popover text-popover-foreground shadow-overlay",
+        "static m-0 flex w-auto flex-col border-border bg-popover text-popover-foreground shadow-overlay",
         wrapAnywhere,
         side === "bottom" ? "rounded-t-xl border-t" : "border-l",
       )}
@@ -50,7 +50,7 @@ export function SheetPanel({ title, side = "bottom", children }: Pick<SheetProps
         </Button>
       </div>
       <div className="px-4 pb-4">{children}</div>
-    </div>
+    </dialog>
   );
 }
 

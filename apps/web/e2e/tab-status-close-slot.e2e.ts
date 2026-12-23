@@ -44,9 +44,10 @@ test("a tab's status sits where its Close shows, and gives way to Close under th
   try {
     await page.goto("/");
     await agentRow(page, "slot-agent", false).click({ timeout: 20_000 });
-    const tab = await tabOf(page, address);
-    await expect(tab).toHaveAttribute("aria-selected", "true", { timeout: 15_000 });
+    await expect(await tabOf(page, address)).toHaveAttribute("aria-selected", "true", { timeout: 15_000 });
     await openNewTerminal(page);
+    // Opening another tab can save a transient agent tab under a new panel ID. Follow the same terminal.
+    const tab = await tabOf(page, address);
     await expect(tab).toHaveAttribute("aria-selected", "false");
 
     // At rest the glyph is drawn, in Close's place, and Close is not.

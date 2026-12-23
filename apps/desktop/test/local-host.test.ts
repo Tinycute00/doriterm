@@ -4,6 +4,7 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHcSession, type HcSession } from "../../host/src/testing/hc-session.ts";
+import { loadHostIdentity } from "../../host/src/state/host-keys.ts";
 import { LocalHost, LocalHostStartError } from "../src/main/local-host.ts";
 import type { LocalHostFailure } from "../src/shared/bridge.ts";
 
@@ -218,5 +219,75 @@ describe("LocalHost when doriface-host cannot start", () => {
   test("a doriface-host that cannot be run at all is host-spawn-failed", async () => {
     const failure = await failureOf({ file: join(stateDir, "no-such-host"), args: [] }, undefined);
     expect(failure.code).toBe("host-spawn-failed");
+  });
+});
+
+describe("a host already running as a service (#2805, LEAD ruling C)", () => {
+  test("the app starts no second host, gets that host's device offer to pair with, and quitting leaves the service", async () => {
+    const own = createHcSession("doriface-desktop-2805");
+    const stateDir = realpathSync(mkdtempSync(join(tmpdir(), "dh2805-")));
+    const env = { ...own.env, DORIFACE_HOST_STATE_DIR: stateDir };
+    const service = Bun.spawn(
+      [process.execPath, cli, "--listen", "127.0.0.1:0", "--relay", DEFAULT_RELAY_URL, "--hc", own.hc],
+      {
+        env,
+        stderr: "pipe",
+      },
+    );
+    try {
+      const reader = service.stderr.getReader();
+      let seen = "";
+      while (!/listening on/.test(seen)) {
+        // oxlint-disable-next-line no-await-in-loop -- reads the host stderr until its ready line
+        const { value, done } = await reader.read();
+        if (done) break;
+        seen += new TextDecoder().decode(value);
+      }
+      const app = new LocalHost({
+        command: { file: process.execPath, args: [cli] },
+        hc: () => own.hc,
+        cwd: tmpdir(),
+        env,
+        log: () => undefined,
+        stateDir: () => stateDir,
+      });
+      const failure = await app.start().then(
+        () => undefined,
+        (error: unknown) => (error instanceof LocalHostStartError ? error.failure : undefined),
+      );
+      // The app holds no endpoint and no host token: it pairs with the running host as a device instead.
+      expect(app.runningEndpoint()).toBeUndefined();
+      expect(failure?.code).toBe("already-running");
+      // Read the fields once: bun's toMatchObject writes its matchers into the object it checks.
+      const offer = failure?.offer;
+      const offerLink = offer?.link ?? "";
+      const offerCode = offer?.code ?? "unset";
+      expect({
+        hostId: offer?.hostId,
+        hasFragment: offerLink.includes("#"),
+        slot: ["pending", "registered", "unavailable"].includes(offer?.slot ?? ""),
+      }).toEqual({ hostId: loadHostIdentity(stateDir).hostId, hasFragment: true, slot: true });
+      // Short-lived (LEAD read): at most two minutes from now.
+      expect((offer?.expiresAt ?? 0) - Date.now()).toBeLessThanOrEqual(2 * 60 * 1000);
+      await app.stop();
+      expect(service.exitCode).toBeNull();
+      service.kill("SIGTERM");
+      await service.exited;
+      // The host logged the offer, and never its link or code.
+      let log = seen;
+      for (;;) {
+        // oxlint-disable-next-line no-await-in-loop -- reads the rest of the host's stderr after it exited
+        const { value, done } = await reader.read();
+        if (done) break;
+        log += new TextDecoder().decode(value);
+      }
+      expect(log).toContain("control: pair-offer opened a single-use device offer");
+      expect([log.includes(offerLink.slice(offerLink.indexOf("#"))), log.includes(offerCode)]).toEqual([false, false]);
+    } finally {
+      service.kill("SIGTERM");
+      await service.exited;
+      await own.dispose();
+      rmSync(stateDir, { recursive: true, force: true });
+    }
   });
 });

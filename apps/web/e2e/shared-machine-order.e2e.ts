@@ -5,6 +5,7 @@
 import type { Browser, Page } from "@playwright/test";
 import { coreDocOn, machineCore, setCoreDoc } from "./core-doc.ts";
 import { expect, test } from "./fixtures.ts";
+import { clearLayouts } from "./layout-doc.ts";
 import { MACHINE_NAME } from "./machine.ts";
 import { FIRST, FIRST_URL, routeThrough, SECOND_OWN, type SecondRoute, startSecondRoute } from "./second-route.ts";
 
@@ -115,8 +116,12 @@ test("orders each host kept before the shared one become one order, the opening 
 });
 
 test("with nothing focused, neither status line names the host the page goes through", async ({ browser }) => {
+  // This test creates its own contexts and never runs the page fixture that clears both cores. A saved Devices
+  // pane would show machine reachability even with no terminals (#4374).
+  clearLayouts();
   const desk = await device(browser, secondUrl);
   await expect(desk.getByRole("contentinfo")).toContainText("terminal", { timeout: 20_000 });
+  await expect(desk.locator('[data-pane-kind][data-focused="true"]')).toHaveCount(0);
   await expect(desk.getByRole("contentinfo").locator("[data-status-machine]")).toHaveCount(0);
   const phone = await device(browser, secondUrl);
   await phone.setViewportSize({ width: 390, height: 844 });

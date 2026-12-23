@@ -50,7 +50,7 @@ test.describe("on a wide screen", () => {
       await expect(workspace(page)).toBeVisible();
       expect(await workspace(page).evaluate((aside) => aside.closest("[inert]") !== null)).toBe(true);
       await expect
-        .poll(() => page.evaluate(() => document.activeElement?.closest('[role="dialog"]') !== null))
+        .poll(() => page.evaluate(() => document.activeElement?.closest("dialog[open][data-settings-dialog]") != null))
         .toBe(true);
 
       writeFileSync(join(gates, "1"), "");

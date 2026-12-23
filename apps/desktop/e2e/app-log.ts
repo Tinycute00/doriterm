@@ -7,6 +7,7 @@ import { finished } from "node:stream/promises";
 export function keepAppLog(
   process: { stdout: Readable | null; stderr: Readable | null },
   path: string,
+  onInviteClose?: () => void,
 ): Promise<Error | undefined> {
   const file = createWriteStream(path);
   const started = Date.now();
@@ -14,6 +15,7 @@ export function keepAppLog(
     if (stream === null) return;
     const lines = createInterface({ input: stream });
     for await (const line of lines) {
+      if (line.includes("mesh: close code=4401 source=invite:")) onInviteClose?.();
       if (!file.destroyed) file.write(`+${Date.now() - started}ms ${name} ${line}\n`);
     }
   };

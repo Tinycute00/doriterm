@@ -1,7 +1,7 @@
 import { JoinRefused } from "@doriface/mesh/join";
 import { deviceStore, type KeyValueStore } from "../storage/idb.ts";
 import { claimSlot, resumeClaim } from "./enrollment.ts";
-import { enrollLock, holdLock, liveJoin } from "./join-locks.ts";
+import { holdJoinOwner, liveJoin } from "./join-locks.ts";
 import { currentRecord } from "./mesh-record.ts";
 import type { Enrollment } from "./membership-list.ts";
 import type { MembershipStore } from "./membership.ts";
@@ -25,8 +25,7 @@ export interface SavedJoin {
  * names no generation, or one retired meanwhile, is ended for good (review of #2890).
  */
 export async function beginJoin(resume?: SavedJoin, storage: KeyValueStore = deviceStore): Promise<Join> {
-  const owner = crypto.randomUUID();
-  const end = await holdLock(enrollLock(owner));
+  const { owner, end } = await holdJoinOwner();
   try {
     if (resume === undefined) return { enrollment: await claimSlot(storage, owner), end };
     const resumed =
@@ -55,8 +54,7 @@ export async function abandonJoin(enrollment: Enrollment, storage: KeyValueStore
  * the claim when no membership came of it.
  */
 export async function enrollFor(bundle: MembershipStore): Promise<(() => Promise<void>) | undefined> {
-  const owner = crypto.randomUUID();
-  const end = await holdLock(enrollLock(owner));
+  const { owner, end } = await holdJoinOwner();
   const enrollment = await bundle.enroll(owner).catch(() => undefined);
   if (enrollment === undefined) {
     end();

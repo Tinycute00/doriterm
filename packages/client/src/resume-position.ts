@@ -22,13 +22,13 @@ export interface ResumeParams {
 export type Resume = "exact" | "repaint" | "gap";
 
 /** The attach params a core gets: the resume fields only when it counts positions, so an older core sees none. */
-export function attachParamsFor(
+export function attachParamsFor<P extends TerminalAttachParams & ResumeParams>(
   features: ReadonlySet<string>,
-  params: TerminalAttachParams & ResumeParams,
-): TerminalAttachParams & ResumeParams {
+  params: P,
+): P {
   if (features.has(POSITIONS_FEATURE)) return params;
   const { positions: _positions, since: _since, ...plain } = params;
-  return plain;
+  return plain as P;
 }
 
 /** The attach answer's `resume`, when it named one; undefined for an attach without `since` or an older core. */

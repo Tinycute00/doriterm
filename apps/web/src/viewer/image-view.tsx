@@ -3,18 +3,10 @@ import type { ViewerZoom } from "@doriface/protocol/panels";
 import { type KeyboardEvent, type PointerEvent, type WheelEvent, useEffect, useRef, useState } from "react";
 import { useBoxSize } from "./use-box-size.ts";
 import type { ViewerControl } from "./viewer-control.ts";
+import { useViewerValue } from "./use-viewer-value.ts";
 import { ViewerHeader } from "./viewer-header.tsx";
 import { fileName, formatSize } from "./viewer-kind.ts";
-import {
-  clampZoom,
-  effectiveFactor,
-  fitFactor,
-  percent,
-  rotate,
-  type Rotation,
-  type Size,
-  stepZoom,
-} from "./viewer-zoom.ts";
+import { clampZoom, effectiveFactor, fitFactor, percent, rotate, type Size, stepZoom } from "./viewer-zoom.ts";
 
 const WHEEL_SETTLE_MS = 200;
 const isCommand = (event: KeyboardEvent) => event.metaKey || event.ctrlKey;
@@ -49,18 +41,8 @@ export function ImageView({
     },
     [],
   );
-  const [pendingZoom, setPendingZoom] = useState<ViewerZoom | null>(null);
-  const [pendingRotation, setPendingRotation] = useState<Rotation | null>(null);
-  const savedZoom = control.state?.zoom;
-  const savedRotation = control.state?.rotate;
-  useEffect(() => {
-    if (pendingZoom !== null && savedZoom === pendingZoom) setPendingZoom(null);
-  }, [savedZoom, pendingZoom]);
-  useEffect(() => {
-    if (pendingRotation !== null && savedRotation === pendingRotation) setPendingRotation(null);
-  }, [savedRotation, pendingRotation]);
-  const stored: ViewerZoom = pendingZoom ?? savedZoom ?? "fit";
-  const rotation: Rotation = pendingRotation ?? savedRotation ?? 0;
+  const [stored = "fit", setPendingZoom] = useViewerValue(control.state?.zoom);
+  const [rotation = 0, setPendingRotation] = useViewerValue(control.state?.rotate);
   const fit = natural === null ? 1 : fitFactor(natural, boxSize, rotation);
   const factor = live ?? effectiveFactor(stored, fit);
   const fitted = stored === "fit" && live === null;

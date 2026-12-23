@@ -1,19 +1,9 @@
 import { Button, StatusBarItem } from "@doriface/ui";
 import { History, Keyboard, X } from "lucide-react";
 import type { ReactNode } from "react";
-import { dismissHistoryGap, type HistoryGapCause, useHistoryGap } from "../terminal/history-gap-notice.ts";
+import { GAP_DETAIL, GAP_LABEL } from "./connection-notices.ts";
+import { dismissHistoryGap, useHistoryGap } from "../terminal/history-gap-notice.ts";
 import { unsentInput } from "../terminal/unsent-notice.ts";
-
-export const GAP_LABEL: Record<HistoryGapCause, string> = {
-  reconnect: "Output from while disconnected may be missing",
-  stream: "Output from while the terminal reattached may be missing",
-};
-export const GAP_DETAIL: Record<HistoryGapCause, string> = {
-  reconnect:
-    "After the reconnect, output older than what could be read back from your host is not in this terminal's history.",
-  stream:
-    "The terminal's stream ended and it attached again: output older than what could be read back is not in its history.",
-};
 
 /** One terminal's note in the desktop status bar: small, outside the terminal, with its own Dismiss (#2257). */
 function NoteStatus(props: {

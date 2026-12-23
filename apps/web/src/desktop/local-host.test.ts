@@ -11,7 +11,7 @@ import {
   onDesktopNavigate,
   setDesktopBackground,
 } from "./bridge.ts";
-import { bootConnection, startFailure, startThisComputer } from "./local-host.ts";
+import { bootConnection, type PairRunningHost, startFailure, startThisComputer } from "./local-host.ts";
 
 const noop = (): void => undefined;
 
@@ -33,6 +33,10 @@ function target(settings: ConnectionSettings) {
     },
     restoring() {
       calls.push("restoring");
+    },
+    pair(next: ConnectionSettings) {
+      state.settings = next;
+      calls.push("pair");
     },
   };
   return { state, calls, failures };
@@ -152,6 +156,10 @@ describe("desktop local host", () => {
       doriface: { installHc: async () => ({ failed: { phase: "verify", message: "checksum mismatch" } }) },
     });
     expect(await failed?.(noop)).toEqual({ error: "checksum mismatch" });
+    const arm = desktopHcInstaller({
+      doriface: { installHc: async () => ({ failed: { phase: "target", message: "no build for win32 arm64" } }) },
+    });
+    expect(await arm?.(noop)).toEqual({ error: "no build for win32 arm64", noBuild: true });
     const odd = desktopHcInstaller({ doriface: { installHc: async () => 7 } });
     expect(await odd?.(noop)).toEqual({ error: "the desktop app gave no answer" });
   });
@@ -209,5 +217,84 @@ describe("desktop local host", () => {
     expect(saved).toEqual([false, true]);
     expect(desktopBackgroundSetting({})).toBeNull();
     expect(desktopBackgroundSetting({ doriface: { version: "0.1.0", runInBackground: async () => true } })).toBeNull();
+  });
+});
+
+const LINK = "doriface://pair#h=host&k=k&s=s&p=p&r=wss%3A%2F%2Frelay";
+const running = { code: "already-running", message: "another doriface-host is already running", details: "" };
+
+const pairs = () => {
+  const seen: string[] = [];
+  const pair: PairRunningHost = async (link, into) => {
+    seen.push(link);
+    into.pair({ ...into.settings, mode: "relay", hostId: "host" });
+  };
+  return { seen, pair };
+};
+
+const offerLinkOf = (offer: unknown) =>
+  desktopBridge({ doriface: { startLocalHost: async () => ({ failure: { ...running, offer } }) } })
+    ?.startLocalHost()
+    .then(
+      () => undefined,
+      (cause: unknown) => (cause instanceof HostStartError ? cause.failure.offerLink : "untyped"),
+    );
+
+const failingPair: PairRunningHost = () => Promise.reject(new Error("pairing refused"));
+
+const shell = (offerLink?: string) => ({
+  startLocalHost: () =>
+    Promise.reject(new HostStartError(offerLink === undefined ? running : { ...running, offerLink })),
+});
+
+describe("a host already running as a service on this computer (#2805, LEAD ruling C)", () => {
+  test("the shell's offer link reaches the page from the failure, and only as a string", async () => {
+    expect([await offerLinkOf({ link: LINK }), await offerLinkOf({ link: 7 }), await offerLinkOf(undefined)]).toEqual([
+      LINK,
+      undefined,
+      undefined,
+    ]);
+  });
+
+  test("Use this computer pairs the app with the running host as a device, never starting a loopback link", async () => {
+    const { state, calls } = target(DEFAULT_SETTINGS);
+    const { seen, pair } = pairs();
+    await startThisComputer(shell(LINK), state, pair);
+    expect({ seen, calls, mode: state.settings.mode, hostId: state.settings.hostId }).toEqual({
+      seen: [LINK],
+      calls: ["pair"],
+      mode: "relay",
+      hostId: "host",
+    });
+  });
+
+  test("boot with a saved loopback link pairs once with the running host instead of failing", async () => {
+    const { state, calls } = target({ ...DEFAULT_SETTINGS, mode: "loopback", token: "old" });
+    const { seen, pair } = pairs();
+    await bootConnection(shell(LINK), state, pair);
+    expect({ seen, calls, mode: state.settings.mode }).toEqual({
+      seen: [LINK],
+      calls: ["restoring", "pair"],
+      mode: "relay",
+    });
+  });
+
+  test("an already-running failure without an offer, or a pairing that fails, is reported as before", async () => {
+    const plain = target({ ...DEFAULT_SETTINGS, mode: "loopback", token: "old" });
+    const { pair } = pairs();
+    await bootConnection(shell(), plain.state, pair);
+    const refused = target({ ...DEFAULT_SETTINGS, mode: "loopback", token: "old" });
+    await bootConnection(shell(LINK), refused.state, failingPair);
+    expect([
+      plain.calls,
+      plain.failures.map((f) => f.code),
+      refused.calls,
+      refused.failures.map((f) => f.message),
+    ]).toEqual([
+      ["restoring", "hostStartFailed"],
+      ["already-running"],
+      ["restoring", "hostStartFailed"],
+      ["pairing refused"],
+    ]);
   });
 });

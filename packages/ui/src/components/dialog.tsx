@@ -128,13 +128,13 @@ export type DialogPanelProps = Pick<DialogProps, "title" | "description" | "chil
 export function DialogPanel({ title, description, children, actions, className }: DialogPanelProps) {
   const id = useId();
   return (
-    <div role="dialog" aria-labelledby={`${id}-title`} className={cn(overlaySurface, popupClass, className)}>
+    <dialog open aria-labelledby={`${id}-title`} className={cn(overlaySurface, popupClass, "static m-0", className)}>
       <h2 id={`${id}-title`} className={titleClass}>
         {title}
       </h2>
       {description === undefined ? null : <p className={descriptionClass}>{description}</p>}
       <Body actions={actions}>{children}</Body>
-    </div>
+    </dialog>
   );
 }
 

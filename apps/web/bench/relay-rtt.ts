@@ -35,6 +35,7 @@ import { pairWithHost } from "../src/pair/handshake.ts";
 import { lookupCode } from "../src/pair/lookup.ts";
 import { endSession, sessionCalls } from "../src/workspace/session-actions.ts";
 import { MACHINE_REFRESH_MS } from "../src/workspace/use-machines.ts";
+import { inOrder } from "./in-order.ts";
 import { firstOutput } from "./remote-ops-stream.ts";
 import { attachAhead, openingCallsOf, runWithAttach, takeOpeningAttach } from "../src/terminal/opening-attach.ts";
 import { docCalls } from "../src/workspace/use-layout-docs.ts";
@@ -191,10 +192,10 @@ try {
   // `--busy N`: N open panes whose programs print without pause, each viewed like a visible pane (credit returned as
   // output arrives), as a workspace with an agent at work is.
   const busy: TerminalStream[] = [];
-  for (let i = 0; i < busyCount; i += 1) {
+  await inOrder(Array.from({ length: busyCount }), async () => {
     const { address } = await connection.call("terminal.run", { line: "while :; do seq 1 400; sleep 0.02; done" });
     busy.push(await connection.attach({ terminal: address, cols: 120, rows: 32 }));
-  }
+  });
   // Warm-up: one full round, not counted.
   for (let run = -1; run < runs; run += 1) {
     const started = now();
@@ -250,7 +251,9 @@ try {
     await Bun.sleep(gapMs);
   }
   clearInterval(refresh);
-  for (const stream of busy) await stream.close().catch(() => undefined);
+  await inOrder(busy, async (stream) => {
+    await stream.close().catch(() => undefined);
+  });
   feed.close();
   connection.close();
 } finally {

@@ -1,7 +1,7 @@
 import type { SecureLink } from "@doriface/crypto";
 import type { WebSocketHandler } from "bun";
 import type { Hono } from "hono";
-import type { BunWebSocketData } from "hono/bun";
+import type { BunWebSocketData } from "@hono/bun";
 import type { AuditSink } from "./audit/audit-tap.ts";
 import type { DeviceSurface } from "./device-surface.ts";
 import type { E2eeDeps, E2eeTransport } from "./e2ee/accept.ts";
@@ -10,6 +10,7 @@ import type { LiveSessions } from "./e2ee/sessions.ts";
 import type { SpeculativeHello } from "./e2ee/speculative-hello.ts";
 import type { Link } from "./link.ts";
 import type { McpSurface } from "./mcp-surface.ts";
+import type { IdleOutputWindow } from "./output-coalescer.ts";
 import type { MeshJoinRoute, MeshRevokeRoute, PairRoute } from "./owner-routes.ts";
 import type { PushLink } from "./push/push-stream.ts";
 import type { RunTokens } from "./resume/run-tokens.ts";
@@ -19,6 +20,7 @@ import type { HostTelemetrySurface } from "./telemetry/host-telemetry.ts";
 export type ChildLink = Link & { readonly exited: Promise<unknown> };
 
 export interface OpenPipeOptions {
+  readonly idleWindow?: IdleOutputWindow | undefined;
   readonly maxOutputBytes?: number | undefined;
 }
 

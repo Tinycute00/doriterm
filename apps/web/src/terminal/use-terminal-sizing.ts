@@ -1,8 +1,9 @@
 import type { TerminalStream } from "@doriface/client";
 import type { WTerm } from "@wterm/react";
-import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, useEffect, useMemo, useState } from "react";
 import { single, type TerminalConfig } from "../ghostty/config.ts";
 import { useTerminalConfig } from "../ghostty/config-store.ts";
+import { useStableCallback } from "../workspace/use-stable-callback.ts";
 import { HostSize } from "./host-size.ts";
 import { keyboardHeight } from "./keyboard-inset.ts";
 import { pinchedConfig, usePinchFontSize } from "./pinch-font-store.ts";
@@ -25,17 +26,17 @@ export interface TerminalSizing {
  * viewport whichever way it was raised. Its rows must reach the program then, or a full-screen agent keeps drawing
  * under the keyboard.
  */
-function useKeyboardAsk(wt: WTerm | null, asked: RefObject<() => void>): void {
+function useKeyboardAsk(wt: WTerm | null, asked: () => void): void {
   useEffect(() => {
     const field = wt?.element.querySelector("textarea");
     if (!(field instanceof HTMLTextAreaElement)) return undefined;
     const watch = new MutationObserver(() => {
-      if (field.inputMode === "text") asked.current();
+      if (field.inputMode === "text") asked();
     });
     watch.observe(field, { attributes: true, attributeFilter: ["inputmode"] });
     const viewport = window.visualViewport;
     const measure = (): void => {
-      if (viewport !== null && keyboardHeight(document.documentElement.clientHeight, viewport) > 0) asked.current();
+      if (viewport !== null && keyboardHeight(document.documentElement.clientHeight, viewport) > 0) asked();
     };
     viewport?.addEventListener("resize", measure);
     return () => {
@@ -57,11 +58,9 @@ export function useTerminalSizing(
   const [hostSize] = useState(() => new HostSize(touchScreen()));
   const [host] = useState(() => ({ size: hostSize, stream }));
   useTerminalPinch(wt, address, Number(single(config, "font-size")), host);
-  const inputStarts = useRef(() => {});
-  inputStarts.current = () => {
+  const inputStarts = useStableCallback(() => {
     if (wt !== null) hostSize.inputStarts(stream.current, wt);
-  };
+  });
   useKeyboardAsk(wt, inputStarts);
-  const [starts] = useState(() => () => inputStarts.current());
-  return { config, hostSize, inputStarts: starts };
+  return { config, hostSize, inputStarts };
 }

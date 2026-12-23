@@ -1,3 +1,7 @@
+/** Fragment targets for keyboard navigation. The visible sidebar or its reveal button owns the sidebar ID. */
+export const TERMINAL_TARGET = "terminal";
+export const SIDEBAR_TARGET = "sidebar";
+
 /**
  * Gives `element` the keyboard where it is, scrolling nothing to it. A terminal's input sits at the row it was last placed
  * on, which output streaming past leaves far up the history: a bare focus scrolled the terminal up to it (#3618).

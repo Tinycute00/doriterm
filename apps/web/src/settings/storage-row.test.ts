@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { storageVerdict } from "./storage-row.tsx";
+import { storageVerdict } from "./storage-verdict.ts";
 
 test.each([
   { keeping: "kept", container: "tab", ios: true, verdict: "safari-tab" },

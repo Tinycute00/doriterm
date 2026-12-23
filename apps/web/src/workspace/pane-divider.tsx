@@ -1,8 +1,8 @@
-import { cn } from "@doriface/ui";
+import { cn, useCommittedRef } from "@doriface/ui";
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { setPaneResizing } from "../layout/pane-resizing.ts";
 import type { Divider, Rect } from "../layout/rects.ts";
-import type { LinePosition } from "./line-position.ts";
+import { hitArea, type LinePosition } from "./line-position.ts";
 import { RESIZE_STEP } from "./use-pane-moves.ts";
 
 export interface PaneDividerProps {
@@ -11,6 +11,8 @@ export interface PaneDividerProps {
   readonly container: Rect;
   /** Where the line sits and how far a resize can move it, in percent of the container, for assistive tech. */
   readonly position: LinePosition;
+  /** Where a drag that moved the line by `delta` puts it: on a stop when one is near. */
+  readonly snap: (delta: number) => number;
   /** Shows a drag as it happens; null ends the preview. */
   readonly onPreview: (delta: number | null) => void;
   /** A drag let go of: the preview stays on screen until the write replaces it. */
@@ -21,31 +23,25 @@ export interface PaneDividerProps {
   readonly onEqualize: () => void;
 }
 
-/** Hit area beyond the gap's own width on each side, so the line is easy to catch without covering the panes. */
-const REACH = 4;
-
-/** Where a line is caught in its tab's box: the gap between its two sides, and REACH into each. */
-export function hitArea({ axis, rect }: Divider): Rect {
-  return axis === "row"
-    ? { x: rect.x - REACH, y: rect.y, width: rect.width + 2 * REACH, height: rect.height }
-    : { x: rect.x, y: rect.y - REACH, width: rect.width, height: rect.height + 2 * REACH };
-}
-
 /**
  * The line between two panes, a WAI-ARIA window splitter: drag it, or focus it and press the arrow keys along its
  * axis (one step each, Home and End for the ends), as Ghostty's resize keys move it from inside a pane. A double-click
- * puts it halfway between its two sides' outer edges.
+ * puts it halfway between its two sides' outer edges. A drag shows both sides' shares and lands on the stops near it
+ * (pane-snap.ts); Alt held moves it freely.
  */
 export function PaneDivider(props: PaneDividerProps) {
-  const { divider, container, position, onPreview, onDrop, onResize, onEqualize } = props;
+  const { divider, container, position, snap, onPreview, onDrop, onResize, onEqualize } = props;
   const row = divider.axis === "row";
   const length = row ? container.width : container.height;
   const start = useRef<number | null>(null);
   const [dragging, setDragging] = useState(false);
   // A line unmounted mid-drag (its tab closed) ends the drag it held.
   useEffect(() => () => void (start.current !== null && setPaneResizing(false)), []);
-  const delta = (event: PointerEvent): number =>
-    length <= 0 || start.current === null ? 0 : ((row ? event.clientX : event.clientY) - start.current) / length;
+  const delta = (event: PointerEvent): number => {
+    if (length <= 0 || start.current === null) return 0;
+    const moved = ((row ? event.clientX : event.clientY) - start.current) / length;
+    return moved === 0 || event.altKey ? moved : snap(moved);
+  };
   const onPointerDown = (event: PointerEvent<HTMLDivElement>): void => {
     if (event.button !== 0) return;
     event.preventDefault();
@@ -65,8 +61,7 @@ export function PaneDivider(props: PaneDividerProps) {
     if (moved !== null && moved !== 0) onDrop(moved);
     else onPreview(null);
   };
-  const cancel = useRef(end);
-  cancel.current = end;
+  const cancel = useCommittedRef(end);
   // Escape during a drag puts the line back, and goes no further: the terminal under the pointer never reads it.
   useEffect(() => {
     if (!dragging) return undefined;
@@ -78,7 +73,7 @@ export function PaneDivider(props: PaneDividerProps) {
     };
     window.addEventListener("keydown", onEscape, true);
     return () => window.removeEventListener("keydown", onEscape, true);
-  }, [dragging]);
+  }, [dragging, cancel]);
   const finish = (event: PointerEvent<HTMLDivElement>, commit: boolean): void => {
     if (start.current !== null) end(commit ? delta(event) : null);
   };
@@ -124,6 +119,28 @@ export function PaneDivider(props: PaneDividerProps) {
           dragging ? "bg-ring" : "bg-transparent",
         )}
       />
+      {dragging ? <Shares row={row} position={position} /> : null}
     </div>
+  );
+}
+
+/** Both sides' shares of the row or column, on the line while it is dragged; the separator's value tells assistive tech. */
+function Shares({ row, position }: { readonly row: boolean; readonly position: LinePosition }) {
+  const before = Math.round(position.before);
+  // From the rounded sum, so an even split never reads 50% and 51%.
+  const after = Math.round(position.before + position.after) - before;
+  return (
+    <span
+      aria-hidden
+      data-slot="pane-shares"
+      className={cn(
+        "pointer-events-none absolute flex items-center rounded-sm border border-border bg-popover px-2 py-1 text-xs whitespace-nowrap text-popover-foreground tabular-nums shadow-overlay",
+        row ? "gap-2" : "flex-col gap-1",
+      )}
+    >
+      <span>{before}%</span>
+      <span className={cn("bg-border", row ? "h-3 w-px" : "h-px w-6")} />
+      <span>{after}%</span>
+    </span>
   );
 }

@@ -66,6 +66,8 @@ export function hostWrapperSource(options: HostWrapperOptions): string {
     '  stdout: "ignore",',
     '  stderr: "inherit",',
     "});",
+    'const pidFile = process.env["DORIFACE_E2E_HOST_PIDS"];',
+    'if (pidFile) appendFileSync(pidFile, process.pid + " " + child.pid + "\\n");',
     'for (const signal of ["SIGTERM", "SIGINT"] as const) process.on(signal, () => child.kill(signal));',
     "process.exit(await child.exited);",
     "",

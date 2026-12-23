@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
+import { useCallback, useEffect, type Ref, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { currentPlatform, triggerFromEvent, type Platform } from "../keys/trigger.ts";
 import type { DesktopBrowser, PageFound } from "./browser-bridge.ts";
 import { browserKeyAt, steppedZoom, type BrowserKey } from "./browser-keys.ts";
@@ -28,7 +28,7 @@ export interface BrowserKeys {
   /** The pane's key handler, for keys pressed in its bar and its find bar. */
   readonly onKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
   readonly address: RefObject<HTMLInputElement | null>;
-  readonly findInput: RefObject<HTMLInputElement | null>;
+  readonly findInput: Ref<HTMLInputElement>;
   /** The open find bar, or null. */
   readonly find: PageFind | null;
   readonly search: (query: string) => void;
@@ -52,8 +52,6 @@ export function useBrowserKeys(
   const address = useRef<HTMLInputElement>(null);
   const findInput = useRef<HTMLInputElement>(null);
   const [find, setFind] = useState<PageFind | null>(null);
-  // Each ⌘F asks for the find field once it is drawn: the bar it sits in may only now be opening.
-  const [findAsked, setFindAsked] = useState(0);
   const page = live ? browser : null;
   useEffect(
     () =>
@@ -63,18 +61,32 @@ export function useBrowserKeys(
     [page, id],
   );
   // The keyboard leaves the page for the app's own page before a field there can take it.
-  const toApp = (): Promise<void> => page?.command(id, { kind: "focus", on: "app" }) ?? Promise.resolve();
-  const select = (field: RefObject<HTMLInputElement | null>): void =>
-    void toApp().then(
-      () => {
-        field.current?.focus();
-        return field.current?.select();
-      },
-      () => undefined,
-    );
-  useEffect(() => {
-    if (findAsked > 0) select(findInput);
-  }, [findAsked]); // eslint-disable-line react-hooks/exhaustive-deps
+  const select = useCallback(
+    (field: RefObject<HTMLInputElement | null>): void => {
+      const target = field.current;
+      if (target === null) return;
+      const focus = page?.command(id, { kind: "focus", on: "app" }) ?? Promise.resolve();
+      void focus.then(
+        () => {
+          if (field.current !== target) return undefined;
+          target.focus();
+          return target.select();
+        },
+        () => undefined,
+      );
+    },
+    [page, id],
+  );
+  const focusOnMount = useRef(false);
+  const mountFind = useCallback(
+    (input: HTMLInputElement | null) => {
+      findInput.current = input;
+      if (input === null || !focusOnMount.current) return;
+      focusOnMount.current = false;
+      select(findInput);
+    },
+    [select],
+  );
   const search = (query: string): void => {
     setFind({ query, found: null });
     void page?.command(id, { kind: "find", text: query, forward: true, next: false });
@@ -84,6 +96,7 @@ export function useBrowserKeys(
     void page?.command(id, { kind: "find", text: find.query, forward, next: true });
   };
   const closeFind = (): void => {
+    focusOnMount.current = false;
     setFind(null);
     void page?.command(id, { kind: "find-stop" });
     void page?.command(id, { kind: "focus", on: "page" });
@@ -92,8 +105,9 @@ export function useBrowserKeys(
     if (key === "address") return select(address);
     if (page === null) return;
     if (key === "find") {
-      setFind((open) => open ?? { query: "", found: null });
-      return setFindAsked((asked) => asked + 1);
+      if (findInput.current !== null) return select(findInput);
+      focusOnMount.current = true;
+      return setFind((open) => open ?? { query: "", found: null });
     }
     if (key === "find-next" || key === "find-previous") return step(key === "find-next");
     if (key === "zoom-in" || key === "zoom-out" || key === "zoom-reset") return onZoom(steppedZoom(zoom ?? 1, key));
@@ -106,5 +120,5 @@ export function useBrowserKeys(
     event.preventDefault();
     run(key);
   };
-  return { run, onKeyDown, address, findInput, find, search, step, closeFind };
+  return { run, onKeyDown, address, findInput: mountFind, find, search, step, closeFind };
 }

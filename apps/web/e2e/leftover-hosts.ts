@@ -8,6 +8,7 @@ import { type FSWatcher, existsSync, readFileSync, rmSync, watch } from "node:fs
 import { dirname } from "node:path";
 import { sweepRunDir } from "@doriface/host/testing/run-dir";
 import type { FullConfig } from "@playwright/test";
+import { HOST_BLOCK } from "./port-block.ts";
 import { E2E_LAYOUT_ENV, E2E_LAYOUT_LEFT, E2E_LAYOUT_STOPPED, E2E_RUN_ID, hostEnvOf, hostPortOf } from "./config.ts";
 import { ownerFor, releaseClaims } from "./port-claims.ts";
 import { readSavedEnv, readSavedEnvIfWhole } from "./saved-env.ts";
@@ -181,7 +182,10 @@ export default async function leftoverHosts(config: FullConfig, options: LayoutS
 
 async function stopLeftovers(config: FullConfig, options: LayoutStopOptions): Promise<void> {
   const left: string[] = [];
-  for (let slot = 0; slot < config.workers; slot++) {
+  // An explicit --workers override can exceed the number of active workers.
+  // Only the claimed worker ports belong to this sweep. The layout host is stopped separately.
+  const slots = Math.min(config.workers, HOST_BLOCK);
+  for (let slot = 0; slot < slots; slot++) {
     const file = hostEnvOf(hostPortOf(slot));
     // oxlint-disable-next-line no-await-in-loop -- one host at a time, each fully stopped before the next
     if (existsSync(file)) left.push(`slot ${slot}: ${await stopHost(file)}`);

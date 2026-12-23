@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { TerminalStream } from "@doriface/client";
 import type { Display } from "@doriface/protocol";
 import type { TerminalThemeColors, WTerm } from "@wterm/react";
-import { act, type RefObject } from "react";
+import { act, Profiler, type RefObject } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { Appearance, AppearanceSource } from "../appearance/appearance.ts";
 import { DEFAULT_APPEARANCE } from "../appearance/stored.ts";
@@ -111,11 +111,9 @@ interface ProbeProps {
   readonly dark: boolean;
   readonly stream: RefObject<TerminalStream | null>;
   readonly deps: PaletteRefreshDeps;
-  readonly onRender: () => void;
 }
 
 function Probe(props: ProbeProps) {
-  props.onRender();
   useTerminalPalette(props.wt, props.config, props.dark, props.stream, props.deps);
   return null;
 }
@@ -175,11 +173,13 @@ describe("useTerminalPalette (#2966)", () => {
       readFacts: () => currentFacts,
     };
 
-    let renders = 0;
+    const commits: string[] = [];
     const render = (config: TerminalConfig = EMPTY_CONFIG, dark = true) =>
       act(async () =>
         root.render(
-          <Probe wt={wt} config={config} dark={dark} stream={stream} deps={deps} onRender={() => (renders += 1)} />,
+          <Profiler id="palette" onRender={(_id, phase) => commits.push(phase)}>
+            <Probe wt={wt} config={config} dark={dark} stream={stream} deps={deps} />
+          </Profiler>,
         ),
       );
 
@@ -190,16 +190,17 @@ describe("useTerminalPalette (#2966)", () => {
     events.length = 0;
 
     // Unrelated appearance updates (density, inactive light theme) do not re-render or schedule work.
-    const rendersBefore = renders;
+    expect(commits).toEqual(["mount"]);
     await act(async () => appearance.set({ density: "compact" }));
     await act(async () => appearance.set({ light: "paper" }));
-    expect(renders).toBe(rendersBefore);
+    expect(commits).toEqual(["mount"]);
     expect(frames.count()).toBe(0);
 
     // Same-kind dark theme switch (Night -> Dracula): clears inline styles, re-reads, sets, updates facts, no fit.
     currentColors = makeColors(0x282a36, 0xf8f8f2, 0xff5555);
     currentFacts = { fg: "#f8f8f2", bg: "#282a36", cursor: "#f8f8f2" };
     await act(async () => appearance.set({ dark: "dracula" }));
+    expect(commits).toEqual(["mount", "update"]);
     expect(frames.count()).toBe(1);
     frames.flush();
     expect(events).toEqual(["clear", "read:cleared=true", "set:282a36:ff5555", "facts:#282a36"]);
@@ -258,9 +259,7 @@ describe("useTerminalPalette (#2966)", () => {
       readFacts: () => ({ fg: null, bg: null, cursor: null }),
     };
 
-    await act(async () =>
-      root.render(<Probe wt={wt} config={EMPTY_CONFIG} dark stream={stream} deps={deps} onRender={() => undefined} />),
-    );
+    await act(async () => root.render(<Probe wt={wt} config={EMPTY_CONFIG} dark stream={stream} deps={deps} />));
     frames.flush();
     applied.length = 0;
 

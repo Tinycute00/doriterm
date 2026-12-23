@@ -1,12 +1,13 @@
 import { ClipboardPaste, CornerDownLeft, Keyboard, KeyboardOff, List, Move, SquarePen } from "lucide-react";
 import { type CSSProperties, type ReactElement, type ReactNode, type Ref, useRef } from "react";
 import { cn } from "../lib/cn.ts";
-import { DIRECTION_PAD_WIDTH_PX as PAD_WIDTH_PX, DirectionPad } from "./direction-pad.tsx";
+import { DIRECTION_PAD_WIDTH_PX as PAD_WIDTH_PX, DirectionPad, type DirectionPadProps } from "./direction-pad.tsx";
 import { DEFAULT_EXTRA_KEYS } from "./extra-keys-defaults.tsx";
-import { idleKey, keepFocus, KeyButton, keyTarget as key, latchedKey } from "./extra-key-button.tsx";
+import { KeyButton } from "./extra-key-button.tsx";
+import { idleKey, keepFocus, keyTarget as key, latchedKey } from "./extra-key.ts";
 import { KeyStrip } from "./key-strip.tsx";
+import type { PadOffset } from "./pad-position.ts";
 
-export { keepFocus };
 export { KeyboardButton, type KeyboardButtonProps } from "./keyboard-button.tsx";
 
 export interface ExtraKey {
@@ -36,6 +37,11 @@ export interface ExtraKeysBarProps {
   readonly onPad?: () => void;
   /** An arrow of the open pad, by id (up, down, left, right). */
   readonly onPadKey?: (id: string) => void;
+  /** Where the person moved the open pad, and whether it is pinned there (#2616); set with onPadMove to draw its grabber. */
+  readonly padOffset?: PadOffset;
+  readonly padLocked?: boolean;
+  readonly onPadMove?: (offset: PadOffset) => void;
+  readonly onPadLock?: (locked: boolean) => void;
   readonly onPaste?: () => void;
   /** The strip's Return: a terminal key that presses Return in the program, never a send of the card's draft. */
   readonly onReturn?: () => void;
@@ -84,6 +90,54 @@ function padPlace(anchor: HTMLElement | null, bar: HTMLElement | null): { left: 
   return { left, tail: centre - left };
 }
 
+function padBindings({ onPadKey, padOffset, padLocked, onPadMove, onPadLock }: ExtraKeysBarProps): DirectionPadProps {
+  return {
+    ...(onPadKey === undefined ? {} : { onKey: onPadKey }),
+    ...(padOffset === undefined ? {} : { offset: padOffset }),
+    ...(padLocked === undefined ? {} : { locked: padLocked }),
+    ...(onPadMove === undefined ? {} : { onMove: onPadMove }),
+    ...(onPadLock === undefined ? {} : { onLock: onPadLock }),
+  };
+}
+
+function KeyBarActions(props: ExtraKeysBarProps) {
+  const { inputBox = false, keyboardDown = false, onShowKeyboardStart } = props;
+  return (
+    <div role="group" aria-label="Actions" className="flex shrink-0 items-center px-1">
+      {props.onInputBox === undefined ? null : (
+        <button
+          type="button"
+          aria-label="Type in a field"
+          aria-pressed={inputBox}
+          onMouseDown={keepFocus}
+          onClick={props.onInputBox}
+          className={cn(key, inputBox ? latchedKey : idleKey)}
+        >
+          <SquarePen />
+        </button>
+      )}
+      {props.mic}
+      <button
+        type="button"
+        aria-label={keyboardDown ? "Show keyboard" : (props.hideLabel ?? "Hide keyboard")}
+        onPointerDown={
+          !keyboardDown || onShowKeyboardStart === undefined
+            ? undefined
+            : (event) => {
+                if (event.button !== 0 || !event.isPrimary) return;
+                onShowKeyboardStart(event.currentTarget, event.pointerId);
+              }
+        }
+        onMouseDown={keepFocus}
+        onClick={keyboardDown ? props.onShowKeyboard : props.onHideKeyboard}
+        className={cn(key, idleKey)}
+      >
+        {keyboardDown ? <Keyboard /> : <KeyboardOff />}
+      </button>
+    </div>
+  );
+}
+
 /**
  * The phone's terminal keys: one bar. Its right end is pinned and never scrolls - the input card's toggle and the
  * keyboard's - and everything else is one strip a swipe scrolls freely: the active pack's keys, the person's own (the
@@ -94,7 +148,6 @@ function padPlace(anchor: HTMLElement | null, bar: HTMLElement | null): { left: 
  */
 export function ExtraKeysBar(props: ExtraKeysBarProps) {
   const { keys = DEFAULT_EXTRA_KEYS, packKeys = [], latched = [], onKey, onKeyHold, padOpen = false } = props;
-  const { inputBox = false, keyboardDown = false, onShowKeyboardStart } = props;
   const arrows = useRef<HTMLButtonElement | null>(null);
   const bar = useRef<HTMLDivElement | null>(null);
   const padKey = (
@@ -147,7 +200,7 @@ export function ExtraKeysBar(props: ExtraKeysBarProps) {
   // A scroll closes the pad only once it has moved its key: a scroll that lands as the pad opens (a fling's tail, a
   // scroll-into-view before the tap) leaves the pad where it was drawn.
   const closeIfMoved = (): void => {
-    if (place === null) return;
+    if (place === null || props.padLocked) return;
     const now = padPlace(arrows.current, bar.current);
     if (Math.abs(now.left + now.tail - place.left - place.tail) > 4) props.onPad?.();
   };
@@ -166,7 +219,7 @@ export function ExtraKeysBar(props: ExtraKeysBarProps) {
     >
       {place === null ? null : (
         <DirectionPad
-          {...(props.onPadKey === undefined ? {} : { onKey: props.onPadKey })}
+          {...padBindings(props)}
           tail={place.tail}
           style={{ left: place.left, width: PAD_WIDTH_PX }}
           className="absolute bottom-full z-10"
@@ -195,38 +248,7 @@ export function ExtraKeysBar(props: ExtraKeysBarProps) {
           </KeyStrip>
         </div>
         <span aria-hidden className="h-6 w-px shrink-0 bg-border" />
-        <div role="group" aria-label="Actions" className="flex shrink-0 items-center px-1">
-          {props.onInputBox === undefined ? null : (
-            <button
-              type="button"
-              aria-label="Type in a field"
-              aria-pressed={inputBox}
-              onMouseDown={keepFocus}
-              onClick={props.onInputBox}
-              className={cn(key, inputBox ? latchedKey : idleKey)}
-            >
-              <SquarePen />
-            </button>
-          )}
-          {props.mic}
-          <button
-            type="button"
-            aria-label={keyboardDown ? "Show keyboard" : (props.hideLabel ?? "Hide keyboard")}
-            onPointerDown={
-              !keyboardDown || onShowKeyboardStart === undefined
-                ? undefined
-                : (event) => {
-                    if (event.button !== 0 || !event.isPrimary) return;
-                    onShowKeyboardStart(event.currentTarget, event.pointerId);
-                  }
-            }
-            onMouseDown={keepFocus}
-            onClick={keyboardDown ? props.onShowKeyboard : props.onHideKeyboard}
-            className={cn(key, idleKey)}
-          >
-            {keyboardDown ? <Keyboard /> : <KeyboardOff />}
-          </button>
-        </div>
+        <KeyBarActions {...props} />
       </div>
     </div>
   );

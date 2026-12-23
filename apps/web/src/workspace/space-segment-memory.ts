@@ -1,11 +1,12 @@
 import { guardedLocalStorage, type StorageLike } from "../storage/guarded.ts";
 import type { PhoneRoute } from "./phone-route.ts";
-import type { SpaceTab } from "./space-nav.tsx";
 
 const KEY = "doriterm.phone.space-tabs";
 
-const VIEWS: readonly SpaceTab[] = ["terminals", "files", "changes"];
-const isSpaceTab = (value: unknown): value is SpaceTab => VIEWS.some((tab) => tab === value);
+/** The space segments in display order, also the complete set of restorable tabs. */
+export const SPACE_TABS = ["terminals", "files", "changes"] as const;
+export type SpaceTab = (typeof SPACE_TABS)[number];
+const isSpaceTab = (value: unknown): value is SpaceTab => SPACE_TABS.some((tab) => tab === value);
 
 function readAll(storage: StorageLike): Record<string, unknown> {
   try {

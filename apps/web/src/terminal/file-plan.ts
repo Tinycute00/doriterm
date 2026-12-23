@@ -60,7 +60,7 @@ const escape = (segment: string): string =>
 
 /**
  * The token typed for a file left where it is: `doriterm://file/<machine>/<path>?core=..&size=..&sha256=..&mtime=..`,
- * which the doriterm-ultimate skill's `dt.files.fetch` resolves. Readable as it stands: only what would break it is
+ * which the doriterm skill's `dt.files.fetch` resolves. Readable as it stands: only what would break it is
  * %-encoded, so a name in any script reads as written.
  */
 export function fileRefToken(ref: FileRef): string {

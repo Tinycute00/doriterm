@@ -29,3 +29,20 @@ test("the run's answer places no tab for a terminal closed or ended before it ca
   expect(placeable({ live: true, ended: true }, [live], "t1", notEnding)).toBe(false);
   expect(placeable({ live: true, ended: false }, [live], "t1", endingT1)).toBe(false);
 });
+
+test("concurrent starts follow the first listed match per name across machines", () => {
+  const first = { live: false, ended: false };
+  const second = { live: false, ended: false };
+  const inFlight = new Map([
+    ["opened-a", first],
+    ["opened-b", second],
+  ]);
+  watchOpenings(
+    inFlight,
+    [{ ...finished, address: "other/t1" }, live, { ...live, name: "opened-b", address: "t2" }],
+    endingT1,
+  );
+  expect(first).toEqual({ live: false, ended: false });
+  expect(second).toEqual({ live: true, ended: false });
+  expect(inFlight.size).toBe(2);
+});

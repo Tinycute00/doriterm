@@ -20,11 +20,17 @@ export function watchOpenings(
   terminals: readonly Listed[],
   ending: (address: string) => boolean,
 ): void {
-  for (const [name, seen] of inFlight) {
-    const found = terminals.find((terminal) => terminal.name === name);
-    if (found === undefined) continue;
-    if (found.state === "live") seen.live = true;
-    if (ending(found.address)) seen.ended = true;
+  if (inFlight.size === 0) return;
+  const pending = new Map(inFlight);
+  for (const terminal of terminals) {
+    if (terminal.name == null) continue;
+    const seen = pending.get(terminal.name);
+    if (seen === undefined) continue;
+    if (terminal.state === "live") seen.live = true;
+    if (ending(terminal.address)) seen.ended = true;
+    // The first match for a name wins, even if another machine uses that name too.
+    pending.delete(terminal.name);
+    if (pending.size === 0) return;
   }
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { reconnectingLabel, reconnectingTo } from "./reconnect-status.tsx";
+import { reconnectingLabel, reconnectingTo } from "./connection-notices.ts";
 
 const member = (hostName: string) => ({ hostId: hostName, hostName, hostKey: "", directUrl: "" });
 

@@ -3,48 +3,10 @@ import { useRef } from "react";
 import { cn } from "../lib/cn.ts";
 import { ROW_FEEL } from "../lib/row-feel.ts";
 import { useRowFloors } from "./row-floors.ts";
-import { SpaceAvatar, type AvatarColor } from "./space-avatar.tsx";
+import { SpaceAvatar } from "./space-avatar.tsx";
+import { type AvatarColor, type SpaceGit, gitHead, gitCounts, gitText, gitWords } from "./space-details.ts";
 import { StatusIndicator, type AgentStatus } from "./status.tsx";
 import { Tooltip } from "./tooltip.tsx";
-
-/** A space's git state, given only when it is unusual (another branch, detached, ahead or behind, uncommitted). */
-export interface SpaceGit {
-  /** Absent when HEAD is detached. */
-  readonly branch?: string;
-  readonly detached: boolean;
-  readonly ahead: number;
-  readonly behind: number;
-  readonly dirty: boolean;
-}
-
-const plural = (count: number, one: string): string => `${count} ${one}${count === 1 ? "" : "s"}`;
-
-/** The branch, or "detached": the part that shrinks to an ellipsis. */
-function gitHead(git: SpaceGit): string {
-  return git.detached || git.branch === undefined ? "detached" : git.branch;
-}
-
-/** The star for uncommitted changes, then ahead and behind: these always show whole. */
-function gitCounts(git: SpaceGit): string {
-  return `${git.dirty ? "*" : ""}${git.ahead > 0 ? ` \u2191${git.ahead}` : ""}${git.behind > 0 ? ` \u2193${git.behind}` : ""}`;
-}
-
-/** `feat/x* \u21912 \u21931`: the branch (or "detached"), a star for uncommitted changes, then ahead and behind. */
-export function gitText(git: SpaceGit): string {
-  return gitHead(git) + gitCounts(git);
-}
-
-/** The same in words, for the tooltip and the accessible name. */
-export function gitWords(git: SpaceGit): string {
-  return [
-    git.detached || git.branch === undefined ? "Detached HEAD" : `On ${git.branch}`,
-    git.ahead > 0 ? `${plural(git.ahead, "commit")} ahead` : undefined,
-    git.behind > 0 ? `${plural(git.behind, "commit")} behind` : undefined,
-    git.dirty ? "uncommitted changes" : undefined,
-  ]
-    .filter((part) => part !== undefined)
-    .join(", ");
-}
 
 export interface Space {
   readonly id: string;
@@ -115,45 +77,7 @@ export function SpaceRow({
       )}
     >
       {mark}
-      {rail ? null : (
-        <>
-          <span title={space.name} data-floor="name" className="min-w-0 flex-1 truncate">
-            {space.name}
-          </span>
-          {git === undefined || space.git === undefined ? null : (
-            <span
-              data-git
-              data-floor="detail"
-              title={gitWords(space.git)}
-              aria-label={gitWords(space.git)}
-              className="flex min-w-0 max-w-[40%] text-2xs whitespace-pre text-muted-foreground"
-            >
-              <span className="min-w-0 truncate">{gitHead(space.git)}</span>
-              <span className="shrink-0">{gitCounts(space.git)}</span>
-            </span>
-          )}
-          {machine === undefined ? null : (
-            <span
-              title={machine}
-              data-floor="machine"
-              className="min-w-0 max-w-[35%] truncate text-2xs text-muted-foreground"
-            >
-              {machine}
-            </span>
-          )}
-          <span data-row-meta className="flex shrink-0 items-center gap-2.5">
-            {space.attention === undefined ? null : <StatusIndicator status={space.attention} className="size-3" />}
-            <span
-              data-numeric
-              aria-label={`${space.tabs} tabs`}
-              className="min-w-4 text-right text-xs whitespace-nowrap text-muted-foreground"
-            >
-              {space.tabs}
-            </span>
-            {chevron ? <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" /> : null}
-          </span>
-        </>
-      )}
+      {rail ? null : rowText(space, machine, chevron)}
     </button>
   );
   // On the rail the name shows in our own tooltip to the right of the avatar. A native title tooltip is an OS window
@@ -164,5 +88,48 @@ export function SpaceRow({
     </Tooltip>
   ) : (
     button
+  );
+}
+
+function rowText(space: Space, machine: string | undefined, chevron: boolean) {
+  const gitLabel = space.git === undefined ? undefined : gitWords(space.git);
+  return (
+    <>
+      <span title={space.name} data-floor="name" className="min-w-0 flex-1 truncate">
+        {space.name}
+      </span>
+      {space.git === undefined ? null : (
+        <span
+          data-git
+          data-floor="detail"
+          title={gitLabel}
+          aria-label={gitLabel}
+          className="flex min-w-0 max-w-[40%] text-2xs whitespace-pre text-muted-foreground"
+        >
+          <span className="min-w-0 truncate">{gitHead(space.git)}</span>
+          <span className="shrink-0">{gitCounts(space.git)}</span>
+        </span>
+      )}
+      {machine === undefined ? null : (
+        <span
+          title={machine}
+          data-floor="machine"
+          className="min-w-0 max-w-[35%] truncate text-2xs text-muted-foreground"
+        >
+          {machine}
+        </span>
+      )}
+      <span data-row-meta className="flex shrink-0 items-center gap-2.5">
+        {space.attention === undefined ? null : <StatusIndicator status={space.attention} className="size-3" />}
+        <span
+          data-numeric
+          aria-label={`${space.tabs} tabs`}
+          className="min-w-4 text-right text-xs whitespace-nowrap text-muted-foreground"
+        >
+          {space.tabs}
+        </span>
+        {chevron ? <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" /> : null}
+      </span>
+    </>
   );
 }

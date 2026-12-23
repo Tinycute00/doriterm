@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useEffectEvent, useRef, useState } from "react";
 import type { Size } from "./viewer-zoom.ts";
 
 /**
@@ -8,14 +8,12 @@ import type { Size } from "./viewer-zoom.ts";
 export function useBoxValue<T>(of: (size: Size) => T, initial: T): [RefObject<HTMLDivElement | null>, T] {
   const ref = useRef<HTMLDivElement>(null);
   const [value, setValue] = useState<T>(initial);
-  const read = useRef(of);
-  read.current = of;
+  const read = useEffectEvent(of);
   useEffect(() => {
     const element = ref.current;
     if (element === null) return;
     const observer = new ResizeObserver(([entry]) => {
-      if (entry !== undefined)
-        setValue(read.current({ width: entry.contentRect.width, height: entry.contentRect.height }));
+      if (entry !== undefined) setValue(read({ width: entry.contentRect.width, height: entry.contentRect.height }));
     });
     observer.observe(element);
     return () => observer.disconnect();

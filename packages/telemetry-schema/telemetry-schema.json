@@ -1,7 +1,7 @@
 {
   "artifact_format": 1,
   "product": "doriterm",
-  "schema_version": 3,
+  "schema_version": 4,
   "proto_tag": "v1.7.0",
   "identity": "install",
   "relay": true,
@@ -882,6 +882,14 @@
         "required": true,
         "posthog_name": "outcome"
       },
+      "omo.relay_fallbacks": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 1000,
+        "required": false,
+        "posthog_name": "relay_fallbacks"
+      },
       "omo.recovery_ms": {
         "type": "number",
         "integer": true,
@@ -1095,5 +1103,5 @@
       ]
     }
   },
-  "sha256": "9a3663a376b624e5203a6afa143b9b3777e676c79f7df30b537688ed6bc8ad70"
+  "sha256": "67cb02f217cd0cce7891763ef46b44f035e48727765ba7c3f6c3d7ad116513d8"
 }

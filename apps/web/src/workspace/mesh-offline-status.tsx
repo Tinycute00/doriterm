@@ -15,7 +15,7 @@ export function useMeshOffline(uplink: MeshUplink | undefined): MeshUplink | nul
   return uplink;
 }
 
-export function meshOfflineDetail(uplink: MeshUplink, now: number): string {
+function meshOfflineDetail(uplink: MeshUplink, now: number): string {
   const why = uplink.reason === null ? "" : ` (${uplink.reason})`;
   const head = `This machine has had no link to the relay for ${formatAge(Date.parse(uplink.since), now)}${why}, so the other devices in your mesh see it offline.`;
   switch (uplink.state) {

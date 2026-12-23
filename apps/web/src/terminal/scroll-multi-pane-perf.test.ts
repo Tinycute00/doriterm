@@ -1,6 +1,6 @@
 import { PredictorView } from "./prediction-view.ts";
 import { describe, expect, test } from "bun:test";
-import { createTerminalScrollStore } from "./terminal-scroll.tsx";
+import { createTerminalScrollStore } from "./terminal-scroll-store.ts";
 import { attachWheelScroll } from "./use-wheel-scroll.ts";
 
 describe("scroll & multi-pane agent output performance (#3611)", () => {

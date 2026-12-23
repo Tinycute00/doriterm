@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useCommittedRef } from "@doriface/ui";
+import { useEffect, useMemo } from "react";
 import { actionFor } from "../keys/actions.ts";
 import { resolveKeymap } from "../keys/keymap.ts";
 import { useOverrides } from "../keys/keymap-store.ts";
@@ -40,8 +41,7 @@ export function usePageKeys(
     return [...appChords(resolveKeymap(platform, overrides)), ...browserChords(platform)];
   }, [overrides]);
   useEffect(() => void browser?.setKeys?.(chords), [browser, chords]);
-  const latest = useRef({ focus, runKey });
-  latest.current = { focus, runKey };
+  const latest = useCommittedRef({ focus, runKey });
   useEffect(
     () =>
       browser?.onKey?.((from, chord) => {
@@ -70,6 +70,6 @@ export function usePageKeys(
           ),
         );
       }),
-    [browser, id],
+    [browser, id, latest],
   );
 }

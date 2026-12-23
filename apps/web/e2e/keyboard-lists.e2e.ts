@@ -66,3 +66,26 @@ test("the skip links are the first Tab stops, and Skip to terminal puts focus in
   await expect.poll(() => focusedTerminal(page)).toBe(await terminal.getAttribute("data-terminal"));
   expect(await focusIsIn(page, 'aside[aria-label="Workspace"]')).toBe(false);
 });
+
+test("each skip destination exists once when the sidebar is shown, hidden or in a drawer", async ({ page }) => {
+  await page.goto("/");
+  await openNewTerminal(page);
+  const sidebar = page.locator("#sidebar");
+  const terminal = page.locator("#terminal");
+  await expect(terminal).toHaveCount(1);
+  await expect(terminal.locator("[data-terminal]").first()).toBeVisible();
+  await expect(sidebar).toHaveCount(1);
+  await expect(sidebar).toHaveAccessibleName("Workspace");
+  await page.getByRole("button", { name: "Hide sidebar" }).click();
+  await expect(sidebar).toHaveCount(1);
+  await expect(sidebar).toHaveAccessibleName("Show sidebar");
+  await page.getByRole("link", { name: "Skip to sidebar" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(sidebar).toHaveAccessibleName("Workspace");
+  await expect.poll(() => focusIsIn(page, "#sidebar")).toBe(true);
+  await page.setViewportSize({ width: 820, height: 900 });
+  await expect(sidebar).toHaveAttribute("data-rail", "true");
+  await page.getByRole("button", { name: "Show sidebar" }).click();
+  await expect(page.locator("[data-sidebar-drawer] #sidebar")).toBeVisible();
+  await expect(sidebar).toHaveCount(1);
+});

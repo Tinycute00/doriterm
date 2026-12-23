@@ -85,9 +85,16 @@ for (const renderer of ["dom", "webgl"] as const) {
     if (renderer === "webgl") await drawWithWebgl(page);
     const { terminal, cdp } = await quietTerminal(page);
     const grid = expect(terminal.locator(".term-grid"));
-    await (renderer === "webgl"
-      ? grid.toHaveClass(/\bterm-gpu-active\b/)
-      : grid.not.toHaveClass(/\bterm-gpu-active\b/));
+    if (renderer === "webgl") {
+      await grid.toHaveClass(/\bterm-gpu-active\b/);
+      // Focus can copy the first prompt into the DOM immediately, leaving wterm's deferred text-sync frame
+      // pending (#4066). With focus in place, a second prompt reaches the rows through that sync.
+      await page.keyboard.press("Enter");
+      await expect(terminal.locator(".term-row").filter({ hasText: "$" })).toHaveCount(2);
+      await atRest(page);
+    } else {
+      await grid.not.toHaveClass(/\bterm-gpu-active\b/);
+    }
     const work = await workSoFar(page);
     const before = await metrics(cdp);
     const paints = await paintsDuring(browser, page, () => page.waitForTimeout(WINDOW_MS));

@@ -147,6 +147,39 @@ test.describe("a drag selects without moving a glyph", () => {
       await expect(gpuCanvas(terminal)).toHaveCount(1);
       expect(contrast(await ground(page, picked), plain)).toBeGreaterThanOrEqual(3);
     });
+
+    test.describe("with the keyboard up", () => {
+      test.use({ permissions: ["clipboard-read", "clipboard-write"] });
+
+      // The lift lowers the keyboard and the grid refits to the taller screen, rebuilding its rows: the held selection
+      // must follow the cells it selected, still painted, and Copy must copy the same text (#3377).
+      test("a held finger's selection survives the keyboard going down on the lift, and Copy copies it", async ({
+        page,
+        browserName,
+      }) => {
+        test.skip(browserName !== "chromium", "a finger is sent through CDP");
+        const terminal = await openPhoneTerminal(page, 390);
+        await runLine(page, `clear; ${LINES}`);
+        await page.evaluate(() => navigator.clipboard.writeText("nothing"));
+        await settledGrid(page, terminal);
+        const rowsBefore = await terminal.locator(".term-grid .term-row").count();
+        const picked = await laidOut(terminal, PICKED);
+        const at = { x: picked.x + 4, y: picked.y + picked.height / 2 };
+        const end = { x: picked.x + picked.width - 4, y: at.y };
+        const touch = await Touch.on(page);
+        await touch.down(at);
+        await expect.poll(() => terminal.locator(".term-selection-cells > div").count()).toBeGreaterThan(0);
+        await touch.drag(at, end);
+        await touch.up(end);
+        await expect(key(page, "Show keyboard")).toBeVisible();
+        await settledGrid(page, terminal);
+        expect(await terminal.locator(".term-grid .term-row").count()).toBeGreaterThan(rowsBefore);
+        await frames(page);
+        await expect(terminal.locator(".term-selection-cells > div")).not.toHaveCount(0);
+        await page.getByRole("menu", { name: "Selected text" }).getByRole("menuitem", { name: "Copy" }).click();
+        await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain("select me acros");
+      });
+    });
   });
 });
 

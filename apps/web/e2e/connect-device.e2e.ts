@@ -73,7 +73,13 @@ const stubPairBridge = (page: Page) =>
       slot: "registered",
       codeUsable: true,
     };
-    Object.assign(window, { doriface: { pairOffer: async () => ({ state: "pending", offer }) } });
+    let opened = false;
+    const pairOffer = async (request: string) => {
+      if (!opened && request !== "open-agent") throw new Error("Expected an agent invite");
+      opened = true;
+      return { state: "pending", offer };
+    };
+    Object.assign(window, { doriface: { pairOffer } });
   });
 
 const openAgentTab = async (page: Page, path: string) => {
@@ -117,3 +123,14 @@ for (const width of [390, 320] as const) {
     await expect(dialog.getByRole("button", { name: "Done" })).toBeInViewport();
   });
 }
+
+test("a connected browser opens the device sheet from the Join screen", async ({ page }) => {
+  await page.goto("/join");
+  const offer = page.getByRole("button", { name: "Connect a device", exact: true });
+  await offer.click();
+  const dialog = page.getByRole("dialog", { name: "Connect a device" });
+  await expect(dialog.getByRole("img", { name: "Invite QR code" })).toBeVisible({ timeout: 20_000 });
+  await dialog.getByRole("button", { name: "Done" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(offer).toBeEnabled();
+});

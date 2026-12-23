@@ -142,6 +142,15 @@ describe("pollForCode", () => {
     });
   });
 
+  test("a frame returned after Stop cannot deliver its code", async () => {
+    const controller = new AbortController();
+    const frame = Promise.withResolvers<string>();
+    const running = pollForCode(() => frame.promise, { signal: controller.signal });
+    controller.abort();
+    frame.resolve("late frame");
+    await expect(running).rejects.toMatchObject({ failure: "stopped" });
+  });
+
   test("running out of time is its own failure, so the screen can say no code was read", async () => {
     const running = pollForCode(async () => undefined, { everyMs: 1, timeoutMs: 5 });
     await running.catch((cause: unknown) => {

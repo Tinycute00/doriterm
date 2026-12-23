@@ -83,6 +83,7 @@ const columnFor = (paragraph: Locator) =>
 
 for (const [width, screens] of [
   [1440, DESKTOP],
+  [320, { "first-run": ["Open an invite from a machine you can see"] }],
   [
     390,
     {
@@ -95,7 +96,7 @@ for (const [width, screens] of [
       const shot = SHOTS.find((entry) => entry.name === name);
       if (shot === undefined) throw new Error(`capture ${name} is missing`);
       if (shot.timeoutMs !== undefined) test.setTimeout(shot.timeoutMs);
-      const phone = width === 390;
+      const phone = width < 768;
       const context = await browser.newContext({
         viewport: { width, height: phone ? 844 : 900 },
         hasTouch: phone,
@@ -176,4 +177,27 @@ for (const [width, screens] of [
       }
     });
   }
+}
+
+for (const width of [320, 390, 1440]) {
+  test(`the desktop setup explanation has one page inset at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.addInitScript(() => {
+      localStorage.removeItem("doriface.connection");
+      Object.assign(window, { doriface: { startLocalHost: async () => undefined } });
+    });
+    await page.goto("/");
+    const text = page.getByText("Doriterm can run the terminals", { exact: false });
+    await expect(text).toBeVisible();
+    const box = await text.evaluate((paragraph) => ({
+      width: paragraph.getBoundingClientRect().width,
+      measure: parseFloat(getComputedStyle(paragraph).maxWidth),
+      overflow: document.documentElement.scrollWidth > innerWidth,
+    }));
+    expect(box.width).toBeCloseTo(Math.min(width - 32, box.measure), 0);
+    expect(box.overflow).toBe(false);
+    await expect(page.getByRole("heading", { name: "Use this computer or pair a host", level: 1 })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Use this computer", exact: true })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Pair a host" })).toBeVisible();
+  });
 }

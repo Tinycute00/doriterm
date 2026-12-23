@@ -1,5 +1,5 @@
 // The hosted web app (#700): this package's production build (dist/, `bun run build`) served as Workers static assets,
-// with a Worker (src/worker.ts) that answers only /healthz (#3043). .github/workflows/deploy-web.yml deploys it to
+// with a Worker (src/worker.ts) for dynamic routes and asset misses. .github/workflows/deploy-web.yml deploys it to
 // staging, probes it, then deploys production.
 // The app's own host is app.doriterm.com (staging.app.doriterm.com for staging, #857); the omo.dev hosts keep serving the
 // same bytes so installed apps and links printed there keep working. Custom domains create their DNS record and
@@ -12,8 +12,8 @@
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
-    // Every client route (/pair, /settings, ...) answers with index.html, as the service worker's navigation route does.
-    "not_found_handling": "single-page-application",
+    // Serve real files directly. The Worker handles misses so only app routes get index.html (#4345).
+    "not_found_handling": "none",
     // The uptime check's liveness route and the paired-device marker are the Worker's own answers, never the shell (#3043).
     "run_worker_first": ["/healthz", "/storage-mark"],
   },
@@ -29,7 +29,7 @@
       "assets": {
         "directory": "./dist",
         "binding": "ASSETS",
-        "not_found_handling": "single-page-application",
+        "not_found_handling": "none",
         "run_worker_first": ["/healthz", "/storage-mark"],
       },
       "workers_dev": false,

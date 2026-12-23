@@ -6,7 +6,7 @@ import { desktopPairOffer } from "../desktop/pair-bridge.ts";
 import { trackFeatureUsed } from "../telemetry/track.ts";
 import { McpConnectDialog } from "./mcp-connect-dialog.tsx";
 import { clientName, mcpView, turnOffLine, type McpView } from "./mcp-view.ts";
-import { listRowClass } from "./settings-layout.tsx";
+import { listRowClass } from "./row-classes.ts";
 
 const DESCRIPTION =
   "Lets a paired device speak MCP to this computer, so an assistant can use its terminals. Off closes every MCP session.";
@@ -18,6 +18,16 @@ export interface McpClientsProps {
   readonly onSwitch: (on: boolean) => void;
   readonly onConnect: (() => void) | null;
   readonly onDisconnect: (client: DesktopMcpClient) => void;
+}
+
+/** The host names a device, not a session. Count its sessions independently of other devices arriving or leaving. */
+function sessionRows(clients: readonly DesktopMcpClient[]) {
+  const sessions = new Map<string, number>();
+  return clients.map((client) => {
+    const session = sessions.get(client.id) ?? 0;
+    sessions.set(client.id, session + 1);
+    return { client, key: `${client.id}-${session}` };
+  });
 }
 
 /** The section as it reads for one state; the state comes from the host, and every act is a callback. */
@@ -65,10 +75,9 @@ export function McpClients({ view, busy, note, onSwitch, onConnect, onDisconnect
             </h3>
             {connect}
           </div>
-          {view.clients.map((client, index) => (
+          {sessionRows(view.clients).map(({ client, key }) => (
             <McpClientRow
-              // One device may hold several sessions, so the id alone does not name a row.
-              key={`${client.id}-${index}`}
+              key={key}
               name={clientName(client)}
               connected="Connected now"
               onDisconnect={() => onDisconnect(client)}

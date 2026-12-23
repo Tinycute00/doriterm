@@ -66,10 +66,16 @@ export function recognitionLanguages(
 export const recognitionLanguage = (settings: VoiceSettings, browser: string | undefined): string =>
   recognitionLanguages(settings, browser)[0];
 
+let languages: Intl.DisplayNames | undefined;
+let regions: Intl.DisplayNames | undefined;
+
+const languageNames = (): Intl.DisplayNames => (languages ??= new Intl.DisplayNames(["en"], { type: "language" }));
+const regionNames = (): Intl.DisplayNames => (regions ??= new Intl.DisplayNames(["en"], { type: "region" }));
+
 /** A language tag as its language alone, e.g. "Korean" for ko-KR; the tag itself when it names no language. */
 export function languageShortName(tag: string): string {
   try {
-    return new Intl.DisplayNames(["en"], { type: "language" }).of(new Intl.Locale(tag).language) ?? tag;
+    return languageNames().of(new Intl.Locale(tag).language) ?? tag;
   } catch (cause) {
     if (cause instanceof RangeError) return tag;
     throw cause;
@@ -85,8 +91,7 @@ export function languageName(tag: string): string {
     if (cause instanceof RangeError) return tag;
     throw cause;
   }
-  const language = new Intl.DisplayNames(["en"], { type: "language" }).of(locale.language) ?? tag;
-  const region =
-    locale.region === undefined ? undefined : new Intl.DisplayNames(["en"], { type: "region" }).of(locale.region);
+  const language = languageNames().of(locale.language) ?? tag;
+  const region = locale.region === undefined ? undefined : regionNames().of(locale.region);
   return region === undefined ? language : `${language} (${region})`;
 }

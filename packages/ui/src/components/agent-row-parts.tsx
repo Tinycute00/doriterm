@@ -1,16 +1,8 @@
 import { Link2Off, Pin } from "lucide-react";
-import { isBrandMark } from "./agent-marks.ts";
+import { todoLabel } from "./agent-labels.ts";
 
 /** What the ownerless mark says, as its label and its tooltip. */
-export const OWNERLESS_LABEL = "Ownerless: the agent that started it has ended";
-
-/** The todo progress in words, for the label and the tooltip. */
-export const todoLabel = (todo: { readonly done: number; readonly total: number }): string =>
-  `${todo.done} of ${todo.total} tasks done`;
-
-/** The mark drawn for what the agent runs: a named product's only; a generic agent, shell or program draws none (#2864). */
-export const brandKindOf = (kind: string | undefined): string | undefined =>
-  kind !== undefined && isBrandMark(kind) ? kind : undefined;
+const OWNERLESS_LABEL = "Ownerless: the agent that started it has ended";
 
 /** "3/5": how far the agent's own todo list has got, named in words for assistive tech. */
 export function TodoProgress({ todo }: { readonly todo: { readonly done: number; readonly total: number } }) {

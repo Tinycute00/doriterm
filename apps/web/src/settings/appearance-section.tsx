@@ -21,7 +21,8 @@ import {
   type Density,
   type TerminalAppearance,
 } from "../appearance/appearance.ts";
-import { DEFAULT_APPEARANCE } from "../appearance/stored.ts";
+import { DEFAULT_APPEARANCE, WINDOW_OPACITY } from "../appearance/stored.ts";
+import { desktopTakesWindowOpacity } from "../desktop/bridge.ts";
 import { useSystemReducedMotion } from "../appearance/use-system-reduced-motion.ts";
 import { useTerminalConfig } from "../ghostty/config-store.ts";
 import { isDefault, single } from "../ghostty/config.ts";
@@ -81,6 +82,34 @@ function AnimationRow() {
   );
 }
 
+/** How opaque the desktop workspace is over the window's material: one value for the sidebar, the bars and terminals. */
+function WindowOpacityRow() {
+  const opacity = useAppearance().windowOpacity ?? WINDOW_OPACITY.default;
+  return (
+    <SettingRow
+      title="Window opacity"
+      description="How much the sidebar, tab bar, status bar and terminals cover the system material behind the window. It shows on macOS and Windows 11 unless Reduce transparency is on."
+      control={
+        <div className="flex items-center gap-2">
+          <input
+            type="range"
+            aria-label="Window opacity"
+            min={WINDOW_OPACITY.min}
+            max={WINDOW_OPACITY.max}
+            step={1}
+            value={opacity}
+            onChange={(event) => appearanceStore.update({ windowOpacity: event.currentTarget.valueAsNumber })}
+            className="w-40 accent-foreground"
+          />
+          <output data-numeric className="min-w-10 text-right text-sm text-foreground tabular-nums">
+            {opacity}%
+          </output>
+        </div>
+      }
+    />
+  );
+}
+
 /**
  * The terminals' text size beside the other display choices, stepped as the zoom keys step it; Settings > Terminal has
  * the same font-size among its other keys.
@@ -129,6 +158,14 @@ export function AppearanceSection() {
   const systemDark = useDarkScheme();
   const picker = useRef<HTMLInputElement | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
+  const importTheme = async (file: File): Promise<void> => {
+    try {
+      await importThemeFile(file);
+      setImportError(null);
+    } catch (cause) {
+      setImportError(cause instanceof Error ? cause.message : String(cause));
+    }
+  };
   const options: ThemeOption[] = [...themeChoices(appearance.custom)].map(([id, { name, source, theme }]) => ({
     id,
     name,
@@ -136,10 +173,10 @@ export function AppearanceSection() {
     theme,
   }));
   /** The picks the terminals draw with: only the dark one while they stay dark. */
-  const terminalPicks = appearance.terminal === "dark" ? [appearance.dark] : [appearance.dark, appearance.light];
+  const includesLight = appearance.terminal === "app";
   /** Picks whose ANSI text colours fall under 3:1 on their own background, as their project ships them. */
   const faint = options
-    .filter((option) => terminalPicks.includes(option.id))
+    .filter((option) => option.id === appearance.dark || (includesLight && option.id === appearance.light))
     .filter((option) => ansiTextContrast(option.theme) < AA_GRAPHIC)
     .map((option) => option.name);
   const shownKind = appearance.mode === "system" ? (systemDark ? "dark" : "light") : appearance.mode;
@@ -200,6 +237,7 @@ export function AppearanceSection() {
           />
         }
       />
+      {desktopTakesWindowOpacity() ? <WindowOpacityRow /> : null}
       <AnimationRow />
       <TextSizeRow />
       <SettingRow
@@ -228,11 +266,7 @@ export function AppearanceSection() {
               onChange={(event) => {
                 const file = event.target.files?.[0];
                 event.target.value = "";
-                if (file === undefined) return;
-                importThemeFile(file, appearance).then(
-                  () => setImportError(null),
-                  (cause: unknown) => setImportError(cause instanceof Error ? cause.message : String(cause)),
-                );
+                if (file !== undefined) void importTheme(file);
               }}
             />
             <Button onClick={() => picker.current?.click()}>Choose file…</Button>

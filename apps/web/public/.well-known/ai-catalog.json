@@ -1,0 +1,15 @@
+{
+  "specVersion": "1.0",
+  "entries": [
+    {
+      "identifier": "urn:air:app.doriterm.com:doriterm:skill",
+      "displayName": "Doriterm",
+      "type": "application/agent-skills+md",
+      "url": "https://raw.githubusercontent.com/sisyphuslabs/doriterm/dev/skills/doriterm/SKILL.md",
+      "representativeQueries": [
+        "How do I pair my phone with Doriterm?",
+        "How can I run a terminal command on a paired machine?"
+      ]
+    }
+  ]
+}

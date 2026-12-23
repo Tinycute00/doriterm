@@ -1,11 +1,11 @@
-import { Button, EmptyState } from "@doriface/ui";
+import { buttonVariants, EmptyState } from "@doriface/ui";
 import { Link2Off } from "lucide-react";
 import { lazy, Suspense, useSyncExternalStore } from "react";
 import { linkTarget, parsePairingFragment } from "../pair/fragment.ts";
 import { pairingLink } from "../pair/link-capture.ts";
 import { MeshInvite } from "../pair/mesh-invite.tsx";
 import { VerifyStep } from "../pair/verify-step.tsx";
-import { QuietBusy } from "../terminal/quiet-busy.tsx";
+import { LoadingStatus } from "../terminal/loading-status.tsx";
 
 const JoinLanding = lazy(() => import("../pair/join-landing.tsx").then((module) => ({ default: module.JoinLanding })));
 
@@ -15,7 +15,7 @@ export function PairRoute() {
   if (link === null)
     return (
       <Suspense
-        fallback={<QuietBusy label="Opening pairing" text="Opening pairing…" className="h-dvh bg-background" />}
+        fallback={<LoadingStatus label="Opening pairing" text="Opening pairing…" className="h-dvh bg-background" />}
       >
         <JoinLanding />
       </Suspense>
@@ -36,9 +36,9 @@ export function PairRoute() {
           </>
         }
         actions={
-          <Button variant="primary" size="lg" render={<a href="/pair" />}>
+          <a className={buttonVariants({ variant: "primary", size: "lg" })} href="/pair">
             Enter an invite
-          </Button>
+          </a>
         }
       />
     </main>

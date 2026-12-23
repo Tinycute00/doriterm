@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 
 /**
  * Whether a view left unopened opens again: only once its address is not the one its attach was refused at, so it never
@@ -20,10 +20,9 @@ export function useReopenWhenMoved(
   reopen: () => void,
 ): (refusedAt: string) => void {
   const refused = useRef<string | null>(null);
-  const reopenNow = useRef(reopen);
-  reopenNow.current = reopen;
+  const reopenNow = useEffectEvent(reopen);
   useEffect(() => {
-    if (reopensAt(address, unopened, refused.current)) reopenNow.current();
+    if (reopensAt(address, unopened, refused.current)) reopenNow();
   }, [address, unopened]);
   return (refusedAt) => {
     refused.current = refusedAt;

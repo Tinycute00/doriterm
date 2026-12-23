@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { Terminal } from "@doriface/protocol";
 import type { HcConnection } from "@doriface/client";
 import type { ConnectionState } from "../connection/store.ts";
-import { latestPress, linkUp, promptLine, waitsOnKeys } from "./waiting-keys.ts";
+import { latestPress, linkUp, promptLine, promptStore, waitsOnKeys } from "./waiting-keys.ts";
 
 type Status = NonNullable<Terminal["status"]>;
 
@@ -107,6 +107,15 @@ describe("the line a waiting agent asks on, as its card shows it (#3269)", () =>
     expect(promptLine(["Continue?", "", "", "", ""].join("\n"), 4)).toBeUndefined();
     expect(promptLine("x".repeat(200), 0)).toBeUndefined();
   });
+
+  test("skips bare prompt sigils and stops at horizontal box rules", () => {
+    expect(promptLine(["Continue? [Y/n]", ">"].join("\n"), 1)).toBe("Continue? [Y/n]");
+    expect(promptLine(["────────────────────", "Continue? [Y/n]", ">"].join("\n"), 2)).toBe("Continue? [Y/n]");
+    expect(
+      promptLine(["Finished deploy.", "────────────────────", ">", "────────────────────"].join("\n"), 2),
+    ).toBeUndefined();
+    expect(promptLine(["❯"].join("\n"), 0)).toBeUndefined();
+  });
 });
 
 /** A press whose call is settled by hand, and the failure flags the tracker reported, in order. */
@@ -146,4 +155,49 @@ describe("the strip's failure line follows the latest press only (#1555)", () =>
     send();
     expect(reported).toEqual([false, true, false]);
   });
+});
+
+test("a streaming prompt samples at most three rows per window and cancels pending work on detach", () => {
+  const writes = new Set<() => void>();
+  const scheduled = new Set<() => void>();
+  const reads: [number | undefined, number | undefined][] = [];
+  let question = "First?";
+  const store = promptStore(
+    {
+      cursorRow: () => 41,
+      text: (start, end) => {
+        reads.push([start, end]);
+        return `\n\n${question}`;
+      },
+      idle: async () => {},
+      onWritten: (listener) => {
+        writes.add(listener);
+        return () => writes.delete(listener);
+      },
+    },
+    (run) => {
+      scheduled.add(run);
+      return () => scheduled.delete(run);
+    },
+  );
+  expect(store.snapshot()).toBe("First?");
+  const changes: string[] = [];
+  const stop = store.subscribe(() => changes.push(store.snapshot() ?? ""));
+  reads.length = 0;
+  for (let n = 1; n <= 1000; n += 1) {
+    question = `Question ${n}?`;
+    for (const write of writes) write();
+    expect(store.snapshot()).toBe("First?");
+  }
+  expect(reads).toHaveLength(0);
+  expect(scheduled.size).toBe(1);
+  for (const run of scheduled) run();
+  scheduled.clear();
+  expect(reads).toEqual([[39, 42]]);
+  expect(changes).toEqual(["Question 1000?"]);
+  for (const write of writes) write();
+  expect(scheduled.size).toBe(1);
+  stop();
+  expect(scheduled.size).toBe(0);
+  expect(writes.size).toBe(0);
 });

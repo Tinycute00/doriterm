@@ -1,5 +1,5 @@
 import { useMachineName } from "../connection/attached-name.ts";
-import { Button, SettingRow, TechnicalDetails } from "@doriface/ui";
+import { Button, buttonVariants, SettingRow, TechnicalDetails } from "@doriface/ui";
 import { Laptop, Monitor, Server } from "lucide-react";
 import type { ReactNode } from "react";
 import { hostFailure } from "../connection/host-failure.ts";
@@ -10,7 +10,7 @@ import { deviceSummary, type PairedDevicesView } from "./paired-devices.ts";
 import { RevokeDeviceDialog, usePairedDevices } from "./use-paired-devices.tsx";
 import { sessionPathLabel } from "./session-path.ts";
 import { linkFacts } from "./round-trip.ts";
-import { useHostRoundTrip } from "./use-host-round-trip.ts";
+import { measuredConnection, useHostRoundTrip } from "./use-host-round-trip.ts";
 import { desktopBridge } from "../desktop/bridge.ts";
 import { admissionText, useAdmission } from "../mesh/admission.ts";
 import { useBrowserMembership } from "../mesh/membership-state.ts";
@@ -70,20 +70,38 @@ function devicesDescription(view: PairedDevicesView): string {
   }
 }
 
-/**
- * This device, the host it is set up for, — on this computer's own host — the offer that pairs a new device to it and
- * the devices already paired. The list and the revoke come from the shell, which asks the running host over its
- * token-guarded loopback, so a member revokes a lost phone from the computer it was paired to, with no terminal.
- */
-function PairedDevicesSection() {
+function HostConnection({
+  state,
+  routeLabel,
+}: {
+  readonly state: ConnectionState;
+  readonly routeLabel: string | undefined;
+}) {
+  const roundTrip = useHostRoundTrip(measuredConnection(state));
+  return (
+    <>
+      {describe(state)}
+      {state.phase === "open" ? (
+        <span className="block text-muted-foreground">
+          {sessionPathLabel(state.path, state.directReason)}
+          {linkFacts(state.connectMs, roundTrip).map((fact) =>
+            fact.kind === "connect" ? ` · connected in ${fact.ms} ms` : ` · ${fact.ms} ms round trip`,
+          )}
+        </span>
+      ) : routeLabel === undefined ? null : (
+        <span className="block text-muted-foreground">{routeLabel}</span>
+      )}
+    </>
+  );
+}
+
+function PairedHostRows() {
   const state = useConnection();
+  const browser = desktopBridge() === null;
   const attachedName = useMachineName(state.phase === "open" ? state.connection : null);
   const settings = useConnectionSettings();
   const route = hostRouteOf(settings);
   const admission = useAdmission(settings.hostId);
-  const roundTrip = useHostRoundTrip(state.phase === "open" ? state.connection : null);
-  const paired = usePairedDevices();
-  const { view, note } = paired;
   // The host names itself as it answers; that name is kept beside the paired host, so the row still names it once the
   // link drops or the page is loaded again while it is down (#496). The id is only left when no name was ever learned.
   const name = state.phase === "open" ? attachedName : settings.hostName;
@@ -92,36 +110,37 @@ function PairedDevicesSection() {
   return (
     <>
       <SettingRow
-        title={label(<Monitor aria-hidden />, desktopBridge() === null ? "This browser" : host)}
-        description={
-          desktopBridge() !== null ? "This device" : state.phase === "open" ? admissionText(admission) : "Not in a mesh"
-        }
+        title={label(<Monitor aria-hidden />, browser ? "This browser" : host)}
+        description={!browser ? "This device" : state.phase === "open" ? admissionText(admission) : "Not in a mesh"}
         control={null}
       />
       <SettingRow
         // The host this browser was paired with, by its pairing: never as the host its traffic goes through (#2531).
-        title={label(<Server aria-hidden />, host, desktopBridge() === null ? "Paired with " : "")}
-        description={
-          <>
-            {describe(state)}
-            {state.phase === "open" ? (
-              <span className="block text-muted-foreground">
-                {sessionPathLabel(state.path, state.directReason)}
-                {linkFacts(state.connectMs, roundTrip).map((fact) =>
-                  fact.kind === "connect" ? ` · connected in ${fact.ms} ms` : ` · ${fact.ms} ms round trip`,
-                )}
-              </span>
-            ) : route.label === undefined ? null : (
-              <span className="block text-muted-foreground">{route.label}</span>
-            )}
-          </>
-        }
+        title={label(<Server aria-hidden />, host, browser ? "Paired with " : "")}
+        description={<HostConnection state={state} routeLabel={route.label} />}
         control={null}
       />
       {/* A connected browser is in its machine's mesh or being added to it; it is not asked to join one (#3069). */}
-      {desktopBridge() === null && state.phase !== "open" ? (
-        <Button render={<a href="/join" />}>Join a mesh</Button>
+      {browser && state.phase !== "open" ? (
+        <a className={buttonVariants()} href="/join">
+          Join a mesh
+        </a>
       ) : null}
+    </>
+  );
+}
+
+/**
+ * This device, the host it is set up for, — on this computer's own host — the offer that pairs a new device to it and
+ * the devices already paired. The list and the revoke come from the shell, which asks the running host over its
+ * token-guarded loopback, so a member revokes a lost phone from the computer it was paired to, with no terminal.
+ */
+function PairedDevicesSection() {
+  const paired = usePairedDevices();
+  const { view, note } = paired;
+  return (
+    <>
+      <PairedHostRows />
       <PairDeviceOffer />
       {view.kind === "unsupported" ? null : (
         <>
@@ -136,7 +155,7 @@ function PairedDevicesSection() {
                   key={device.id}
                   title={device.name}
                   description={deviceSummary(device)}
-                  control={<Button onClick={() => paired.ask(device)}>Revoke</Button>}
+                  control={paired.canRevoke ? <Button onClick={() => paired.ask(device)}>Revoke</Button> : null}
                 />
               ))
             : null}

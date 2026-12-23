@@ -1,3 +1,4 @@
+import type { RecipientPins } from "./pins.ts";
 import type { RevisionLedger } from "typevault/core";
 import type { Keyholder } from "./keyholder.ts";
 
@@ -78,5 +79,7 @@ export interface VaultContext {
   readonly ledger: RevisionLedger;
   readonly memory: HolderMemory;
   readonly strangers: StrangerMemory;
+  /** Each member's vault key as this device accepted it (#2828): a changed one waits for a desktop's confirmation. */
+  readonly pins: RecipientPins;
   readonly now: () => string;
 }

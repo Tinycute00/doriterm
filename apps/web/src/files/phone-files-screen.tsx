@@ -5,9 +5,10 @@ import { ChevronLeft, FolderX } from "lucide-react";
 import { useEffect, useState } from "react";
 import { PushedScreen } from "../workspace/pushed-screen.tsx";
 import { fileName } from "../viewer/viewer-kind.ts";
-import { MARK_WORDS } from "./file-tree-view.tsx";
+import { MARK_WORDS } from "./file-tree.ts";
 import { entryTarget, folderPath, homeShort, recentDetail } from "./phone-files-place.ts";
-import { readHome, readModified } from "./read-folder.ts";
+import { readModified } from "./read-folder.ts";
+import { useMachineHome } from "./use-machine-home.ts";
 import { PhoneFiles } from "./phone-files.tsx";
 import { type FileTree, useFileTree } from "./use-file-tree.ts";
 
@@ -31,21 +32,6 @@ export interface PhoneFilesScreenProps {
   readonly recent: string | null;
   /** Inside the space's screen, under its nav bar: no PushedScreen of its own and no header (#3550). */
   readonly embedded?: boolean;
-}
-
-function useHome(connection: PhoneFilesScreenProps["connection"], on: string | null): readonly string[] {
-  const [home, setHome] = useState<readonly string[]>([]);
-  useEffect(() => {
-    let current = true;
-    readHome(connection, on).then(
-      (read) => current && setHome(read),
-      () => current && setHome([]),
-    );
-    return () => {
-      current = false;
-    };
-  }, [connection, on]);
-  return home;
 }
 
 /** When `path` was last written, read again whenever the folder's git marks move; null until read or when unreadable. */
@@ -75,7 +61,7 @@ const ABSOLUTE = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeS
 function FilesOfFolder(props: PhoneFilesScreenProps) {
   const path = folderPath(props.root, props.folder);
   const tree = useFileTree(props.connection, path, props.on);
-  const home = useHome(props.connection, props.on);
+  const home = useMachineHome(props.connection, props.on, true);
   const recentPath =
     props.recent === null || props.folder !== "/" ? null : `${path.replace(/\/+$/, "")}/${props.recent}`;
   const modified = useModified(props.connection, recentPath, props.on, tree.marks);

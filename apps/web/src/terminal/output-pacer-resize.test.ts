@@ -228,3 +228,40 @@ test("output past a resize's round trip is paced again: a flood after the redraw
   frames.nextFrame();
   expect(writes).toEqual([24 * KIB, FRAME_BYTES]);
 });
+
+test("restoring the app drains across queued PTY resizes before the first paint (#4337)", () => {
+  const frames = manualFrames();
+  const timers = manualTimers();
+  const events: string[] = [];
+  const decoder = new TextDecoder();
+  const pacer = new OutputPacer((batch) => events.push(decoder.decode(batch)), frames.frame, timers.now, timers.timer);
+  const credit = (size: number): void => {
+    events.push("credit " + size);
+  };
+  pacer.setHidden(true);
+  pacer.push(text("before"), credit);
+  pacer.inOrder(() => events.push("resize 80x24"));
+  pacer.push(text("during"), credit);
+  pacer.inOrder(() => events.push("resize 100x32"));
+  pacer.push(text("final"), credit);
+  // The OS can suspend the hidden window's drain timer. The next paint must see all three batches.
+  pacer.setHidden(false);
+  expect(events).toEqual([
+    "before",
+    "credit 6",
+    "resize 80x24",
+    "during",
+    "credit 6",
+    "resize 100x32",
+    "final",
+    "credit 5",
+  ]);
+  expect(pacer.busy).toBe(false);
+  expect(frames.frames).toHaveLength(0);
+  timers.advance(100);
+  expect(events).toHaveLength(8);
+  pacer.push(text("live"));
+  expect(events).toHaveLength(8);
+  frames.nextFrame();
+  expect(events.at(-1)).toBe("live");
+});

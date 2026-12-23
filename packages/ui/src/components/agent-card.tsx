@@ -2,8 +2,10 @@ import { type ComponentProps, Fragment, useRef } from "react";
 import { cn } from "../lib/cn.ts";
 import { AgentMark } from "./agent-mark.tsx";
 import type { Agent } from "./agent-row.tsx";
-import { brandKindOf, OwnerlessMark, PinnedMark, TodoProgress } from "./agent-row-parts.tsx";
-import { guideCells, PhoneTreeGutter } from "./agent-tree-guides.tsx";
+import { brandKindOf } from "./agent-marks.ts";
+import { OwnerlessMark, PinnedMark, TodoProgress } from "./agent-row-parts.tsx";
+import { guideCells } from "./agent-tree-geometry.ts";
+import { PhoneTreeGutter } from "./agent-tree-guides.tsx";
 import { useRowFloors } from "./row-floors.ts";
 import { StatusChip, StatusIndicator } from "./status.tsx";
 
@@ -55,20 +57,6 @@ export function AgentCard({
 }: AgentCardProps) {
   const cells = guideCells(agent.guides, agent.depth, depthCap);
   const child = cells.length > 0;
-  const brandKind = brandKindOf(agent.kind);
-  const age = agent.age === "<1m" ? "now" : agent.age;
-  const quiet = (agent.status === "idle" || agent.status === "unknown") && !selected;
-  // With nothing said, the detail is the space's name, which the bottom where line already says.
-  const said = agent.detail === undefined || agent.detail === agent.space ? undefined : agent.detail;
-  const where = [
-    { text: agent.space, floor: "detail", shrink: "shrink-2" },
-    { text: agent.machine, floor: "machine", shrink: "shrink-3" },
-  ].flatMap(({ text, ...part }) => (text === undefined || text === "" ? [] : [{ text, ...part }]));
-  const whereLine = useRef<HTMLSpanElement>(null);
-  const hasMeta = agent.todo !== undefined || agent.ownerless === true || agent.pinned === true || age !== undefined;
-  // The marks and the age share the where line, so a change in what they show refits its floors too.
-  const metaKey = [JSON.stringify(agent.todo ?? null), agent.ownerless === true, agent.pinned === true, age ?? ""];
-  useRowFloors(whereLine, [...where.map((part) => part.text), ...metaKey].join("\n"));
   const unread = UNREAD.has(agent.status);
   return (
     <button
@@ -101,117 +89,170 @@ export function AgentCard({
         {unread && !child ? (
           <span data-card-unread aria-hidden className="absolute top-5 left-2 size-2 rounded-full bg-status-done" />
         ) : null}
-        {/*
-          The glyph sits on the tile's corner inside a box that holds both, so nothing spills; the box's extra 4 px lies in
-          the gap after it, so the first line keeps the tile's 36 px (28 px on sub-agents) width.
-        */}
-        <span className={cn("relative mt-0.5 shrink-0", child ? "-mr-0.5 size-8" : "-mr-1 size-10")}>
-          {unread && child ? (
-            <span
-              data-card-unread
-              aria-hidden
-              className="absolute -top-0.5 -left-0.5 z-10 size-1.5 rounded-full bg-status-done ring-2 ring-canvas"
-            />
-          ) : null}
-          <span
-            data-card-tile
-            className={cn(
-              "flex items-center justify-center bg-selected text-muted-foreground",
-              child ? "size-7 rounded-md" : "size-9 rounded-lg",
-            )}
-          >
-            {brandKind !== undefined ? (
-              <AgentMark kind={brandKind} size={child ? 14 : 18} />
-            ) : (
-              (agent.icon ?? (
-                <span aria-hidden className={cn("font-mono font-semibold", child ? "text-[10px]" : "text-xs")}>
-                  {">_"}
-                </span>
-              ))
-            )}
-          </span>
-          <span className={cn("absolute right-0 bottom-0 flex rounded-sm p-px", child ? "bg-canvas" : "bg-surface")}>
-            <StatusIndicator status={agent.status} decorative={agent.status === "blocked"} />
-          </span>
-        </span>
+        <AgentTile agent={agent} child={child} unread={unread} />
         <span data-card-lines className={cn("flex min-w-0 flex-1 flex-col", child ? "gap-0.5" : "gap-1")}>
-          <span className="flex min-w-0 items-baseline gap-2">
-            <span
-              title={agent.name}
-              data-card-name
-              className={cn(
-                "min-w-0 flex-1 truncate leading-snug",
-                child ? "text-sm font-medium" : "text-base font-semibold",
-                quiet ? "text-muted-foreground" : "text-foreground",
-              )}
-            >
-              {agent.name}
-            </span>
-            {parentName === undefined ? null : <span className="sr-only">, child session of {parentName}</span>}
-            {agent.status === "blocked" && !compactBlocked ? <StatusChip status="blocked" glyph={false} /> : null}
-          </span>
-          {said === undefined ? null : (
-            <span
-              data-card-said
-              title={said}
-              className={cn(
-                "line-clamp-2 leading-snug break-words",
-                child ? "text-xs" : "text-sm",
-                quiet ? "text-muted-foreground" : "text-foreground",
-              )}
-            >
-              {said}
-            </span>
-          )}
-          {where.length > 0 || hasMeta ? (
-            <span
-              ref={whereLine}
-              data-card-location
-              className={cn("flex min-w-0 items-center gap-1.5", footRoom && "pr-[var(--foot-room,7.5rem)]")}
-            >
-              {where.map((part, index) => (
-                <Fragment key={part.floor}>
-                  {index === 0 ? null : (
-                    <span aria-hidden className="-mx-0.5 shrink-0 text-xs text-muted-foreground">
-                      ·
-                    </span>
-                  )}
-                  <span
-                    data-card-where
-                    data-floor={part.floor}
-                    title={part.text}
-                    className={cn(
-                      "min-w-0 truncate leading-tight text-muted-foreground",
-                      child ? "text-[11px]" : "text-xs",
-                      part.shrink,
-                    )}
-                  >
-                    {part.text}
-                  </span>
-                </Fragment>
-              ))}
-              {hasMeta ? (
-                <span data-card-meta className="ml-auto flex shrink-0 items-center gap-1.5">
-                  {agent.todo === undefined ? null : <TodoProgress todo={agent.todo} />}
-                  {agent.ownerless === true ? <OwnerlessMark /> : null}
-                  {agent.pinned === true ? <PinnedMark /> : null}
-                  {age === undefined ? null : (
-                    <time
-                      data-numeric
-                      data-row-meta
-                      className={cn("shrink-0 text-muted-foreground", child ? "text-[11px]" : "text-xs")}
-                    >
-                      {age}
-                    </time>
-                  )}
-                </span>
-              ) : null}
-            </span>
-          ) : footRoom ? (
-            <span aria-hidden className="block h-5" />
-          ) : null}
+          <CardHeading
+            agent={agent}
+            child={child}
+            selected={selected}
+            parentName={parentName}
+            compactBlocked={compactBlocked}
+          />
+          <CardLocation agent={agent} child={child} footRoom={footRoom} />
         </span>
       </span>
     </button>
+  );
+}
+
+interface CardPart {
+  readonly agent: Agent;
+  readonly child: boolean;
+}
+
+/** The glyph sits in the tile's corner. The extra 4 px of its box lies in the gap after it. */
+function AgentTile({ agent, child, unread }: CardPart & { readonly unread: boolean }) {
+  const brandKind = brandKindOf(agent.kind);
+  return (
+    <span className={cn("relative mt-0.5 shrink-0", child ? "-mr-0.5 size-8" : "-mr-1 size-10")}>
+      {unread && child ? (
+        <span
+          data-card-unread
+          aria-hidden
+          className="absolute -top-0.5 -left-0.5 z-10 size-1.5 rounded-full bg-status-done ring-2 ring-canvas"
+        />
+      ) : null}
+      <span
+        data-card-tile
+        className={cn(
+          "flex items-center justify-center bg-selected text-muted-foreground",
+          child ? "size-7 rounded-md" : "size-9 rounded-lg",
+        )}
+      >
+        {brandKind !== undefined ? (
+          <AgentMark kind={brandKind} size={child ? 14 : 18} />
+        ) : (
+          (agent.icon ?? (
+            <span aria-hidden className={cn("font-mono font-semibold", child ? "text-[10px]" : "text-xs")}>
+              {">_"}
+            </span>
+          ))
+        )}
+      </span>
+      <span className={cn("absolute right-0 bottom-0 flex rounded-sm p-px", child ? "bg-canvas" : "bg-surface")}>
+        <StatusIndicator status={agent.status} decorative={agent.status === "blocked"} />
+      </span>
+    </span>
+  );
+}
+
+interface HeadingProps extends CardPart {
+  readonly selected: boolean;
+  readonly parentName: string | undefined;
+  readonly compactBlocked: boolean;
+}
+
+function CardHeading({ agent, child, selected, parentName, compactBlocked }: HeadingProps) {
+  const quiet = (agent.status === "idle" || agent.status === "unknown") && !selected;
+  // With nothing said, the detail is the space's name, which the bottom where line already says.
+  const said = agent.detail === agent.space ? undefined : agent.detail;
+  return (
+    <>
+      <span className="flex min-w-0 items-baseline gap-2">
+        <span
+          title={agent.name}
+          data-card-name
+          className={cn(
+            "min-w-0 flex-1 truncate leading-snug",
+            child ? "text-sm font-medium" : "text-base font-semibold",
+            quiet ? "text-muted-foreground" : "text-foreground",
+          )}
+        >
+          {agent.name}
+        </span>
+        {parentName === undefined ? null : <span className="sr-only">, child session of {parentName}</span>}
+        {agent.status === "blocked" && !compactBlocked ? <StatusChip status="blocked" glyph={false} /> : null}
+      </span>
+      {said === undefined ? null : (
+        <span
+          data-card-said
+          title={said}
+          className={cn(
+            "line-clamp-2 leading-snug break-words",
+            child ? "text-xs" : "text-sm",
+            quiet ? "text-muted-foreground" : "text-foreground",
+          )}
+        >
+          {said}
+        </span>
+      )}
+    </>
+  );
+}
+
+function hasMetadata(agent: Agent): boolean {
+  return agent.todo !== undefined || agent.ownerless === true || agent.pinned === true || agent.age !== undefined;
+}
+
+function CardLocation({ agent, child, footRoom }: CardPart & { readonly footRoom: boolean }) {
+  const age = agent.age === "<1m" ? "now" : agent.age;
+  const where = [
+    { text: agent.space, floor: "detail", shrink: "shrink-2" },
+    { text: agent.machine, floor: "machine", shrink: "shrink-3" },
+  ].flatMap(({ text, ...part }) => (text === undefined || text === "" ? [] : [{ text, ...part }]));
+  const whereLine = useRef<HTMLSpanElement>(null);
+  const hasMeta = hasMetadata(agent);
+  // The marks and the age share the where line, so a change in what they show refits its floors too.
+  const metaKey = [JSON.stringify(agent.todo ?? null), agent.ownerless === true, agent.pinned === true, age ?? ""];
+  useRowFloors(whereLine, [...where.map((part) => part.text), ...metaKey].join("\n"));
+  if (where.length === 0 && !hasMeta) return footRoom ? <span aria-hidden className="block h-5" /> : null;
+  return (
+    <span
+      ref={whereLine}
+      data-card-location
+      className={cn("flex min-w-0 items-center gap-1.5", footRoom && "pr-[var(--foot-room,7.5rem)]")}
+    >
+      {where.map((part, index) => (
+        <Fragment key={part.floor}>
+          {index === 0 ? null : (
+            <span aria-hidden className="-mx-0.5 shrink-0 text-xs text-muted-foreground">
+              ·
+            </span>
+          )}
+          <span
+            data-card-where
+            data-floor={part.floor}
+            title={part.text}
+            className={cn(
+              "min-w-0 truncate leading-tight text-muted-foreground",
+              child ? "text-[11px]" : "text-xs",
+              part.shrink,
+            )}
+          >
+            {part.text}
+          </span>
+        </Fragment>
+      ))}
+      {hasMeta ? <CardMetadata agent={agent} child={child} age={age} /> : null}
+    </span>
+  );
+}
+
+function CardMetadata({ agent, child, age }: CardPart & { readonly age: string | undefined }) {
+  return (
+    <span data-card-meta className="ml-auto flex shrink-0 items-center gap-1.5">
+      {agent.todo === undefined ? null : <TodoProgress todo={agent.todo} />}
+      {agent.ownerless === true ? <OwnerlessMark /> : null}
+      {agent.pinned === true ? <PinnedMark /> : null}
+      {age === undefined ? null : (
+        <time
+          data-numeric
+          data-row-meta
+          className={cn("shrink-0 text-muted-foreground", child ? "text-[11px]" : "text-xs")}
+        >
+          {age}
+        </time>
+      )}
+    </span>
   );
 }

@@ -116,7 +116,8 @@ async function routeReplayInOneGo(page: Page, whole: string): Promise<{ opened: 
   await page.routeWebSocket(`ws://127.0.0.1:${E2E_HOST_PORT}/v1/hc`, (socket) => {
     const host = socket.connectToServer();
     let waiting: (string | Buffer)[] | null = null;
-    let replayed = false;
+    // A touch view's first attach says `resumed` too (D1, host-size.ts): only a later connection's is a re-attach.
+    let replayed = connections === 0;
     socket.onMessage((message) => {
       const text = typeof message === "string" ? message : message.toString("latin1");
       if (!replayed && text.includes('"resumed":true')) {

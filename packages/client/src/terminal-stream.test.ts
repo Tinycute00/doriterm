@@ -193,6 +193,26 @@ describe("TerminalStream", () => {
     expect(stream.size).toEqual({ cols: 90, rows: 20 });
   });
 
+  test("renewing a relayed viewer never waits for a CLOSE lost on the old line (#4113)", async () => {
+    const { core, stream } = await attached();
+    const closed: StreamClose[] = [];
+    const drawn: string[] = [];
+    stream.onData((bytes) => drawn.push(text(bytes)));
+    stream.onClose((info) => closed.push(info));
+    stream.retireForReconnect();
+    await core.waitFrame(isOnChannel(FrameKind.Close));
+    // Nothing answers the first CLOSE. A replacement must already be able to attach.
+    expect(closed.map((info) => info.by)).toEqual(["viewer"]);
+    expect(stream.write("do not send")).toBe(false);
+    const afterFirst = core.frames.length;
+    // When the remote viewer finally resumes, retire it without displaying or replaying its output.
+    core.pushFrame(CHANNEL, FrameKind.Data, "obsolete repaint");
+    await core.waitFrame(isOnChannel(FrameKind.Close), afterFirst);
+    core.pushFrame(CHANNEL, FrameKind.Close);
+    expect(drawn).toEqual([FIRST_PAINT]);
+    expect(closed).toHaveLength(1);
+  });
+
   test("close() detaches and resolves on the core's empty CLOSE", async () => {
     const { core, stream } = await attached();
     const closing = stream.close();

@@ -104,6 +104,6 @@ export async function stubSoniox(page: Page, heard: string): Promise<{ readonly 
     });
   }, heard);
   return {
-    calls: () => page.evaluate(() => JSON.parse(JSON.stringify(Reflect.get(window, "__sonioxCalls")))),
+    calls: () => page.evaluate(() => structuredClone(Reflect.get(window, "__sonioxCalls"))),
   };
 }

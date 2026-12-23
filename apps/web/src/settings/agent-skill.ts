@@ -24,9 +24,9 @@ export interface SkillLine {
 const versioned = (word: string, version: string | undefined): string =>
   version === undefined ? word : `${word} v${version}`;
 
-/** How a person knows each skill: `doriterm` is the agent skill, `doriterm-ultimate` the SDK skill. */
+/** How a person knows each skill: `doriterm` is the agent skill. */
 export const skillLabel = (name: string): string =>
-  name === "doriterm" ? "Agent skill" : name === "doriterm-ultimate" ? "SDK skill" : `${name} skill`;
+  name === "doriterm" ? "Agent skill" : name === "doriterm-dsp" ? "omo extension" : `${name} skill`;
 
 /** One skill's line and the action it asks for; a copy changed by hand is named, since no update will touch it. */
 function oneLine({ name, bundled, dirs }: NamedSkillStatus): { readonly text: string; readonly action: Action } | null {

@@ -338,7 +338,7 @@
     "restyled": {
       "ratio": 1.1,
       "floor": 50,
-      "why": "A/A (dev, two labels of one build, 5 interleaved rounds, one box): the typing scenarios moved 1-2 elements and agent-back about 5. The largest gap was space-tab-open's 110 (3981 vs 4091), a 1.028 ratio, stopped by the 1.1 ratio. Floor 50 (it was 200) so a scenario with a few hundred restyles can fail: the W1-C-like font-metrics regression adds +37% to type-latin (469 -> 645)."
+      "why": "A/A (dev, two labels of one build, 5 interleaved rounds, one box): the typing scenarios moved 1-2 elements, agent-back about 5, and space-tab-open -0.7% (1659 vs 1647, full 10-run span 1632-1663 after #4012 removed wall-clock streaming, cold font-load races, and ambient spinner ticks). Ratio 1.1 with floor 50 stays strict so real regressions fail (e.g. +37% on type-latin, 469 -> 645)."
     },
     "keyP50Ms": {
       "ratio": 1.25,

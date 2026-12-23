@@ -89,7 +89,7 @@ export function usePaneMoves({ active, focused, layoutOf, show, setView, history
       show(active.key, move.to);
       return true;
     },
-    [active, focused, show],
+    [active, focused, history, show],
   );
 
   // Pane sizes and places are shared in the herdr-app document, as herdr-app keeps them; this is the one place that
@@ -137,7 +137,7 @@ export function usePaneMoves({ active, focused, layoutOf, show, setView, history
       return { ...prev, zoomed: was === pane ? others : { ...others, [key]: pane } };
     });
     return true;
-  }, [active, focused]);
+  }, [active, focused, setView]);
 
   const move = useCallback(
     (source: string, target: string, edge: Edge | "swap"): Promise<boolean> => {

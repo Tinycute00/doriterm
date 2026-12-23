@@ -1,16 +1,13 @@
 import type { HcConnection } from "@doriface/client";
-import { Button, Dialog, Notice, SettingRow, cn, fieldLabelClass } from "@doriface/ui";
-import { useState } from "react";
+import { Button, Dialog, Notice, SettingRow, buttonVariants, cn, fieldLabelClass } from "@doriface/ui";
+import { useLayoutEffect, useState } from "react";
 import type { MemberEntry } from "../connection/mesh-connections.ts";
 import { useMeshMembers } from "../connection/store.ts";
 import { carryInvite } from "../pair/invite-handoff.ts";
 import { useJoinOffer } from "../workspace/join-command.ts";
-import { sortedMachines } from "./mesh-device.tsx";
+import { inviteSelection } from "./machine-choice.ts";
 import { LeaveMeshDialog } from "./membership-device.tsx";
 import { MeshBody } from "./mesh-section.tsx";
-
-export const onlineInviters = (entries: readonly MemberEntry[]) =>
-  sortedMachines(entries).filter((entry) => entry.state.phase === "open");
 
 export function InviteMachineChoice({
   entries,
@@ -88,7 +85,9 @@ function InviteAnswer({ connection }: { readonly connection: HcConnection }) {
     );
   return (
     <div className="flex flex-col gap-3">
-      <Button render={<a href={offer.link} target="_blank" rel="noreferrer" />}>Open invite</Button>
+      <a href={offer.link} target="_blank" rel="noreferrer" className={buttonVariants()}>
+        Open invite
+      </a>
       <Button onClick={() => void copy(offer.link)}>{copied ? "Copied invite" : "Copy invite"}</Button>
       {failure === undefined ? null : (
         <Notice title="Could not copy the invite" tone="error">
@@ -107,10 +106,14 @@ function InviteAnswer({ connection }: { readonly connection: HcConnection }) {
 /** The home-screen app joins as its own member: Safari's tab opens the invite and approves it (#2939: the only use left). */
 export function BrowserInvite() {
   const entries = useMeshMembers();
-  const online = onlineInviters(entries);
   const [open, setOpen] = useState(false);
   const [chosen, setChosen] = useState<string>();
-  const selected = online.find((entry) => entry.target.hostId === chosen) ?? online[0];
+  const { choices, selected } = inviteSelection(entries, chosen, open);
+  const selectedId = selected?.target.hostId;
+  // Once shown, a fallback owns the invite even if the former machine comes back.
+  useLayoutEffect(() => {
+    if (open && selectedId !== chosen) setChosen(selectedId);
+  }, [open, selectedId, chosen]);
   const title = "Join in the home-screen app";
   return (
     <>
@@ -118,7 +121,13 @@ export function BrowserInvite() {
         title={title}
         description="The home-screen app joins as its own member, with its own keys."
         control={
-          <Button disabled={online.length === 0} onClick={() => setOpen(true)}>
+          <Button
+            disabled={choices.length === 0}
+            onClick={() => {
+              setChosen(selectedId);
+              setOpen(true);
+            }}
+          >
             {title}
           </Button>
         }
@@ -131,7 +140,7 @@ export function BrowserInvite() {
       >
         {open && selected !== undefined && selected.state.phase === "open" ? (
           <div className="flex flex-col gap-4">
-            <InviteMachineChoice entries={online} selected={selected.target.hostId} onSelect={setChosen} />
+            <InviteMachineChoice entries={choices} selected={selected.target.hostId} onSelect={setChosen} />
             <InviteAnswer key={selected.target.hostId} connection={selected.state.connection} />
           </div>
         ) : (

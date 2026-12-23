@@ -1,7 +1,14 @@
 export { type Admission, admission, countSessions, type SessionClass, type SessionCounts } from "./admission.ts";
 export { BACKOFF_MAX_MS, BACKOFF_MIN_MS, backoffDelay, JITTER_FRACTION, jittered } from "./backoff.ts";
 export { isHostFull } from "./host-full.ts";
-export { clientSocketCount, connectRelayClient, type ClientConnectOptions, RELAY_BEST_OF_PORTS } from "./connector.ts";
+export {
+  clientSocketCount,
+  connectRelayClient,
+  type ClientConnectOptions,
+  RELAY_BEST_OF_PORTS,
+  takeDialFallbacks,
+} from "./connector.ts";
+export { createDialMemory, type DialMemory } from "./dial-memory.ts";
 export { MAX_ACTIVE_SESSIONS, MAX_PENDING_SESSIONS, MAX_SESSION_SEND_BYTES, RELAY_MESSAGE_CAP } from "./limits.ts";
 export {
   type ByteLink,

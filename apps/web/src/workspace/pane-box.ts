@@ -1,7 +1,8 @@
+import { useCommittedRef } from "@doriface/ui";
 import { type RefObject, useLayoutEffect, useRef, useState } from "react";
 import type { Arrangement, Rect } from "../layout/rects.ts";
 import { motionsOf } from "./motion-target.ts";
-import { hitArea } from "./pane-divider.tsx";
+import { hitArea } from "./line-position.ts";
 
 /** Lays out the tab in view in a box of this size at this place on the page; null with no tab in view. */
 export type ArrangeShown = (size: Rect, page: Rect) => Arrangement | null;
@@ -15,8 +16,7 @@ export type ArrangeShown = (size: Rect, page: Rect) => Arrangement | null;
  */
 export function usePaneBox(arrange: ArrangeShown): [RefObject<HTMLDivElement | null>, Rect, Rect] {
   const ref = useRef<HTMLDivElement>(null);
-  const latest = useRef(arrange);
-  latest.current = arrange;
+  const latest = useCommittedRef(arrange);
   const [size, setSize] = useState<Rect>({ x: 0, y: 0, width: 0, height: 0 });
   const [page, setPage] = useState<Rect>({ x: 0, y: 0, width: 0, height: 0 });
   useLayoutEffect(() => {
@@ -48,7 +48,7 @@ export function usePaneBox(arrange: ArrangeShown): [RefObject<HTMLDivElement | n
       observer.disconnect();
       window.removeEventListener("resize", measure);
     };
-  }, []);
+  }, [latest]);
   return [ref, size, page];
 }
 

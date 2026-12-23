@@ -87,3 +87,7 @@ export const hasAgentMark = (kind: string | undefined): boolean =>
 
 /** Whether `kind` is a named-product mark in {@link AGENT_MARKS} (excluding generic `agent`, `shell`, `program`). */
 export const isBrandMark = (kind: string): boolean => hasAgentMark(kind) && !GENERIC_MARKS.has(kind);
+
+/** The mark drawn for what the agent runs: a named product's only; a generic agent, shell or program draws none (#2864). */
+export const brandKindOf = (kind: string | undefined): string | undefined =>
+  kind !== undefined && isBrandMark(kind) ? kind : undefined;

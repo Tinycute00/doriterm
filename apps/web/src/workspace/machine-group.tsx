@@ -16,7 +16,8 @@ import type { Keymap } from "../keys/defaults.ts";
 import { resolveKeymap } from "../keys/keymap.ts";
 import { useOverrides } from "../keys/keymap-store.ts";
 import { currentPlatform } from "../keys/trigger.ts";
-import { RemoveMachineDialog, removeLabel } from "./remove-machine.tsx";
+import { RemoveMachineDialog } from "./remove-machine.tsx";
+import { removeLabel } from "./machine-removal.ts";
 import { reorderKeys, reorderStep } from "./reorder-keys.ts";
 
 /** What a machine's group needs to move: present only when more than one machine is listed. */
@@ -40,10 +41,9 @@ export interface RowReorder {
   readonly onBlur: (event: FocusEvent<HTMLButtonElement>) => void;
 }
 
-/** The header button's part in a reorder: its ref, the move keys and the focus tracking. */
+/** The header button identifies the reorder key target and tracks focus across moves. */
 export interface HeaderButton {
   readonly ref: (element: HTMLButtonElement | null) => void;
-  readonly onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
   readonly onFocus: () => void;
   readonly onBlur: (event: FocusEvent<HTMLButtonElement>) => void;
   readonly "data-reorder-keys": "";
@@ -77,7 +77,8 @@ export function MachineGroup({ core, name, reorder, header, onRemove, children }
       </section>
     );
   }
-  const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>): void => {
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if (event.target !== button.current) return;
     const step = reorderStep(event, currentPlatform(), keymap);
     if (step === null) return;
     event.preventDefault();
@@ -90,6 +91,7 @@ export function MachineGroup({ core, name, reorder, header, onRemove, children }
       data-machine-row
       onPointerDown={reorder.onPointerDown}
       onClickCapture={reorder.onClickCapture}
+      onKeyDown={onKeyDown}
       onTouchStart={skipMenuHandler}
       onContextMenu={(event: MouseEvent<HTMLDivElement>) => {
         if (!reorder.touching()) return;
@@ -102,7 +104,6 @@ export function MachineGroup({ core, name, reorder, header, onRemove, children }
           button.current = element;
           reorder.buttonRef(element);
         },
-        onKeyDown,
         onFocus: reorder.onFocus,
         onBlur: reorder.onBlur,
         "data-reorder-keys": "",

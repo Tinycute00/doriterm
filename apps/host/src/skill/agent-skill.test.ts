@@ -230,13 +230,15 @@ describe("the bundle", () => {
     expect(() => readSkillSource("doriterm", join(root, "none"))).toThrow("skills/doriterm");
   });
 
-  test("the host carries every file under the repository's skills/doriterm, SKILL.md among them", () => {
+  test("the host carries every file under the repository's skills/doriterm but the SDK's tests, tools and evals", () => {
     const source = join(import.meta.dir, "..", "..", "..", "..", "skills", "doriterm");
     const onDisk = readdirSync(source, { recursive: true, withFileTypes: true })
       .filter((entry) => entry.isFile())
       .map((entry) => relative(source, join(entry.parentPath, entry.name)).split(sep).join("/"))
+      .filter((path) => !/^(?:evals|scripts\/(?:tests|tools|lint|node_modules))\//.test(path))
       .toSorted();
     expect(BUNDLED_SKILL.files.map((file) => file.path).toSorted()).toEqual(onDisk);
     expect(onDisk).toContain("SKILL.md");
+    expect(onDisk).toContain("scripts/sdk.ts");
   });
 });

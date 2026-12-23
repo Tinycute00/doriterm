@@ -1,5 +1,5 @@
 import { base64urlEncode, buildPairingUrl, DEFAULT_RELAY_URL, formatPairingCode } from "@doriface/crypto";
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -28,20 +28,26 @@ const withStateDir = async (name: string, run: (dir: string) => Promise<void>): 
 };
 
 describe("doriface-host pair", () => {
+  const identityDir = mkdtempSync(join(tmpdir(), "dh-pair-"));
+  let hostId: string;
+  beforeAll(() => {
+    hostId = loadHostIdentity(identityDir).hostId;
+  });
+  afterAll(() => rmSync(identityDir, { recursive: true, force: true }));
+
   test("prints the desktop app's deep link by default, never the web app's origin", async () => {
-    await withStateDir("dh-pair-", async (dir) => {
-      let text = "";
-      await pairCommand(["--no-qr", "--state-dir", dir], (chunk) => void (text += chunk));
-      expect(text).not.toContain("https://app.doriterm.com");
-      expect(text.split("\n").filter((line) => line.startsWith("http"))).toEqual([]);
-      expect(text).toContain("Doriterm desktop app");
-      const link = linkOf(text, "doriface://pair#");
-      expect([...fragmentOf(link).keys()]).toEqual(["h", "k", "s", "p", "r"]);
-      const offer = new PairingStore(dir).read();
-      if (offer === undefined) throw new Error("pair printed a link but stored no offer");
-      expect(fragmentOf(link).get("p")).toBe(base64urlEncode(offer.linkSecret));
-      expect(text).toContain(formatPairingCode(offer.code));
-    });
+    let text = "";
+    await pairCommand(["--no-qr", "--state-dir", identityDir], (chunk) => void (text += chunk));
+    expect(text).not.toContain("https://app.doriterm.com");
+    expect(text.split("\n").filter((line) => line.startsWith("http"))).toEqual([]);
+    expect(text).toContain("Doriterm desktop app");
+    const link = linkOf(text, "doriface://pair#");
+    expect(fragmentOf(link).get("h")).toBe(hostId);
+    expect([...fragmentOf(link).keys()]).toEqual(["h", "k", "s", "p", "r"]);
+    const offer = new PairingStore(identityDir).read();
+    if (offer === undefined) throw new Error("pair printed a link but stored no offer");
+    expect(fragmentOf(link).get("p")).toBe(base64urlEncode(offer.linkSecret));
+    expect(text).toContain(formatPairingCode(offer.code));
   });
 
   test("the QR code is the hosted web app's /pair page for a phone, while the printed link stays the deep link", async () => {

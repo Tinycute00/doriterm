@@ -20,6 +20,7 @@ import { RovingLists } from "./roving-lists.tsx";
 import type { MachineIds } from "./tab-keys.ts";
 import { TerminalsLoadError } from "./terminals-load-error.tsx";
 import { restorable } from "../sessions/restorable.ts";
+import { UpdateBannerSlot } from "../update/update-banner-slot.tsx";
 import { useMachinesContext } from "./use-machines.ts";
 
 /** The lists this screen draws; Devices and Sessions are panes, drawn in the phone's pane frame (phone-pane-screen.tsx). */
@@ -94,6 +95,7 @@ export function PhoneListScreen(props: PhoneListScreenProps) {
         />
         <PhoneSettingsButton />
       </PhoneRootHeader>
+      <UpdateBannerSlot />
       <ConnectionLine />
       {/* The page's one main landmark: the list, under the header (#1378). */}
       <main className="flex min-h-0 flex-1 flex-col">
@@ -103,21 +105,17 @@ export function PhoneListScreen(props: PhoneListScreenProps) {
             <RovingLists>
               <PhoneSpaceLists onOpen={onOpen} />
             </RovingLists>
-          ) : machines.terminalsLoaded ? (
-            <>
-              {/* The jump field is always at the top (P1) and searches the list in place; the palette is at its end. */}
-              <PhoneJumpField query={query} onQuery={onQuery} onPalette={onPalette} />
-              {empty ? <PhoneEmpty host={attachedName} onNew={onNew} onConnect={() => machines.openConnect()} /> : null}
-              {empty && onlyThisMachine(machines.entries) ? null : (
-                <RovingLists>
-                  <AgentLists terminals={terminals} active={null} onOpen={onOpen} heading={false} query={query} />
-                </RovingLists>
-              )}
-            </>
-          ) : machines.terminalsError !== null ? (
-            <TerminalsLoadError cause={machines.terminalsError} onRetry={machines.retryTerminals} />
           ) : (
-            <PhoneListLoading />
+            <PhoneAgents
+              terminals={terminals}
+              host={attachedName}
+              empty={empty}
+              onNew={onNew}
+              onOpen={onOpen}
+              query={query}
+              onQuery={onQuery}
+              onPalette={onPalette}
+            />
           )}
         </ScrollArea>
       </main>
@@ -138,5 +136,35 @@ export function PhoneListScreen(props: PhoneListScreenProps) {
       ) : null}
       {embedded ? null : <PhoneTabBar section={section} terminals={terminals} onSection={onSection} />}
     </div>
+  );
+}
+
+type PhoneAgentsProps = Pick<
+  PhoneListScreenProps,
+  "terminals" | "onNew" | "onOpen" | "query" | "onQuery" | "onPalette"
+> & {
+  readonly host: string;
+  readonly empty: boolean;
+};
+
+function PhoneAgents({ terminals, host, empty, onNew, onOpen, query, onQuery, onPalette }: PhoneAgentsProps) {
+  const machines = useMachinesContext();
+  if (!machines.terminalsLoaded) {
+    return machines.terminalsError !== null ? (
+      <TerminalsLoadError cause={machines.terminalsError} onRetry={machines.retryTerminals} />
+    ) : (
+      <PhoneListLoading />
+    );
+  }
+  return (
+    <>
+      <PhoneJumpField query={query} onQuery={onQuery} onPalette={onPalette} />
+      {empty ? <PhoneEmpty host={host} onNew={onNew} onConnect={() => machines.openConnect()} /> : null}
+      {empty && onlyThisMachine(machines.entries) ? null : (
+        <RovingLists>
+          <AgentLists terminals={terminals} active={null} onOpen={onOpen} heading={false} query={query} />
+        </RovingLists>
+      )}
+    </>
   );
 }

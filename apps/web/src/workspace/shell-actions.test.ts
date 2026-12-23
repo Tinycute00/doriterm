@@ -1,4 +1,5 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
+import { terminalConfigStore } from "../ghostty/config-store.ts";
 import { actionFor } from "../keys/actions.ts";
 import { availableActions, type Shell } from "./shell-actions.ts";
 import { desktopActions, phoneActions } from "./use-app-actions.ts";
@@ -35,6 +36,19 @@ const handlers = {
     () => true,
   ),
 } satisfies Record<Shell, (action: string) => boolean>;
+
+test.each(["desktop", "phone"] as const)("%s applies each terminal text-size action once", (shell) => {
+  const update = spyOn(terminalConfigStore, "update").mockResolvedValue(undefined);
+  try {
+    for (const action of ["app.zoom_in", "app.zoom_out", "app.zoom_reset"]) {
+      update.mockClear();
+      expect(handlers[shell](action)).toBe(true);
+      expect(update).toHaveBeenCalledTimes(1);
+    }
+  } finally {
+    update.mockRestore();
+  }
+});
 
 describe("every palette row runs something", () => {
   test.each(["desktop", "phone"] as const)("%s: its handler takes every app action its palette lists", (shell) => {

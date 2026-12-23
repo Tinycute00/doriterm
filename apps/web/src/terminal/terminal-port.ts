@@ -191,7 +191,8 @@ export function portOf(
       commitComposition();
       const field = fieldOf(handle);
       const held = endHold(field);
-      askingForKeyboard(handle, softKeyboard);
+      // A tablet field silenced for hardware input also needs a fresh text focus on Show keyboard.
+      askingForKeyboard(handle, softKeyboard || field?.inputMode === "none");
       handle.current?.focus();
       // The press let the field go on its pointerdown; this focus was the last part the program is not told about.
       if (held && field !== null) queueMicrotask(() => regaining.delete(field));

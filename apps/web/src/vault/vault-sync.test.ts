@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { HcRpcError, type JsonValue } from "@doriface/protocol";
+import { HcRpcError, type JsonValue, parseJson } from "@doriface/protocol";
 import { EMPTY_VAULT, maintain, mergeVaults, parseVaultDoc, type VaultDoc } from "@doriface/vault";
 import { contextOf, MESH, testDevice, type TestDevice } from "../../../../packages/vault/src/testing.ts";
 import { syncVault, type VaultReplica } from "./vault-sync.ts";
@@ -35,7 +35,7 @@ function replica(on: string | null, held: Held, options: { conflictOnce?: () => 
   return self;
 }
 
-const asJson = (doc: VaultDoc): JsonValue => JSON.parse(JSON.stringify(doc));
+const asJson = (doc: VaultDoc): JsonValue => parseJson(JSON.stringify(doc));
 const announcers = (doc: VaultDoc): string[] => Object.keys(doc.devices).toSorted();
 
 async function members(

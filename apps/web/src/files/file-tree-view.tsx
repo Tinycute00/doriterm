@@ -4,17 +4,8 @@ import { Button, cn, DelayedSpinner, IconButton, ROW_FEEL, TechnicalDetails } fr
 import { ChevronDown, ChevronRight, File, FileText, FolderInput, Image } from "lucide-react";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { opensWithSystem } from "../desktop/open-path.ts";
-import { type TreeRow, treeRows } from "./file-tree.ts";
+import { MARK_WORDS, type TreeRow, treeRows } from "./file-tree.ts";
 import type { FileTree } from "./use-file-tree.ts";
-
-export const MARK_WORDS: Readonly<Record<ChangeStatus, string>> = {
-  M: "modified",
-  A: "added",
-  D: "deleted",
-  R: "renamed",
-  U: "conflicted",
-  "?": "untracked",
-};
 
 const ICONS: Readonly<Record<string, typeof File>> = {
   pdf: FileText,

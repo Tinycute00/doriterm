@@ -1,6 +1,7 @@
+import { useCommittedRef } from "@doriface/ui";
 import type { HcConnection } from "@doriface/client";
 import type { Terminal } from "@doriface/protocol";
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import type { ListedSpace } from "./model.ts";
 import { RenameDialog } from "./rename-dialog.tsx";
 import { sessionCalls } from "./session-actions.ts";
@@ -35,8 +36,7 @@ export function SpaceRename({ connection, terminals, layouts, spaces, ask, onAsk
     setError(null);
   }
   // Read when a rename is checked and written, so a context value made before the latest lists never acts on older ones.
-  const latest = useRef({ terminals, layouts, spaces });
-  latest.current = { terminals, layouts, spaces };
+  const latest = useCommittedRef({ terminals, layouts, spaces });
   const renaming = useMemo<SpaceRenaming>(() => {
     const problem = (id: string, name: string): string | null =>
       spaceNameProblem(latest.current.spaces, id, name) ?? renameRefusal(latest.current.layouts, id);
@@ -52,7 +52,7 @@ export function SpaceRename({ connection, terminals, layouts, spaces, ask, onAsk
         await renameSpace(sessionCalls(connection), now.layouts, now.spaces, now.terminals, id, name);
       },
     };
-  }, [connection, onAsk, layouts]);
+  }, [connection, onAsk, layouts, latest]);
   const submit = (id: string, name: string): void => {
     const problem = renaming.problem(id, name);
     if (problem !== null) return setError(problem);

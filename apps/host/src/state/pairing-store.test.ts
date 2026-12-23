@@ -161,3 +161,32 @@ describe("pairing.json format", () => {
     expect(lines).toEqual(["pairing offer from an older doriface-host discarded; run doriface-host pair again"]);
   });
 });
+
+describe("a short-lived offer (the desktop app's pair-offer, #2805)", () => {
+  test("a TTL ends the offer early, and the offer still admits only its first redeem", () => {
+    const pairing = new PairingStore(dir);
+    const now = 1_000_000;
+    const offer = pairing.offer(now, false, false, 2 * 60 * 1000);
+    expect(offer.expiresAt).toBe(now + 2 * 60 * 1000);
+    const first = claimed(pairing.claimLink(now + 1000));
+    expect(first.complete(now + 1000)).toBe(true);
+    // The same offer, redeemed again: refused, and nothing is left to claim.
+    expect("refused" in pairing.claimLink(now + 2000)).toBe(true);
+    expect(first.complete(now + 2000)).toBe(false);
+  });
+
+  test("past its TTL the offer is refused and removed", () => {
+    const pairing = new PairingStore(dir);
+    const now = 1_000_000;
+    pairing.offer(now, false, false, 2 * 60 * 1000);
+    expect(pairing.claimLink(now + 2 * 60 * 1000)).toMatchObject({ reason: "the pairing offer expired" });
+    expect(pairing.read()).toBeUndefined();
+  });
+
+  test("a TTL never lengthens an offer past the default", () => {
+    const pairing = new PairingStore(dir);
+    const now = 1_000_000;
+    const long = pairing.offer(now, false, false, 60 * 60 * 1000);
+    expect(long.expiresAt).toBe(pairing.offer(now).expiresAt);
+  });
+});

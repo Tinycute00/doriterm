@@ -57,8 +57,10 @@ function spawnBridge(dir: string): Subprocess<"pipe", "pipe", "pipe"> {
  * Spawns the bridge under a shell that stays its parent (as a herdr core is) and writes the bridge's pid to
  * `bridge.pid`, so a test can kill the caller and follow that exact process.
  */
-function spawnUnderShell(dir: string, { input = "" } = {}): Subprocess<"pipe", "pipe", "pipe"> {
-  const via = meshVia(meshProgram(dir), dir, HOST_ID);
+function spawnUnderShell(
+  dir: string,
+  { input = "", via = meshVia(meshProgram(dir), dir, HOST_ID) } = {},
+): Subprocess<"pipe", "pipe", "pipe"> {
   const pidFile = shellQuote(join(dir, "bridge.pid"));
   const from = input === "" ? "" : ` < ${shellQuote(input)}`;
   return Bun.spawn(
@@ -166,6 +168,51 @@ describe("connect --mesh: a bridge lives exactly as long as its caller's line", 
     await shell.exited;
 
     await within(gone(pid), 3_000, "the orphaned bridge with an open line exiting");
+    expect(alive(pid)).toBe(false);
+  });
+
+  test("an orphan exits even when the output sink never drains", async () => {
+    const link: ByteLink = {
+      send: () => {},
+      onData: (deliver) => {
+        deliver(new Uint8Array([1]));
+        return () => {};
+      },
+      onClose: () => () => {},
+      close: () => {},
+    };
+    const line = await served(() => Promise.resolve({ ok: true, link }));
+    // A real pipe can accept more data on one OS than another. This sink reports backpressure on its first byte,
+    // then notifies the test when the bridge is waiting for the reader.
+    const program = `
+      import { meshBridge } from ${JSON.stringify(join(import.meta.dir, "mesh-bridge.ts"))};
+      process.exit(await meshBridge({
+        stateDir: ${JSON.stringify(line.dir)}, hostId: ${JSON.stringify(HOST_ID)},
+        input: Bun.stdin.stream(), log: () => {},
+        output: {
+          write: () => { process.stdout.write("blocked"); return false; },
+          drained: () => new Promise(() => {})
+        }
+      }));
+    `;
+    const input = join(line.dir, "input");
+    Bun.spawnSync(["mkfifo", input]);
+    const hold = openSync(input, "r+");
+    line.cleanup.push(() => closeSync(hold));
+    const shell = spawnUnderShell(line.dir, {
+      input,
+      via: `${shellQuote(process.execPath)} -e ${shellQuote(program)}`,
+    });
+    line.children.push(shell);
+    const notice = await within(shell.stdout.getReader().read(), 5_000, "the bridge waiting for its reader");
+    expect(new TextDecoder().decode(notice.value)).toContain("blocked");
+    const pid = Number(readFileSync(join(line.dir, "bridge.pid"), "utf8"));
+    expect(pid).toBeGreaterThan(0);
+    line.pids.push(pid);
+    expect(alive(pid)).toBe(true);
+    shell.kill("SIGKILL");
+    await shell.exited;
+    await within(gone(pid), 3_000, "the orphan exiting with output blocked");
     expect(alive(pid)).toBe(false);
   });
 

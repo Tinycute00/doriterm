@@ -17,6 +17,7 @@ import { type Host, HOST_VERSION, type HostOptions } from "./host-types.ts";
 import { listenError, StartupError } from "./startup-error.ts";
 import { type StartedPart, stopStarted } from "./stop-started.ts";
 import { assertListenAllowed, formatHost } from "./listen.ts";
+import { isManualFile } from "./mcp/lines.ts";
 import { ownHostNames } from "./request-guard.ts";
 import { HostUplink } from "./relay/host-uplink.ts";
 import { openRelayPasses } from "./relay/relay-passes.ts";
@@ -50,8 +51,9 @@ export async function startHost(options: HostOptions): Promise<Host> {
     const host = await serve(options, hcVersion, (name, stop, kill) =>
       parts.push(kill === undefined ? { name, stop } : { name, stop, kill }),
     );
-    // In the background, so a slow download never holds up the host; terminals keep running through the core restart.
-    keepHostCoreCurrent(options, hcVersion);
+    // A local-only host must never contact the release mirror. Other hosts follow
+    // the signed latest core in the background while terminals keep running.
+    if (options.localOnly !== true) keepHostCoreCurrent(options, hcVersion);
     return host;
   } catch (error) {
     await stopStarted(parts, options.log);
@@ -125,7 +127,7 @@ async function serve(
     env: options.env,
     handshakeTimeoutMs: options.hcHandshakeTimeoutMs,
   };
-  const watches = coreWatches(core, { ...options, dayUsage: hostTelemetry?.events.usage }, started);
+  const watches = coreWatches(core, { ...options, hcVersion, dayUsage: hostTelemetry?.events.usage }, started);
   // One expression for the status: the publisher and the control channel must answer from the same function (review #761).
   // It carries this host's relay uplink, which decides whether the other members reach it at all (#2378).
   const meshOnly = options.meshStatus ?? e2ee?.meshStatus;
@@ -158,7 +160,8 @@ async function serve(
   });
   started("speculative hello", () => speculative.stop());
   // The skill reaches MCP sessions as their manual; it is loaded here, as the skill command loads it, not at import.
-  const skill = (await import("./commands/skill.ts")).BUNDLED_SKILL.files;
+  // Only its Markdown is the manual: the SDK's sources under scripts/ are for agents that have the skill installed.
+  const skill = (await import("./commands/skill.ts")).BUNDLED_SKILL.files.filter(isManualFile);
   const meshJoined = writers.startIfInMesh;
   const surfaces = ownerSurfaces({ options, e2ee, push, meshStatus, refreshMeshLines, skill, meshJoined, telemetry });
   const gateway = createGateway({
@@ -186,6 +189,7 @@ async function serve(
         session: options.session,
         env: options.env,
         log: options.log,
+        idleWindow: pipeOptions?.idleWindow,
         maxOutputBytes: pipeOptions?.maxOutputBytes,
       });
     },
@@ -257,6 +261,7 @@ async function serve(
     telemetry,
     usage,
     surfaces.audit,
+    { pair: surfaces.pair, devices: surfaces.devices, mcp: surfaces.mcpSurface },
   );
   e2ee?.slots.start();
   writers.startIfInMesh();

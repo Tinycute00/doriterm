@@ -1,0 +1,38 @@
+name: Windows via cleanup
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - .github/workflows/via-cleanup.yml
+      - tests/ci/via-child-cleanup.ts
+      - apps/host/src/hc-release.ts
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  redial:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+      - name: Check child counts after silent lines on herdr-core 0.1.22
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP "hc.zip"
+          Invoke-WebRequest https://get.doriterm.com/core/0.1.22/herdr-core-windows-x86_64.zip -OutFile $archive
+          if ((Get-FileHash -Algorithm SHA256 $archive).Hash -ne "37cae9d6c522e205efcdb55a42d354285f41b8cbb4c6e60fb505b73b151966c9") {
+            throw "Unexpected core archive digest"
+          }
+          $folder = Join-Path $env:RUNNER_TEMP "hc"
+          Expand-Archive -Path $archive -DestinationPath $folder
+          $env:HC_BIN = Join-Path $folder "herdr-core.exe"
+          bun tests/ci/via-child-cleanup.ts

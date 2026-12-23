@@ -144,3 +144,33 @@ test.describe("a pending restore reaches a joined member through one notices ins
     }
   });
 });
+
+test("a new restore on the same mesh starts with a blank comparison field", async ({ browser, page, baseURL }) => {
+  test.setTimeout(120_000);
+  const partition = await restorePartition("approver");
+  try {
+    const member = await memberPage(browser, baseURL, partition, "/settings#device");
+    try {
+      await expectFirstPoll(partition);
+      await waitingRestore(page, partition);
+      const field = member.getByLabel("Restore comparison code");
+      await expect(field).toBeVisible({ timeout: 30_000 });
+      await field.fill("123");
+
+      // Someone else declines the first request. Keep the same member screen open for the next one.
+      await Promise.all(partition.holders.map((holder) => holder.approve(false)));
+      await page.getByRole("button", { name: "Check for approval" }).click();
+      await expect(page.getByText("A member declined this restore.", { exact: false })).toBeVisible({
+        timeout: 20_000,
+      });
+      await page.getByRole("button", { name: "Restore with a passkey" }).click();
+      await expect(page.getByText("Waiting for a mesh member")).toBeVisible({ timeout: 20_000 });
+      await expect(field).toHaveValue("", { timeout: 30_000 });
+      await expect(member.getByRole("button", { name: "Allow restore" })).toBeDisabled();
+    } finally {
+      await member.context().close();
+    }
+  } finally {
+    await partition.clean();
+  }
+});

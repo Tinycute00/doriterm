@@ -1,8 +1,11 @@
 import type { HcConnection } from "@doriface/client";
 import type { GitMarks } from "@doriface/protocol";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCommittedRef } from "@doriface/ui";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { emptyTree, followExpanded, toggled, type TreeState, withFolder } from "./file-tree.ts";
 import { readFolder, readMarks } from "./read-folder.ts";
+
+const EMPTY_PATHS: readonly string[] = [];
 
 const join = (root: string, path: string): string =>
   path === "" ? root : `${root.endsWith("/") ? root : `${root}/`}${path}`;
@@ -41,8 +44,8 @@ export function useFileTree(
   connection: HcConnection,
   root: string,
   on: string | null,
-  expanded: readonly string[] = [],
-  homes: readonly string[] = [],
+  expanded: readonly string[] = EMPTY_PATHS,
+  homes: readonly string[] = EMPTY_PATHS,
 ): FileTree {
   const [bundle, setBundle] = useState<{
     readonly target: TreeTarget;
@@ -60,8 +63,8 @@ export function useFileTree(
   const marks = matched ? bundle.marks : null;
 
   const live = useRef(0);
-  const current = useRef(state);
-  current.current = state;
+  const current = useCommittedRef(state);
+  const initialExpansion = useEffectEvent(() => expanded);
   const followed = useRef(expanded);
   const followedTarget = useRef<TreeTarget>(target);
 
@@ -102,13 +105,14 @@ export function useFileTree(
     live.current += 1;
     const run = live.current;
     const requestTarget: TreeTarget = { connection, root, on };
-    const seeded = seedTree(expanded);
+    const initial = initialExpansion();
+    const seeded = seedTree(initial);
     current.current = seeded;
-    followed.current = expanded;
+    followed.current = initial;
     followedTarget.current = requestTarget;
     setBundle({ target: requestTarget, state: seeded, marks: null });
     load("", run);
-    for (const path of expanded) load(path, run);
+    for (const path of initial) load(path, run);
     void readMarks(connection, root, on).then(
       (read) => {
         if (run === live.current) {
@@ -126,9 +130,7 @@ export function useFileTree(
     return () => {
       live.current += 1;
     };
-    // The saved folders seed a fresh tree only; later toggles are this tree's own, so they are not a dependency.
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [connection, root, on, load]);
+  }, [connection, root, on, current, load]);
 
   // An agent or another device changes `expanded` in the space's inspector state (dt.files.expand / collapse): the tree
   // on screen opens and closes what changed since the last value. Only the change is applied, so the person's own toggle,
@@ -147,7 +149,7 @@ export function useFileTree(
     const run = live.current;
     setBundle((before) => (sameTarget(before.target, requestTarget) ? { ...before, state: change.state } : before));
     for (const path of change.unread) load(path, run);
-  }, [connection, root, on, expanded, load]);
+  }, [connection, root, on, current, expanded, load]);
 
   const toggle = useCallback(
     (path: string) => {
@@ -159,7 +161,7 @@ export function useFileTree(
       );
       if (unread) load(path, run);
     },
-    [connection, root, on, load],
+    [connection, root, on, current, load],
   );
 
   const retry = useCallback(
@@ -194,14 +196,14 @@ export function useFileTree(
         return undefined;
       },
     );
-  }, [connection, root, on, load]);
+  }, [connection, root, on, current, load]);
 
   const base = marks === null ? "" : relativeTo(marks.top, root, homes);
   return { state, marks, base, toggle, retry, refresh };
 }
 
 /** A folder's path from its repository top (`top`), "" at the top or outside it: what marks are looked up by. */
-export const relativeTo = (top: string, root: string, homes: readonly string[] = []): string => {
+export const relativeTo = (top: string, root: string, homes: readonly string[] = EMPTY_PATHS): string => {
   const clean = root.replace(/\/+$/, "");
   const candidates =
     clean === "~" || clean.startsWith("~/")

@@ -7,4 +7,5 @@ export type { VaultDeps } from "./ipc-vault-handlers.ts";
 export function registerVaultIpc(deps: VaultDeps): void {
   const handlers = vaultHandlers(deps);
   ipcMain.handle(VaultChannel.keyholder, (event, request: unknown) => handlers.keyholder(event, request));
+  ipcMain.handle(VaultChannel.context, (event, input: unknown) => handlers.context(event, input));
 }

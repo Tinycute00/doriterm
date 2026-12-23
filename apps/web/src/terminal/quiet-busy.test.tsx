@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { act } from "react";
-import { INDICATOR_MIN_MS, SPINNER_DELAY_MS } from "@doriface/ui";
+import { INDICATOR_MIN_MS, REDUCED_MOTION_QUERY, SPINNER_DELAY_MS } from "@doriface/ui";
 import { QuietBusy } from "./quiet-busy.tsx";
 import { findAll, mountQuietBusyEnv, type QuietBusyEnv } from "./quiet-busy-dom.test-support.ts";
 
@@ -26,6 +26,7 @@ describe("QuietBusy terminal inward cipher & fade lifecycle", () => {
     const env = createEnv();
     await env.render(<QuietBusy surface="terminal" busy label="Opening terminal" text="Opening…" />);
     await env.advanceTime(SPINNER_DELAY_MS - 100);
+    expect(env.mediaListenerCount(REDUCED_MOTION_QUERY)).toBe(0);
     expect(findAll(env.container, (el) => el.tagName === "CANVAS")).toHaveLength(0);
     expect(env.doc.rafRequests).toBe(0);
 
@@ -38,6 +39,7 @@ describe("QuietBusy terminal inward cipher & fade lifecycle", () => {
     const env = createEnv();
     await env.render(<QuietBusy surface="terminal" busy label="Opening terminal" text="Opening…" />);
     await env.advanceTime(SPINNER_DELAY_MS);
+    expect(env.mediaListenerCount(REDUCED_MOTION_QUERY)).toBe(1);
 
     expect(findAll(env.container, (el) => el.getAttribute("role") === "status")).toHaveLength(1);
     expect(findAll(env.container, (el) => el.getAttribute("data-slot") === "terminal-opening-matrix")).toHaveLength(1);
@@ -83,6 +85,7 @@ describe("QuietBusy terminal inward cipher & fade lifecycle", () => {
       exitAnim?.finish();
       await Promise.resolve();
     });
+    expect(env.mediaListenerCount(REDUCED_MOTION_QUERY)).toBe(0);
     expect(env.container.childNodes).toHaveLength(0);
   });
 
@@ -132,6 +135,7 @@ describe("QuietBusy terminal inward cipher & fade lifecycle", () => {
   test("surface='chrome' keeps its spinner and renders no matrix canvas", async () => {
     const env = createEnv();
     await env.render(<QuietBusy surface="chrome" busy label="Loading workspace" text="Loading workspace…" />);
+    expect(env.mediaListenerCount(REDUCED_MOTION_QUERY)).toBe(0);
     await env.advanceTime(SPINNER_DELAY_MS);
 
     expect(findAll(env.container, (el) => el.getAttribute("role") === "status")).toHaveLength(1);

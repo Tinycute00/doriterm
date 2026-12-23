@@ -61,6 +61,12 @@ export function SonioxSettings() {
         disabled={closed}
         onClick={open}
       />
+      {snapshot.keyChangesWaiting > 0 ? (
+        <Notice tone="warning" title="Key change waiting for a desktop to confirm" className="my-2">
+          A member of your mesh has a new vault key. This device keeps using the old one until you confirm the change in
+          the desktop app.
+        </Notice>
+      ) : null}
       {saved !== null && saved.replace ? (
         <Notice tone="warning" title="Replace this Soniox key" className="my-2">
           A device that could open this key was removed. Replace the key in the Soniox console, then save the new one
@@ -75,7 +81,13 @@ export function SonioxSettings() {
         disabled={closed}
         onClick={open}
       />
-      <SonioxKeySheet open={sheetOpen} onOpenChange={setSheetOpen} />
+      <SonioxKeySheet
+        open={sheetOpen}
+        onOpenChange={setSheetOpen}
+        model={model}
+        baseUrl={baseUrl}
+        members={snapshot.members}
+      />
     </Subgroup>
   );
 }

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { inStep } from "./spinner.tsx";
+import { inStep } from "./spinner-phase.ts";
 
 /** An animation that counts how often its start time is written. */
 function fakeAnimation(startTime: number, playState: AnimationPlayState = "running") {

@@ -176,13 +176,17 @@ export class HostMesh {
    * Opens a mesh offer (replacing any pending offer, whose pending joins expire with it); with `auto`, its joins are
    * admitted without asking.
    */
-  async pair(auto: boolean): Promise<PendingPairing> {
+  async pair(auto: boolean, ttlMs?: number, scope?: string): Promise<PendingPairing> {
+    if (ttlMs !== undefined && (!Number.isSafeInteger(ttlMs) || ttlMs < 1 || ttlMs > PAIRING_TTL_MS))
+      throw new Error(`mesh invite ttl must be between 1 and ${PAIRING_TTL_MS} milliseconds`);
+    if (scope !== undefined && (scope.length === 0 || scope.length > 128))
+      throw new Error("mesh invite scope must be 1 to 128 characters");
     this.#refuseLocalOnly();
     const unreadable = this.#options.mesh.unreadable();
     if (unreadable !== undefined) throw new JoinRefused(unreadable);
     this.pending.expireAll();
     this.resumes.clear();
-    const offer = await this.#options.slots.open(true);
+    const offer = await this.#options.slots.open(true, false, ttlMs, scope);
     this.#offerExpiresAt = offer.expiresAt;
     this.pending.setAuto(auto ? offer.expiresAt : 0);
     return offer;
@@ -192,13 +196,13 @@ export class HostMesh {
    * Opens a device offer, which replaces any mesh offer: that offer's pending joins expire with it. An agent offer's
    * device waits for an owner's approval before it is stored (#2939).
    */
-  pairDevice(agent = false): Promise<PendingPairing> {
+  pairDevice(agent = false, ttlMs?: number): Promise<PendingPairing> {
     this.#refuseLocalOnly();
     this.pending.expireAll();
     // The device offer replaces the mesh offer, and an --auto window ends with the offer it was opened for (#2993).
     this.pending.setAuto(0);
     this.resumes.clear();
-    return this.#options.slots.open(false, agent);
+    return this.#options.slots.open(false, agent, ttlMs);
   }
 
   /** A `mesh join` withdrew this host's mesh offer: its pending joins expire with it and its relay slot is released. */

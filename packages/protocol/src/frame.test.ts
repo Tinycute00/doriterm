@@ -80,7 +80,8 @@ describe("frame codec", () => {
   });
 
   test("kind bytes match herdr-core wire.rs", () => {
-    expect(Object.values(FrameKind)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+    expect(Object.values(FrameKind)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 7]);
+    expect(FrameKind.SizeControl).toBe(FrameKind.Position);
     const bytes = encodeFrame(2, FrameKind.AutomaticInput, text("\x1b[1;1R"));
     expect(bytes[4]).toBe(6);
     expect(nth(new FrameDecoder().push(bytes), 0).kind).toBe(FrameKind.AutomaticInput);

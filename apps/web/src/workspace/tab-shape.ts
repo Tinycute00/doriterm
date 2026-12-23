@@ -1,5 +1,5 @@
 import type { JsonObject } from "@doriface/protocol";
-import { childrenOf, isContainer, panesOf, typeOf, weightOf, type Node } from "@doriface/protocol/layout";
+import { childrenOf, idOf, isContainer, panesOf, typeOf, weightOf, type Node } from "@doriface/protocol/layout";
 
 /** A pane of a tab that shows no terminal (a file, a page, Devices): its id, its kind's mod and its props. */
 export interface PanelLeaf {
@@ -20,8 +20,15 @@ export type TabShape =
   | {
       readonly kind: "split";
       readonly axis: "row" | "column";
-      readonly parts: readonly { readonly share: number; readonly shape: TabShape }[];
+      readonly parts: readonly { readonly key: string; readonly share: number; readonly shape: TabShape }[];
     };
+
+/** Older layouts can omit node IDs. Use a visible leaf as the identity of an anonymous branch. */
+export function shapeKey(shape: TabShape): string {
+  if (shape.kind === "pane") return `terminal:${shape.address}`;
+  if (shape.kind === "panel") return `panel:${shape.pane || shape.mod}`;
+  return `split:${shape.parts[0]?.key ?? ""}`;
+}
 
 /**
  * The shape of a layout tree. A stack shows its first child; an empty block is left out, and a split left with one part
@@ -41,7 +48,7 @@ export function tabShape(root: Node, addressOf: (terminal: string) => string): T
   }
   const parts = children.flatMap((child) => {
     const shape = tabShape(child, addressOf);
-    return shape === null ? [] : [{ share: weightOf(child) ?? 1, shape }];
+    return shape === null ? [] : [{ key: idOf(child) || shapeKey(shape), share: weightOf(child) ?? 1, shape }];
   });
   if (parts.length === 0) return null;
   if (parts.length === 1) return parts[0]?.shape ?? null;
@@ -73,7 +80,7 @@ export function keepPanes(shape: TabShape, keep: (address: string) => boolean): 
   if (shape.kind === "pane") return keep(shape.address) ? shape : null;
   const parts = shape.parts.flatMap((part) => {
     const kept = keepPanes(part.shape, keep);
-    return kept === null ? [] : [{ share: part.share, shape: kept }];
+    return kept === null ? [] : [{ ...part, shape: kept }];
   });
   if (parts.length === 0) return null;
   if (parts.length === 1) return parts[0]?.shape ?? null;

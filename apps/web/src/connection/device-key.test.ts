@@ -1,9 +1,28 @@
 import { x25519 } from "@noble/curves/ed25519.js";
 import { describe, expect, test } from "bun:test";
 import { memoryStore, type KeyValueStore } from "../storage/idb.ts";
+import { governKeys } from "../storage/key-authority.ts";
 import { loadDeviceKey } from "./device-key.ts";
 
 describe("loadDeviceKey", () => {
+  test("a refused slot grant prevents even the initial key lookup", async () => {
+    const calls: string[] = [];
+    const storage: KeyValueStore = {
+      get: async (key) => {
+        calls.push(key);
+        return undefined;
+      },
+      put: async (key) => {
+        calls.push(key);
+      },
+    };
+    governKeys(storage, async () => {
+      throw new Error("slot closed");
+    });
+    await expect(loadDeviceKey(storage, null)).rejects.toThrow("slot closed");
+    expect(calls).toEqual([]);
+  });
+
   test("WebKit hands a stored CryptoKey back as null, and the device keeps one identity across loads (#1329)", async () => {
     const backing = memoryStore();
     const lossy = (): KeyValueStore => ({

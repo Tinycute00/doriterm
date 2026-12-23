@@ -25,12 +25,12 @@ describe("a skill's version in its SKILL.md", () => {
   });
 
   test("every skill the host carries says the host's version, still parses, and leaves its tests behind", () => {
-    expect(BUNDLED_SKILLS.map((skill) => skill.name)).toEqual(["doriterm", "doriterm-ultimate"]);
+    expect(BUNDLED_SKILLS.map((skill) => skill.name)).toEqual(["doriterm"]);
     for (const skill of BUNDLED_SKILLS) {
       const text = skill.files.find((file) => file.path === "SKILL.md")?.text ?? "";
       expect(frontmatter(text)).toMatchObject({ name: skill.name, metadata: { version: HOST_VERSION } });
       expect(skill.files.filter((file) => /^(?:evals|scripts\/(?:tests|tools|lint))\//.test(file.path))).toEqual([]);
     }
-    expect(BUNDLED_SKILLS[1]?.files.some((file) => file.path === "scripts/sdk.ts")).toBe(true);
+    expect(BUNDLED_SKILLS[0]?.files.some((file) => file.path === "scripts/sdk.ts")).toBe(true);
   });
 });

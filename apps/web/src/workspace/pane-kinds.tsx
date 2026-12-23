@@ -27,7 +27,7 @@ import { DevicesHub } from "../devices/devices-hub.tsx";
 import { FilesView } from "../files/files-view.tsx";
 import { SessionsPanel } from "../sessions/sessions-panel.tsx";
 import { fileName, viewerKindOfMod } from "../viewer/viewer-kind.ts";
-import { ViewerNamesFile } from "../viewer/viewer-header.tsx";
+import { ViewerNamesFile } from "../viewer/viewer-context.ts";
 import { ViewerPane } from "../viewer/viewer-pane.tsx";
 import { panelOn } from "./panel-on.ts";
 import type { Panels } from "./use-panels.ts";

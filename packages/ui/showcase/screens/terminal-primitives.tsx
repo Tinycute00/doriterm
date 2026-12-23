@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { ColorSwatch, FontFamilyList, PaletteEditor, SettingRow, ShortcutField, Switch } from "../../src/index.ts";
-import { useFontStack } from "./settings-terminal-parts.tsx";
-import { Cell, FORCED, Row, Section } from "./specimen.tsx";
+import { useFontStack } from "./terminal-preview-state.ts";
+import { FORCED } from "../data.ts";
+import { Cell, Row, Section } from "./specimen.tsx";
 
 const SAMPLE = "#9fb4e6";
 const PALETTE = Array.from({ length: 16 }, (_, index) => `var(--term-color-${index})`);

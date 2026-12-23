@@ -1,6 +1,6 @@
 import { useId } from "react";
 import { cn } from "../lib/cn.ts";
-import { groupHeadingClass } from "./input.tsx";
+import { groupHeadingClass } from "./control-styles.ts";
 import { Kbd } from "./kbd.tsx";
 
 export interface ShortcutRow {

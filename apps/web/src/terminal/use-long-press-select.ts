@@ -1,5 +1,5 @@
 import type { WTerm } from "@wterm/react";
-import { useEffect, useRef } from "react";
+import { useEffect, useEffectEvent } from "react";
 import { holdSelection } from "./held-selection.ts";
 import {
   caretAt,
@@ -34,9 +34,8 @@ interface Press {
  * (#592).
  */
 export function useLongPressSelect(wt: WTerm | null, onMenu: (at: Point | null) => void): void {
-  const openMenu = useRef(onMenu);
-  openMenu.current = onMenu;
-  useEffect(() => (wt === null ? undefined : attachLongPressSelect(wt, (at) => openMenu.current(at))), [wt]);
+  const openMenu = useEffectEvent(onMenu);
+  useEffect(() => (wt === null ? undefined : attachLongPressSelect(wt, openMenu)), [wt]);
 }
 
 /**

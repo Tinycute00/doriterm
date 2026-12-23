@@ -1,5 +1,5 @@
 import type { Terminal } from "@doriface/protocol";
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 type Listed = Pick<Terminal, "address" | "state" | "pid" | "created_ms">;
 
@@ -86,17 +86,20 @@ export function useDropOnce(
   /** Whether a saved tab (one of a layout document) shows the terminal now. */
   inDocument: (address: string) => boolean,
 ): DropsOnce {
-  const once = useRef(new DropOnce());
-  useEffect(() => once.current.listed(terminals), [terminals]);
+  const [once] = useState(() => new DropOnce());
+  useEffect(() => once.listed(terminals), [once, terminals]);
   const dropEnded = useCallback(
     (address: string): void => {
-      if (once.current.take(address, inDocument(address))) drop(address);
+      if (once.take(address, inDocument(address))) drop(address);
     },
-    [drop, inDocument],
+    [drop, inDocument, once],
   );
-  const closing = useCallback((addresses: readonly string[]): void => {
-    for (const address of addresses) once.current.take(address);
-  }, []);
+  const closing = useCallback(
+    (addresses: readonly string[]): void => {
+      for (const address of addresses) once.take(address);
+    },
+    [once],
+  );
   const dropClosed = useCallback(
     (address: string): void => {
       closing([address]);
@@ -104,6 +107,6 @@ export function useDropOnce(
     },
     [closing, drop],
   );
-  const kept = useCallback((address: string): void => once.current.kept(address), []);
+  const kept = useCallback((address: string): void => once.kept(address), [once]);
   return useMemo(() => ({ dropEnded, dropClosed, closing, kept }), [dropEnded, dropClosed, closing, kept]);
 }

@@ -2,7 +2,8 @@ import { cn } from "@doriface/ui";
 import type { ReactNode } from "react";
 import { desktopMcp } from "../desktop/mcp-bridge.ts";
 import { AppearanceSection } from "./appearance-section.tsx";
-import { BrowserMcpSection, browserMcpOffered } from "./browser-mcp-section.tsx";
+import { mcpSurface } from "./mcp-view.ts";
+import { BrowserMcpSection } from "./browser-mcp-section.tsx";
 import { ConnectionSection } from "./connection-section.tsx";
 import { DeviceSection } from "./device-section.tsx";
 import { DevicesSection } from "./devices-section.tsx";
@@ -56,6 +57,35 @@ function Lead({ children }: { readonly children: ReactNode }) {
   );
 }
 
+function DeviceGroups({ joinedBrowser }: { readonly joinedBrowser: boolean }) {
+  const mcp = mcpSurface({ joinedBrowser, desktop: desktopMcp() !== null });
+  return (
+    <>
+      {joinedBrowser ? (
+        <Lead>This browser is a member of the mesh. Each machine has its own connection.</Lead>
+      ) : (
+        <Lead>
+          This app talks to one host: the computer that runs your terminals. Here is which host it reaches, whether it
+          is there now, this device's own settings, and under Advanced connection the route this app takes to that host.
+          The defaults work for everyone; change them only for a self-hosted relay or a development host.
+        </Lead>
+      )}
+      <Group title={joinedBrowser ? "This member" : "Host"}>
+        <DevicesSection />
+      </Group>
+      <Group title="This device">
+        <DeviceSection />
+      </Group>
+      {mcp !== null ? <Group title="MCP">{mcp === "browser" ? <BrowserMcpSection /> : <McpSection />}</Group> : null}
+      {!joinedBrowser ? (
+        <Group title="Advanced connection">
+          <ConnectionSection />
+        </Group>
+      ) : null}
+    </>
+  );
+}
+
 /** The groups of one section, as both the phone's section page and the wide layout's form draw them. */
 export function SectionBody({
   section,
@@ -66,40 +96,7 @@ export function SectionBody({
 }) {
   switch (section) {
     case "device":
-      return (
-        <>
-          {joinedBrowser ? (
-            <Lead>This browser is a member of the mesh. Each machine has its own connection.</Lead>
-          ) : (
-            <Lead>
-              This app talks to one host: the computer that runs your terminals. Here is which host it reaches, whether
-              it is there now, this device's own settings, and under Advanced connection the route this app takes to
-              that host. The defaults work for everyone; change them only for a self-hosted relay or a development host.
-            </Lead>
-          )}
-          <Group title={joinedBrowser ? "This member" : "Host"}>
-            <DevicesSection />
-          </Group>
-          <Group title="This device">
-            <DeviceSection />
-          </Group>
-          {!joinedBrowser && desktopMcp() !== null ? (
-            <Group title="MCP">
-              <McpSection />
-            </Group>
-          ) : null}
-          {browserMcpOffered({ joinedBrowser, desktop: desktopMcp() !== null }) ? (
-            <Group title="MCP">
-              <BrowserMcpSection />
-            </Group>
-          ) : null}
-          {!joinedBrowser ? (
-            <Group title="Advanced connection">
-              <ConnectionSection />
-            </Group>
-          ) : null}
-        </>
-      );
+      return <DeviceGroups joinedBrowser={joinedBrowser} />;
     case "machines":
       return (
         <>

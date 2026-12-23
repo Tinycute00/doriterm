@@ -1,7 +1,6 @@
 import type { KeyValueStore } from "../storage/idb.ts";
 import { governKeys } from "../storage/key-authority.ts";
-import { legacyMembership } from "./mesh-record.ts";
-import { DEFAULT_SLOT, storedRecord } from "./membership-list.ts";
+import { DEFAULT_SLOT, legacyMembership, storedRecord } from "./membership-list.ts";
 import { SlotNotEnrolled, slotAuthority } from "./slot-authority.ts";
 
 export { DEFAULT_SLOT } from "./membership-list.ts";

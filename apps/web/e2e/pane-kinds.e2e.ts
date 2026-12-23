@@ -243,10 +243,29 @@ for (const kind of KINDS) {
     test("splits a terminal in beside it from its header", async ({ page }) => {
       const { subject } = await splitTab(page, kind);
       const terminals = shown(page).locator("[data-terminal]");
-      const before = await terminals.count();
+      // The seed already has a terminal in p-t. An image header can appear before that terminal mounts (#3654).
+      const before = kind.name === "terminal" ? 2 : 1;
+      await expect(terminals).toHaveCount(before, { timeout: 15_000 });
+      const mounted = () =>
+        terminals.evaluateAll((els) =>
+          els.map((el) => ({
+            address: el.getAttribute("data-terminal") ?? "",
+            pane: el.closest("[data-pane]")?.getAttribute("data-pane") ?? "",
+          })),
+        );
+      const original = await mounted();
+      expect(original.map(({ pane }) => pane).toSorted()).toEqual(before === 1 ? ["p-t"] : ["p-t", "p-x"]);
       await subject.getByRole("button", { name: "Split right" }).click();
       await expect(terminals).toHaveCount(before + 1, { timeout: 15_000 });
-      shells.push(...(await terminals.evaluateAll((els) => els.map((el) => el.getAttribute("data-terminal") ?? ""))));
+      const after = await mounted();
+      const addresses = after.map(({ address }) => address);
+      shells.push(...addresses);
+      expect(after).toEqual(expect.arrayContaining(original));
+      expect(new Set(addresses).size).toBe(before + 1);
+      expect(new Set(after.map(({ pane }) => pane)).size).toBe(before + 1);
+      expect(addresses).not.toContain("");
+      expect(after.some(({ pane }) => pane === "")).toBe(false);
+      await expect(subject).toBeVisible();
       await expect.poll(() => savedTab("tb-two")).toMatch(/^tb-two\(p-t[^,]*,p-x[^,]*,[^,]+\)$/);
     });
 

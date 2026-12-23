@@ -4,7 +4,7 @@ import { resolveKeymap } from "../keys/keymap.ts";
 import { useOverrides } from "../keys/keymap-store.ts";
 import { currentPlatform } from "../keys/trigger.ts";
 import { reorderKeys, reorderStep } from "./reorder-keys.ts";
-import { spaceDropOf, useSpaceDrag } from "./space-drop.tsx";
+import { SpaceDropSlot, SpaceRefusedLine, type SpaceDragState, useSpaceDrag } from "./space-drop.tsx";
 
 /** What a space row needs to move: present only when its machine's list holds more than one space it may reorder. */
 export interface SpaceReorder {
@@ -140,4 +140,22 @@ export function SpaceList({ spaces, move, onDoubleClick, className, row }: Space
       })}
     </div>
   );
+}
+
+/**
+ * What a space row shows while a tab is dragged over the spaces. A space that refuses it is dimmed and offers nothing that
+ * reads as a target (no slot, no wash); the one it is over carries its reason laid over the row. The space it lands in
+ * shows a hollow tab under it.
+ */
+function spaceDropOf(state: SpaceDragState | null, key: string) {
+  if (state === null) return { mark: undefined, note: null, over: null };
+  const drop = state.over?.space === key ? state.over.drop : null;
+  if (state.refused.has(key) || drop?.kind === "refused")
+    return {
+      mark: "refused" as const,
+      note: null,
+      over: drop?.kind === "refused" ? <SpaceRefusedLine line={drop.line} /> : null,
+    };
+  if (drop === null) return { mark: undefined, note: null, over: null };
+  return { mark: "lands" as const, note: <SpaceDropSlot index={drop.index} />, over: null };
 }

@@ -1,4 +1,4 @@
-import { cancelTap, ROW_DRAG_THRESHOLD_PX, ROW_TOUCH_HOLD_MS, type TabDropSlot } from "@doriface/ui";
+import { cancelTap, ROW_DRAG_THRESHOLD_PX, ROW_TOUCH_HOLD_MS, type TabDropSlot, useCommittedRef } from "@doriface/ui";
 import {
   createContext,
   type PointerEvent as ReactPointerEvent,
@@ -12,18 +12,6 @@ import {
   useState,
 } from "react";
 import type { TerminalDropTarget } from "./use-terminal-drops.ts";
-
-const TAB_ITEM = "tab:";
-
-/**
- * A tab dragged from the strip whose focused pane shows no terminal (a viewer, a page, Devices): the drag names the tab, as
- * it names a terminal by its address otherwise. No address starts with it.
- */
-export const tabDragItem = (key: string): string => `${TAB_ITEM}${key}`;
-
-/** The tab a drag item names, or null for a terminal's address. */
-export const draggedTab = (item: string): string | null =>
-  item.startsWith(TAB_ITEM) ? item.slice(TAB_ITEM.length) : null;
 
 /** A held touch that moves this far before it lifts the row was a swipe: the list scrolls and nothing drags. */
 const TOUCH_SLOP_PX = 8;
@@ -256,8 +244,7 @@ export function useTerminalDrag(): TerminalDrag | null {
 /** Makes `surface` the panes a sidebar or tab-strip drag drops on, while the caller is mounted. */
 export function useTerminalDropSurface(surface: TerminalDropSurface): void {
   const grabbing = useContext(GrabContext);
-  const latest = useRef(surface);
-  latest.current = surface;
+  const latest = useCommittedRef(surface);
   useEffect(() => {
     if (grabbing === null) return undefined;
     const ref = grabbing.surface;
@@ -268,7 +255,7 @@ export function useTerminalDropSurface(surface: TerminalDropSurface): void {
     return () => {
       ref.current = null;
     };
-  }, [grabbing]);
+  }, [grabbing, latest]);
 }
 
 /** Shared terminal-drag controller for another drag source (the top tab strip), or null outside the desktop shell. */
@@ -282,9 +269,10 @@ export function useTabStripDropTarget(ref: RefObject<HTMLElement | null>): void 
   useEffect(() => {
     if (grabbing === null) return undefined;
     const slot = grabbing.strip;
-    slot.current = ref.current;
+    const element = ref.current;
+    slot.current = element;
     return () => {
-      if (slot.current === ref.current) slot.current = null;
+      if (slot.current === element) slot.current = null;
     };
   }, [grabbing, ref]);
 }

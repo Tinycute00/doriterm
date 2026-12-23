@@ -16,7 +16,7 @@ import {
 import { browserScope, type PushSupport, pushSupport } from "./push-support.ts";
 import { trackFeatureUsed, trackNotificationStep } from "../telemetry/track.ts";
 import { reconcile } from "./reconcile.ts";
-import { pushRegistrar } from "./registrar.ts";
+import { type HeldKeys, pushRegistrar } from "./registrar.ts";
 import { migratedPrefs } from "./route-cores.ts";
 
 /** A feed the desktop app could not follow and tries again: why, and how long until the next try. */
@@ -109,33 +109,37 @@ class PushSettings {
         if (route !== undefined) await savePushRoute(null);
         return this.#set({ on: false });
       }
-      const subscription = await pushRegistrar().current();
-      const ready = await pushChannel.requestOnce({ t: "hello" }, route);
-      expect(ready, "send notifications");
-      if (ready.t !== "ready") throw new Error("the host did not answer");
-      const held = ready.subscriptions.find((entry) => entry.endpoint === subscription?.endpoint);
-      const action = reconcile({
-        granted,
-        routeSaved: true,
-        browser: subscription === null ? null : { keyMatches: subscription.matches(ready.vapidKey) },
-        held: held !== undefined,
-      });
-      const kept = held?.prefs ?? (await loadPushPrefs()) ?? DEFAULT_PUSH_PREFS;
-      const state = connectionStore.state;
-      const prefs = await migratedPrefs(kept, state.phase === "open" ? state.connection : undefined);
-      if (action !== "on") await this.#register(route, prefs, ready.vapidKey);
-      else {
-        // Mutes the host held by the old keys are handed back by the machines' ids (#2567).
-        if (prefs !== kept && held !== undefined) {
-          expect(
-            await pushChannel.requestOnce({ t: "prefs", endpoint: held.endpoint, prefs }, route),
-            "save the settings",
-          );
-        }
-        await savePushPrefs(prefs);
-      }
-      this.#set({ on: true, prefs });
+      // Resolve the local subscription before contacting the host. Its lookup can fail.
+      await this.#restore(route, await pushRegistrar().current());
     });
+  }
+
+  async #restore(route: PushRoute, subscription: HeldKeys | null): Promise<void> {
+    const ready = await pushChannel.requestOnce({ t: "hello" }, route);
+    expect(ready, "send notifications");
+    if (ready.t !== "ready") throw new Error("the host did not answer");
+    const held = ready.subscriptions.find((entry) => entry.endpoint === subscription?.endpoint);
+    const action = reconcile({
+      granted: true,
+      routeSaved: true,
+      browser: subscription === null ? null : { keyMatches: subscription.matches(ready.vapidKey) },
+      held: held !== undefined,
+    });
+    const kept = held?.prefs ?? (await loadPushPrefs()) ?? DEFAULT_PUSH_PREFS;
+    const state = connectionStore.state;
+    const prefs = await migratedPrefs(kept, state.phase === "open" ? state.connection : undefined);
+    if (action !== "on") await this.#register(route, prefs, ready.vapidKey);
+    else {
+      // Mutes the host held by the old keys are handed back by the machines' ids (#2567).
+      if (prefs !== kept && held !== undefined) {
+        expect(
+          await pushChannel.requestOnce({ t: "prefs", endpoint: held.endpoint, prefs }, route),
+          "save the settings",
+        );
+      }
+      await savePushPrefs(prefs);
+    }
+    this.#set({ on: true, prefs });
   }
 
   /** Runs from the Turn on click: the only place this app asks for the notification permission. */

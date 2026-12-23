@@ -142,6 +142,26 @@ describe("resuming pending Ends", () => {
     expect(asked).toEqual([]);
     expect(ends.list().length).toBe(1);
   });
+
+  test("a connection retired during the terminal read leaves the End to its replacement", async () => {
+    const ends = pendingEnds("core", memoryStorage());
+    const end = { address: "t1", pid: 9, created: 500, at: Date.now() };
+    ends.add(end);
+    const { asked, calls } = recorder();
+    let current = true;
+    await resumeEnds(
+      ends,
+      async () => {
+        current = false;
+        return facts("live", 9);
+      },
+      calls,
+      () => current,
+    );
+    expect(asked).toEqual([]);
+    expect(ends.list()).toEqual([end]);
+  });
+
   test("an End asked through the record clears it whether it succeeds or fails", async () => {
     const ends = pendingEnds("core", memoryStorage());
     const end = { address: "t1", pid: 9, created: 500, at: Date.now() };

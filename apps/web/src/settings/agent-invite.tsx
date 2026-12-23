@@ -1,71 +1,10 @@
 import { Button, CopyBlock, Notice, cn } from "@doriface/ui";
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import type { DesktopPairAnswer, PairOfferRequest } from "../desktop/pair-bridge.ts";
-import { useNow } from "../workspace/use-now.ts";
+import { usePairOffer, type PairOfferState } from "./use-pair-offer.ts";
 import { AGENTS, agentPrompt, agentSnippet, connectCommand, mcpConfig } from "./agent-snippets.ts";
-import { expiryLine, offerCode, pairDeviceView, slotNote, type PairDeviceView } from "./pair-device.ts";
-import { listRowClass } from "./settings-layout.tsx";
-
-/** How often the invite asks the host what stands while an offer is live. */
-const POLL_MS = 1_000;
-
-export interface PairOfferState {
-  readonly view: PairDeviceView;
-  readonly hostId: string | null;
-  readonly now: number;
-  readonly again: () => void;
-}
-
-/** Opens and polls this computer's pairing offer while `open` is true, remembering the host id once seen. */
-export function usePairOffer(
-  pair: (request: PairOfferRequest) => Promise<DesktopPairAnswer>,
-  open: boolean,
-): PairOfferState {
-  const [answer, setAnswer] = useState<DesktopPairAnswer | null>(null);
-  // The offer names this host; the config needs that id after the offer itself is gone.
-  const [hostId, setHostId] = useState<string | null>(null);
-  const [round, setRound] = useState(0);
-  // Only a live offer reads the clock (its expiry), so a closed dialog runs no timer (R3 C5).
-  const now = useNow(POLL_MS, open && answer?.state === "pending");
-  const view = pairDeviceView(open ? answer : null, now);
-
-  useEffect(() => {
-    if (!open) {
-      setAnswer(null);
-      return;
-    }
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const poll = async (request: PairOfferRequest): Promise<void> => {
-      if (cancelled) return;
-      try {
-        const next = await pair(request);
-        if (cancelled) return;
-        setAnswer(next);
-        if (next.state === "pending") {
-          setHostId(next.offer.hostId);
-          if (Date.now() < next.offer.expiresAt) timer = setTimeout(() => void poll("state"), POLL_MS);
-        }
-      } catch (error) {
-        if (cancelled) return;
-        setAnswer({ state: "unavailable", reason: error instanceof Error ? error.message : String(error) });
-      }
-    };
-    // An agent's pairing waits for an owner's approval before it is stored (#2939).
-    void poll("open-agent");
-    return () => {
-      cancelled = true;
-      if (timer !== undefined) clearTimeout(timer);
-    };
-  }, [open, pair, round]);
-
-  const again = useCallback((): void => {
-    setAnswer(null);
-    setRound((value) => value + 1);
-  }, []);
-
-  return { view, hostId, now, again };
-}
+import { expiryLine, offerCode, slotNote, type PairDeviceView } from "./pair-device.ts";
+import { listRowClass } from "./row-classes.ts";
 
 export interface AgentInviteProps {
   readonly pair: (request: PairOfferRequest) => Promise<DesktopPairAnswer>;
@@ -219,6 +158,16 @@ function AgentInviteBody({ offer, inlineRetry }: { readonly offer: PairOfferStat
     );
   }
 
+  return <InviteProblem view={view} retry={inlineRetry ? again : undefined} />;
+}
+
+function InviteProblem({
+  view,
+  retry,
+}: {
+  readonly view: Extract<PairDeviceView, { kind: "expired" | "unavailable" }>;
+  readonly retry: (() => void) | undefined;
+}) {
   const notice =
     view.kind === "expired" ? (
       <Notice tone="warning" title="This invite expired">
@@ -230,11 +179,11 @@ function AgentInviteBody({ offer, inlineRetry }: { readonly offer: PairOfferStat
       </Notice>
     );
 
-  if (!inlineRetry) return notice;
+  if (retry === undefined) return notice;
   return (
     <div className="flex flex-col items-start gap-3">
       {notice}
-      <Button variant="primary" onClick={again}>
+      <Button variant="primary" onClick={retry}>
         Open a new invite
       </Button>
     </div>
@@ -250,7 +199,7 @@ function LiveAgentInvite({
   readonly open: boolean;
   readonly inlineRetry: boolean;
 }) {
-  const offer = usePairOffer(pair, open);
+  const offer = usePairOffer(pair, open, "open-agent");
   return <AgentInviteBody offer={offer} inlineRetry={inlineRetry} />;
 }
 

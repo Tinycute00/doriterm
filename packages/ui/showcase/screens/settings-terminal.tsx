@@ -1,16 +1,8 @@
 import { useState } from "react";
 import { FontFamilyList, NumberStepper, PaletteEditor, SegmentedControl, SettingRow } from "../../src/index.ts";
 import { Group } from "./settings-sections.tsx";
-import {
-  Header,
-  Mono,
-  Rows,
-  Swatch,
-  ThemePair,
-  Toggle,
-  terminalColors,
-  useFontStack,
-} from "./settings-terminal-parts.tsx";
+import { Header, Mono, Rows, Swatch, ThemePair, Toggle } from "./settings-terminal-parts.tsx";
+import { terminalColors, useFontStack } from "./terminal-preview-state.ts";
 
 export function TerminalSection() {
   const colors = terminalColors();
@@ -154,6 +146,11 @@ export function TerminalSection() {
           configKey="scrollback-limit"
           description="In bytes, per terminal."
           control={<Mono label="Scrollback" value="10000000" width="sm:w-32" />}
+        />
+        <SettingRow
+          title="Line loading limit"
+          description="Maximum scrollback lines loaded at once per batch when opening a terminal."
+          control={<Mono label="Line loading limit" value="2000" width="sm:w-32" />}
         />
         <SettingRow
           title="Copy on select"

@@ -1,4 +1,4 @@
-import { HcRpcError, type JsonValue } from "@doriface/protocol";
+import { HcRpcError, type JsonValue, parseJson } from "@doriface/protocol";
 import { EMPTY_VAULT, mergeVaults, parseVaultDoc, type VaultDoc } from "@doriface/vault";
 
 /** One machine's copy of the `doriface-vault` document: `on` is the machine's name, null for the connected core. */
@@ -14,7 +14,7 @@ export interface VaultSync {
   readonly failed: readonly { readonly on: string | null; readonly message: string }[];
 }
 
-const asJson = (doc: VaultDoc): JsonValue => JSON.parse(JSON.stringify(doc));
+const asJson = (doc: VaultDoc): JsonValue => parseJson(JSON.stringify(doc));
 /** JSON with object keys sorted, so two equal documents compare equal whatever order their keys were written in. */
 const canonical = (value: unknown): string =>
   JSON.stringify(value, (_key, item: unknown) =>

@@ -5,9 +5,6 @@ import { useEffect, useState } from "react";
 /** How much of a named file the card shows: enough to see what an edit or a plan touches, not a whole log. */
 const SHOWN_LINES = 400;
 
-/** A path the card can open: absolute, or relative to the agent's directory. `~` is the agent's shell's, not hc's. */
-export const canOpenFile = (path: string): boolean => path !== "" && !path.startsWith("~");
-
 /** The machine a terminal address lives on (`box/t3` is on `box`), for a file read there. */
 const machineOf = (address: string): string | undefined => {
   const slash = address.indexOf("/");

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ShowGate, type ShowTiming } from "./show-gate.ts";
 import { SPINNER_DELAY_MS } from "./spinner-delay.ts";
 
@@ -9,15 +9,14 @@ export const INDICATOR_TIMING: ShowTiming = { delayMs: SPINNER_DELAY_MS, minMs: 
 
 /** Whether a wait's indicator is on screen now, per {@link ShowGate}: true only past the delay, then held its minimum. */
 export function useShownAfter(active: boolean, timing: ShowTiming = INDICATOR_TIMING): boolean {
-  const [gate] = useState(() => ({ current: undefined as ShowGate | undefined }));
-  const [shown, setShown] = useState(false);
-  useEffect(() => {
-    const created = new ShowGate(timing, setShown);
-    gate.current = created;
-    return () => created.stop();
-  }, [gate, timing.delayMs, timing.minMs]);
-  useEffect(() => {
-    gate.current?.set(active);
-  }, [gate, active, timing.delayMs, timing.minMs]);
-  return shown;
+  const { delayMs, minMs } = timing;
+  // Visibility belongs to the gate that earned it. A changed timing starts with a fresh, hidden gate.
+  const [visible, setVisible] = useState<ShowGate | null>(null);
+  const gate = useMemo(() => {
+    const current = new ShowGate({ delayMs, minMs }, (shown) => setVisible(shown ? current : null));
+    return current;
+  }, [delayMs, minMs]);
+  useEffect(() => () => gate.stop(), [gate]);
+  useEffect(() => gate.set(active), [gate, active]);
+  return visible === gate;
 }

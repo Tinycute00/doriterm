@@ -414,3 +414,10 @@ export const MCP_CLIENTS: readonly SampleMcpClient[] = [
     paired: "Paired 11 Dec",
   },
 ];
+
+export const FORCED = [
+  { label: "default", force: undefined },
+  { label: "hover", force: "hover" },
+  { label: "pressed", force: "active" },
+  { label: "focus-visible", force: "focus" },
+] as const;

@@ -1,6 +1,6 @@
-import { useToastManager } from "@doriface/ui";
+import { useCommittedRef, useToastManager } from "@doriface/ui";
 import type { WTerm } from "@wterm/react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { terminalConfigStore } from "../ghostty/config-store.ts";
 import { rendererOptions } from "../ghostty/render-options.ts";
 import { sendBytes } from "../keys/actions.ts";
@@ -10,7 +10,7 @@ import { useActionHandler } from "../keys/dispatcher.ts";
 import { ClipboardWaits } from "./clipboard-waits.ts";
 import { heldSelection } from "./held-selection.ts";
 import { pasteClipboardImage } from "./paste-files.ts";
-import { scrollTerminal } from "./terminal-scroll.tsx";
+import { scrollTerminal } from "./terminal-scroll-store.ts";
 import type { TerminalInputPath } from "./use-terminal-input.ts";
 
 /** Select alls still being made, per terminal; Copy waits for its terminal's. */
@@ -38,8 +38,7 @@ export function useTerminalActions(
 ): void {
   const { typed: send, typedLater, typedLate, pasteFiles } = input;
   const toasts = useToastManager();
-  const latestToasts = useRef(toasts);
-  latestToasts.current = toasts;
+  const latestToasts = useCommittedRef(toasts);
   const [waits] = useState(() => new ClipboardWaits(() => latestToasts.current));
   useEffect(() => {
     if (!shown) waits.end();

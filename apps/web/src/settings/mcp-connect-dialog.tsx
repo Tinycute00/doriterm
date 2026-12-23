@@ -1,6 +1,7 @@
 import { Button, Dialog } from "@doriface/ui";
 import type { DesktopPairAnswer, PairOfferRequest } from "../desktop/pair-bridge.ts";
-import { AgentInvite, usePairOffer } from "./agent-invite.tsx";
+import { AgentInvite } from "./agent-invite.tsx";
+import { usePairOffer } from "./use-pair-offer.ts";
 
 export interface McpConnectDialogProps {
   readonly open: boolean;
@@ -15,7 +16,7 @@ export interface McpConnectDialogProps {
  * client is one more paired device.
  */
 export function McpConnectDialog({ open, onClose, pair }: McpConnectDialogProps) {
-  const offer = usePairOffer(pair, open);
+  const offer = usePairOffer(pair, open, "open-agent");
   const { view, again } = offer;
   const close = (): void => {
     onClose(view.kind === "paired");

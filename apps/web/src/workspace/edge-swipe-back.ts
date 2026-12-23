@@ -1,8 +1,9 @@
-import { reducedMotion, SPRING, springTiming } from "@doriface/ui";
-import { type RefObject, useEffect, useRef } from "react";
-import { SWIPED } from "./leave-motion.ts";
+import { reducedMotion, SPRING, springTiming, useCommittedRef } from "@doriface/ui";
+import { type RefObject, useEffect } from "react";
+import { SWIPED, SWIPE_EXIT } from "./leave-motion.ts";
 import { motionsOf } from "./motion-target.ts";
-import { PARALLAX, type PeekBack, usePeekBack } from "./push-stack.tsx";
+import { PARALLAX } from "./push-motion.ts";
+import { type PeekBack, usePeekBack } from "./peek-back.ts";
 
 /** How close to the screen's leading edge a swipe has to start, in CSS px (the system's own edge on iOS is ~20). */
 const EDGE = 20;
@@ -133,6 +134,7 @@ function settle(screen: HTMLElement, swipe: Swipe, velocity: number, back: () =>
   moves.play(
     screen.animate([{ transform: `translateX(${x}px)` }, { transform: `translateX(${width}px)` }], {
       ...timing,
+      id: SWIPE_EXIT,
       fill: "forwards",
     }),
   );
@@ -150,11 +152,8 @@ function settle(screen: HTMLElement, swipe: Swipe, velocity: number, back: () =>
  * settles without travel.
  */
 export function useEdgeSwipeBack(of: HTMLElement | null | RefObject<HTMLElement | null>, back: () => void): void {
-  const latest = useRef(back);
-  latest.current = back;
-  const peekBack = usePeekBack();
-  const peek = useRef(peekBack);
-  peek.current = peekBack;
+  const latest = useCommittedRef(back);
+  const peek = useCommittedRef(usePeekBack());
   useEffect(() => {
     const screen = of === null || of instanceof HTMLElement ? of : of.current;
     if (screen === null || !matchMedia("(pointer: coarse)").matches) return;
@@ -241,5 +240,5 @@ export function useEdgeSwipeBack(of: HTMLElement | null | RefObject<HTMLElement 
       screen.removeEventListener("touchcancel", end, { capture: true });
       view.removeEventListener("popstate", onPopState);
     };
-  }, [of]);
+  }, [of, latest, peek]);
 }

@@ -45,15 +45,17 @@ export function settledPanes(
   terminals: readonly Pick<Terminal, "address" | "state" | "created_ms">[],
   now: number,
 ): { readonly settled: Set<string>; readonly wake: number | undefined } {
-  const young = terminals.filter((terminal) => terminal.state !== "live" && graceLeft(terminal.created_ms, now) > 0);
-  return {
-    settled: new Set(
-      terminals.flatMap((terminal) =>
-        terminal.state === "live" || young.includes(terminal) ? [terminal.address] : [],
-      ),
-    ),
-    wake: young.length === 0 ? undefined : Math.min(...young.map((terminal) => terminal.created_ms + JUST_BORN_MS)),
-  };
+  const settled = new Set<string>();
+  let wake: number | undefined;
+  for (const terminal of terminals) {
+    if (terminal.state !== "live") {
+      const until = terminal.created_ms + JUST_BORN_MS;
+      if (until <= now) continue;
+      if (wake === undefined || until < wake) wake = until;
+    }
+    settled.add(terminal.address);
+  }
+  return { settled, wake };
 }
 
 /**

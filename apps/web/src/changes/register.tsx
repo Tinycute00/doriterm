@@ -17,10 +17,16 @@ function tabContext(ctx: InspectorContext): ChangesTabContext {
   };
 }
 
+/** A pending draft belongs to one space and folder. Switching either retires the old editor and its timer. */
+function renderChanges(ctx: InspectorContext, Surface: typeof ChangesInspector) {
+  const tab = tabContext(ctx);
+  return <Surface key={JSON.stringify([ctx.address, tab.folder])} {...tab} />;
+}
+
 export const registerChangesTab = (): void =>
   registerInspectorTab({
     id: "changes",
     label: "Changes",
-    render: (ctx) => <ChangesInspector {...tabContext(ctx)} />,
-    phone: (ctx) => <ChangesPhone {...tabContext(ctx)} />,
+    render: (ctx) => renderChanges(ctx, ChangesInspector),
+    phone: (ctx) => renderChanges(ctx, ChangesPhone),
   });

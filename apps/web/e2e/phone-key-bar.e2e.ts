@@ -171,7 +171,7 @@ test("the D-pad toggle opens the 3x3 pad in a bubble over its key", async ({ pag
   const pad = page.getByRole("group", { name: "Arrow keys", exact: true });
   await expect(pad).toBeVisible();
   const order = await pad
-    .locator(":scope > :not([data-slot=pad-tail])")
+    .locator(":scope > :not([data-slot=pad-tail]):not([data-slot=pad-handle])")
     .evaluateAll((cells) => cells.map((cell) => cell.getAttribute("aria-label") ?? ""));
   expect(order).toEqual([
     "Delete",
@@ -184,7 +184,8 @@ test("the D-pad toggle opens the 3x3 pad in a bubble over its key", async ({ pag
     "Down arrow",
     "",
   ]);
-  expect(await names(pad)).toEqual(PAD_KEYS);
+  // The pad's keys, then its grabber and padlock above them (#2616).
+  expect(await names(pad)).toEqual([...PAD_KEYS, "Move arrow keys", "Lock arrow keys in place"]);
   await expect(pad.locator('[data-slot="pad-tail"]')).toHaveCount(1);
   const [padBox, toggleBox, up, left, down, right] = await Promise.all([
     pad.boundingBox(),

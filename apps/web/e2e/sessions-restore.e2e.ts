@@ -1,5 +1,8 @@
 // Design screen 7: after a machine's core restarts, Sessions lists the terminals that stopped there and restores them.
 // A shell re-runs; any other command is typed at the new prompt and not run (contract open question 3).
+import type { Page } from "@playwright/test";
+import { routeHcSocket } from "./hc-socket.ts";
+import { holdRunAnswer } from "./run-answer.ts";
 import { isJsonObject } from "@doriface/protocol";
 import { startShell } from "./agents.ts";
 import { expect, test } from "./fixtures.ts";
@@ -29,17 +32,16 @@ function livePrograms(): readonly string[] {
   );
 }
 
-test("a restart's stopped terminals are listed and restored; a non-shell command is typed, never run", async ({
-  page,
-}) => {
+async function stoppedSessions(page: Page) {
   test.setTimeout(OFFLINE_TEST_TIMEOUT_MS);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   await expect(machineRow(page)).toContainText("connected", { timeout: 30_000 });
   startShell("machine", "restore-shell");
   startCommand("restore-sleep", ["sleep", "600"]);
-  // Neither is an agent, so the Agents list shows neither (#3408): the machine's core says both run.
-  await expect.poll(livePrograms, { timeout: 15_000 }).toEqual(expect.arrayContaining(["env", "sleep"]));
+  startShell("machine", "restore-last");
+  // None is an agent, so the machine core confirms all three are running (#3408).
+  await expect.poll(() => livePrograms().toSorted(), { timeout: 15_000 }).toEqual(["env", "env", "sleep"]);
 
   switchTo("off");
   reconnect();
@@ -54,9 +56,39 @@ test("a restart's stopped terminals are listed and restored; a non-shell command
   await expect(sessions).toContainText(`${MACHINE_NAME} restarted`, { timeout: 15_000 });
   await expect(sessions).toContainText("sleep 600");
   await expect(sessions).toContainText("typed at the prompt, not run");
+  return sessions;
+}
 
+test("a restart's stopped terminals are listed and restored; a non-shell command is typed, never run", async ({
+  page,
+}) => {
+  const sessions = await stoppedSessions(page);
   await sessions.getByRole("button", { name: /^Restore all/ }).click();
   await expect(page.getByText("Nothing to restore")).toBeVisible({ timeout: 15_000 });
+  await expect.poll(() => livePrograms().length).toBe(3);
   // The deploy-shaped command came back as a shell with the command typed, so no live program is that command.
+  expect(livePrograms()).not.toContain("sleep");
+});
+
+test("a failed second restore offers only unstarted sessions for retry", async ({ page }) => {
+  const link = await routeHcSocket(page);
+  const sessions = await stoppedSessions(page);
+  const available = sessions.getByRole("button", { name: "Restore", exact: true });
+  await expect(available).toHaveCount(3);
+  const runs = () => link.sent().filter((frame) => frame.includes('"method":"terminal.run"')).length;
+  const before = runs();
+  const releaseFirst = holdRunAnswer(link);
+  await sessions.getByRole("button", { name: /^Restore all/ }).click();
+  await expect.poll(runs).toBe(before + 1);
+  const rejectSecond = link.hold("terminal.run");
+  releaseFirst();
+  await expect.poll(runs).toBe(before + 2);
+  rejectSecond(true);
+  await expect(page.getByText("Restore stopped")).toBeVisible();
+  await expect(available).toHaveCount(2);
+  await sessions.getByRole("button", { name: /^Restore all/ }).click();
+  await expect(page.getByText("Nothing to restore")).toBeVisible();
+  await expect.poll(() => livePrograms().length).toBe(3);
+  expect(runs()).toBe(before + 4);
   expect(livePrograms()).not.toContain("sleep");
 });

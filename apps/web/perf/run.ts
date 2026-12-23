@@ -16,8 +16,8 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { buildRef } from "./build-ref.ts";
 import { renderAttribution } from "./attribution.ts";
-import { compareRuns, type Gates, renderRuns, renderVerdict } from "./compare.ts";
-import type { ScenarioRun } from "./measure.ts";
+import { compareRuns, renderRuns, renderVerdict } from "./compare.ts";
+import { budgetInput, runInput } from "./report-input.ts";
 
 const { values } = parseArgs({
   args: Bun.argv.slice(2),
@@ -57,11 +57,8 @@ if (values.compare !== undefined && !labels.includes(values.compare))
   throw new Error(`--compare ${values.compare} names no build (builds: ${labels.join(", ")})`);
 
 mkdirSync(out, { recursive: true });
-const builds: { label: string; dist: string }[] = [];
-for (const [label, ref] of refs) {
-  // oxlint-disable-next-line no-await-in-loop -- one build at a time: two would share the box
-  builds.push({ label, dist: await buildRef(label, ref, out) });
-}
+// Array.fromAsync awaits each build before starting the next, keeping the machine exclusive.
+const builds = await Array.fromAsync(refs, async ([label, ref]) => ({ label, dist: await buildRef(label, ref, out) }));
 for (const [label, dist] of prebuilt) builds.push({ label, dist: resolve(dist) });
 
 const runsDir = join(out, "runs");
@@ -69,37 +66,36 @@ rmSync(runsDir, { recursive: true, force: true });
 mkdirSync(runsDir, { recursive: true });
 // A failed round is reported at the end instead of ending the run: its scenarios that did finish still count, and the
 // other rounds are not thrown away. Any failure still makes the run exit 1.
-const failures: string[] = [];
-for (let round = 0; round < rounds; round += 1) {
-  const order = round % 2 === 0 ? builds : builds.toReversed();
-  for (const build of order) {
-    console.log(`perf: round ${round + 1}/${rounds}, ${build.label}`);
-    const grep = values.grep === undefined ? [] : ["--grep", values.grep];
-    const projects = values.project.flatMap((project) => ["--project", project]);
-    // oxlint-disable-next-line no-await-in-loop -- runs are sequential: two at once would share the machine
-    const code = await Bun.spawn(
-      ["bunx", "playwright", "test", "-c", "perf/playwright.config.ts", ...projects, ...grep],
-      {
-        cwd: WEB,
-        env: {
-          ...process.env,
-          PERF_BUILD: build.label,
-          PERF_ROUND: String(round),
-          PERF_OUT: runsDir,
-          PERF_WEB_DIST: build.dist,
-          PERF_PLAYWRIGHT_DIR: join(out, "playwright", `${round}-${build.label}`),
-        },
-        stdio: ["inherit", "inherit", "inherit"],
+const schedule = Array.from({ length: rounds }, (_, round) =>
+  (round % 2 === 0 ? builds : builds.toReversed()).map((build) => ({ round, build })),
+).flat();
+const grep = values.grep === undefined ? [] : ["--grep", values.grep];
+const projects = values.project.flatMap((project) => ["--project", project]);
+const results = await Array.fromAsync(schedule, async ({ build, round }) => {
+  console.log(`perf: round ${round + 1}/${rounds}, ${build.label}`);
+  const code = await Bun.spawn(
+    ["bunx", "playwright", "test", "-c", "perf/playwright.config.ts", ...projects, ...grep],
+    {
+      cwd: WEB,
+      env: {
+        ...process.env,
+        PERF_BUILD: build.label,
+        PERF_ROUND: String(round),
+        PERF_OUT: runsDir,
+        PERF_WEB_DIST: build.dist,
+        PERF_PLAYWRIGHT_DIR: join(out, "playwright", `${round}-${build.label}`),
       },
-    ).exited;
-    if (code !== 0) failures.push(`${build.label} round ${round + 1} (exit ${code})`);
-  }
-}
+      stdio: ["inherit", "inherit", "inherit"],
+    },
+  ).exited;
+  return code === 0 ? null : `${build.label} round ${round + 1} (exit ${code})`;
+});
+const failures = results.filter((failure) => failure !== null);
 
 const runs = readdirSync(runsDir)
   .filter((name) => name.endsWith(".json"))
   .toSorted()
-  .map((name) => JSON.parse(readFileSync(join(runsDir, name), "utf8")) as ScenarioRun);
+  .map((name) => runInput.parse(JSON.parse(readFileSync(join(runsDir, name), "utf8"))));
 // The runs are on disk before any comparison, so a comparison that cannot be made never loses them.
 writeFileSync(join(out, "perf.json"), `${JSON.stringify(runs, null, 2)}\n`);
 const sections = [
@@ -108,7 +104,7 @@ const sections = [
 ];
 let regressed = false;
 if (values.compare !== undefined) {
-  const { gates = {} } = JSON.parse(readFileSync(values.budgets, "utf8")) as { gates?: Gates };
+  const { gates = {} } = budgetInput.parse(JSON.parse(readFileSync(values.budgets, "utf8")));
   const baseline = runs.filter((run) => run.build === values.compare);
   for (const label of new Set(runs.map((run) => run.build).filter((build) => build !== values.compare))) {
     const verdict = compareRuns(

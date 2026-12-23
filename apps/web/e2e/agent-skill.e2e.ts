@@ -9,6 +9,7 @@ import { expect, test } from "./fixtures.ts";
 import { E2E_HOST_ENV } from "./config.ts";
 import { MACHINE_ENV, MACHINE_NAME } from "./machine.ts";
 import { skillOnHost } from "./agent-skill-host.ts";
+import { routeHcSocket } from "./hc-socket.ts";
 import { STATE_BOUND_MS } from "./machine-switch.ts";
 
 const THIS_COMPUTER = "studio";
@@ -58,6 +59,26 @@ async function installOn(page: Page, name: string, slug: string, savedFile: stri
 
 test.describe("Settings, agent skill", () => {
   test.use({ viewport: WIDTHS[0], colorScheme: "light" });
+
+  test("a late read cannot restore Install after the host reports the installed skill", async ({ page }) => {
+    await skillOnHost(E2E_HOST_ENV, "uninstall");
+    const socket = await routeHcSocket(page);
+    const pending = Promise.withResolvers<void>();
+    const release = socket.holdFromHost((frame) => {
+      if (!frame.includes('"skill":') || !frame.includes('"state":"missing"')) return false;
+      pending.resolve();
+      return true;
+    });
+    const row = await rowOf(page, THIS_COMPUTER);
+    await pending.promise;
+    await skillOnHost(E2E_HOST_ENV, "install");
+    await expect(row).toContainText(/Agent skill installed v\S+/, { timeout: INSTALL_BOUND_MS });
+    release();
+    await page.evaluate(
+      () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+    );
+    await expect(row.getByRole("button", { name: /agent skill/ })).toHaveCount(0);
+  });
 
   test("this computer's row offers Install and then names the installed version", async ({ page }) => {
     test.setTimeout(INSTALL_BOUND_MS * 2);

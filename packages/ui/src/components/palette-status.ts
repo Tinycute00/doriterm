@@ -1,5 +1,5 @@
 import type { Command } from "./command-palette.tsx";
-import { STATUS_ORDER, type AgentStatus } from "./status.tsx";
+import { STATUS_ORDER, type AgentStatus } from "./agent-status.ts";
 
 /**
  * Most urgent first, in STATUS_ORDER as the sidebar's sections are. An offline machine's agents (`unknown`) get no

@@ -18,7 +18,7 @@ describe("a skill status across host versions", () => {
       dirs,
       skills: [
         { name: "doriterm", bundled: "0.1.37", dirs },
-        { name: "doriterm-ultimate", bundled: "0.1.37", dirs: [{ dir: "~/.agents/skills", state: "missing" }] },
+        { name: "extra", bundled: "0.1.37", dirs: [{ dir: "~/.agents/skills", state: "missing" }] },
       ],
       update: {
         id: "u1",
@@ -30,7 +30,7 @@ describe("a skill status across host versions", () => {
     });
 
     expect(status?.dirs).toEqual(dirs);
-    expect(status?.skills?.map((skill) => skill.name)).toEqual(["doriterm", "doriterm-ultimate"]);
+    expect(status?.skills?.map((skill) => skill.name)).toEqual(["doriterm", "extra"]);
     expect(status?.update?.kept).toEqual([{ skill: "doriterm", dir: "~/.agents/skills", kept: "edited" }]);
   });
 

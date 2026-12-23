@@ -1,9 +1,8 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { act, createElement } from "react";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { act, createElement, useCallback } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { keepScroll, type KeptScroller, useKeptScroll } from "./kept-scroll.ts";
-
-function NoFrame() {}
 
 class FakeScroller extends EventTarget implements KeptScroller {
   scrollTop = 0;
@@ -11,43 +10,6 @@ class FakeScroller extends EventTarget implements KeptScroller {
     this.scrollTop = top;
     this.dispatchEvent(new Event("scroll"));
   }
-}
-
-class TrackedViewport extends EventTarget {
-  #scrollTop: number;
-  reads = 0;
-  readonly writes: number[] = [];
-  constructor(initial = 0) {
-    super();
-    this.#scrollTop = initial;
-  }
-  get scrollTop(): number {
-    this.reads += 1;
-    return this.#scrollTop;
-  }
-  set scrollTop(value: number) {
-    this.writes.push(value);
-    this.#scrollTop = value;
-  }
-  scrollTo(top: number): void {
-    this.#scrollTop = top;
-    this.dispatchEvent(new Event("scroll"));
-  }
-}
-
-function Harness({
-  screenKey,
-  ready,
-  store,
-  onRef,
-}: {
-  readonly screenKey: string;
-  readonly ready: boolean;
-  readonly store: Map<string, number>;
-  readonly onRef: (setter: (element: HTMLDivElement | null) => void) => void;
-}) {
-  onRef(useKeptScroll(screenKey, ready, store));
-  return null;
 }
 
 test("a scroll is kept under the key in view at that scroll, not the one the listener started with (#1563)", () => {
@@ -74,136 +36,116 @@ test("a detached scroller keeps nothing more", () => {
   expect(store.get("agents")).toBe(10);
 });
 
-describe("useKeptScroll", () => {
-  const view = { HTMLIFrameElement: NoFrame, document: { activeElement: null } };
-  const container = {
-    nodeType: 1,
-    nodeName: "DIV",
-    tagName: "DIV",
-    namespaceURI: "http://www.w3.org/1999/xhtml",
-    addEventListener() {},
-    removeEventListener() {},
-    ownerDocument: { addEventListener() {}, removeEventListener() {}, defaultView: view },
-  } as unknown as Element;
+interface Offsets {
+  readonly writes: number[];
+  reads: number;
+}
 
+interface ViewportProps {
+  readonly screenKey: string;
+  readonly ready: boolean;
+  readonly store: Map<string, number>;
+  readonly offsets: Offsets;
+}
+
+function Viewport({ screenKey, ready, store, offsets }: ViewportProps) {
+  const attach = useKeptScroll(screenKey, ready, store);
+  const ref = useCallback(
+    (element: HTMLDivElement | null) => {
+      if (element !== null) {
+        let top = 0;
+        Object.defineProperty(element, "scrollTop", {
+          get() {
+            offsets.reads++;
+            return top;
+          },
+          set(value: number) {
+            offsets.writes.push(value);
+            top = value;
+          },
+        });
+      }
+      attach(element);
+    },
+    [attach, offsets],
+  );
+  return createElement("div", { ref });
+}
+
+describe("useKeptScroll", () => {
   let root: Root;
+  let container: HTMLDivElement;
+  let store: Map<string, number>;
+  let offsets: Offsets;
+
+  beforeAll(() => {
+    GlobalRegistrator.register();
+    Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+  });
+  afterAll(async () => {
+    Reflect.deleteProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT");
+    await GlobalRegistrator.unregister();
+  });
 
   beforeEach(() => {
-    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, window: view, document: view.document });
+    container = document.createElement("div");
     root = createRoot(container);
+    store = new Map();
+    offsets = { writes: [], reads: 0 };
   });
 
   afterEach(async () => {
-    try {
-      await act(async () => root.unmount());
-    } finally {
-      for (const prop of ["IS_REACT_ACT_ENVIRONMENT", "window", "document"]) Reflect.deleteProperty(globalThis, prop);
-    }
+    await act(async () => root.unmount());
   });
 
-  test("skips redundant scrollTop = 0 when mounting a fresh viewport at 0, yet restores non-zero offsets", async () => {
-    const store = new Map<string, number>();
-    let setViewport: ((element: HTMLDivElement | null) => void) | null = null;
-    await act(async () => {
-      root.render(
-        createElement(Harness, {
-          screenKey: "agents",
-          ready: true,
-          store,
-          onRef: (setter) => {
-            setViewport = setter;
-          },
-        }),
-      );
-    });
-    const fresh = new TrackedViewport(0);
-    await act(async () => {
-      setViewport?.(fresh as unknown as HTMLDivElement);
-    });
-    expect(fresh.reads).toBe(0);
-    expect(fresh.writes).toEqual([]);
+  async function render(screenKey: string, ready = true, key = "viewport") {
+    await act(async () => root.render(createElement(Viewport, { screenKey, ready, store, offsets, key })));
+    const viewport = container.querySelector("div");
+    if (!viewport) throw new Error("viewport missing");
+    return viewport;
+  }
 
-    fresh.scrollTo(240);
+  test("a fresh viewport at zero skips layout access and a remount restores the stored offset", async () => {
+    const fresh = await render("agents");
+    expect(offsets.reads).toBe(0);
+    expect(offsets.writes).toEqual([]);
+    fresh.scrollTop = 240;
+    fresh.dispatchEvent(new Event("scroll"));
     expect(store.get("agents")).toBe(240);
 
-    const returning = new TrackedViewport(0);
-    await act(async () => {
-      setViewport?.(returning as unknown as HTMLDivElement);
-    });
-    expect(returning.writes).toEqual([240]);
+    offsets = { reads: 0, writes: [] };
+    const returning = await render("agents", true, "returning");
+    expect(offsets.writes).toEqual([240]);
     expect(returning.scrollTop).toBe(240);
   });
 
-  test("restores scrollTop = 0 when key changes on an already-scrolled reused viewport (#1563)", async () => {
-    const store = new Map<string, number>();
-    let setViewport: ((element: HTMLDivElement | null) => void) | null = null;
-    const renderKey = (screenKey: string, ready = true) =>
-      act(async () => {
-        root.render(
-          createElement(Harness, {
-            screenKey,
-            ready,
-            store,
-            onRef: (setter) => {
-              setViewport = setter;
-            },
-          }),
-        );
-      });
-
-    await renderKey("agents");
-    const reused = new TrackedViewport(0);
-    await act(async () => {
-      setViewport?.(reused as unknown as HTMLDivElement);
-    });
-    expect(reused.writes).toEqual([]);
-
-    reused.scrollTo(320);
+  test("a reused viewport resets for a new screen and restores the previous one on return (#1563)", async () => {
+    const reused = await render("agents");
+    expect(offsets.writes).toEqual([]);
+    reused.scrollTop = 320;
+    reused.dispatchEvent(new Event("scroll"));
     expect(store.get("agents")).toBe(320);
+    offsets.writes.length = 0;
 
-    await renderKey("spaces");
-    expect(reused.writes).toEqual([0]);
+    expect(await render("spaces")).toBe(reused);
+    expect(offsets.writes).toEqual([0]);
     expect(reused.scrollTop).toBe(0);
-
-    await renderKey("agents");
-    expect(reused.writes).toEqual([0, 320]);
+    await render("agents");
+    expect(offsets.writes).toEqual([0, 320]);
     expect(reused.scrollTop).toBe(320);
   });
 
-  test("waits for ready before restoring non-zero offset and avoids scrollTop access for new un-scrolled keys", async () => {
-    const store = new Map<string, number>([["space:a", 180]]);
-    let setViewport: ((element: HTMLDivElement | null) => void) | null = null;
-    const render = (screenKey: string, ready: boolean) =>
-      act(async () => {
-        root.render(
-          createElement(Harness, {
-            screenKey,
-            ready,
-            store,
-            onRef: (setter) => {
-              setViewport = setter;
-            },
-          }),
-        );
-      });
-
+  test("restoration waits for readiness and a fresh unscrolled screen skips layout access", async () => {
+    store.set("space:a", 180);
     await render("space:a", false);
-    const vp1 = new TrackedViewport(0);
-    await act(async () => {
-      setViewport?.(vp1 as unknown as HTMLDivElement);
-    });
-    expect(vp1.reads).toBe(0);
-    expect(vp1.writes).toEqual([]);
+    expect(offsets.reads).toBe(0);
+    expect(offsets.writes).toEqual([]);
+    await render("space:a");
+    expect(offsets.writes).toEqual([180]);
 
-    await render("space:a", true);
-    expect(vp1.writes).toEqual([180]);
-
-    const freshSpace = new TrackedViewport(0);
-    await render("space:b", true);
-    await act(async () => {
-      setViewport?.(freshSpace as unknown as HTMLDivElement);
-    });
-    expect(freshSpace.reads).toBe(0);
-    expect(freshSpace.writes).toEqual([]);
+    offsets = { reads: 0, writes: [] };
+    await render("space:b", true, "fresh");
+    expect(offsets.reads).toBe(0);
+    expect(offsets.writes).toEqual([]);
   });
 });

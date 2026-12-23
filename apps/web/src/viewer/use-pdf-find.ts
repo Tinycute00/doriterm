@@ -32,8 +32,13 @@ export function usePdfFind(doc: PDFDocumentProxy | null, goTo: (page: number) =>
   useEffect(() => {
     if (finding) input.current?.focus();
   }, [finding]);
-  const [query, setQuery] = useState("");
+  const [query, updateQuery] = useState("");
   const [current, setCurrent] = useState(0);
+  const setQuery = (value: string) => {
+    if (value === query) return;
+    updateQuery(value);
+    setCurrent(0);
+  };
   const [texts, setTexts] = useState<readonly string[]>([]);
   useEffect(() => {
     if (doc === null || !finding || texts.length > 0) return;
@@ -55,11 +60,6 @@ export function usePdfFind(doc: PDFDocumentProxy | null, goTo: (page: number) =>
     const match = matches[next];
     if (match !== undefined) goTo(match.page);
   };
-  useEffect(() => {
-    setCurrent(0);
-    const first = matches[0];
-    if (first !== undefined) goTo(first.page);
-  }, [matches]);
   const byPage = useMemo(() => {
     const pages = new Map<number, PageMatch[]>();
     if (!finding) return pages;

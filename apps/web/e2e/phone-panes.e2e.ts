@@ -111,3 +111,28 @@ test("past two panes the split shows the focused one and the one before it, and 
   await expect(half(page, b)).toBeVisible();
   await expect(half(page, a)).toHaveCount(0);
 });
+
+test("a cancelled divider drag restores the phone split and a released drag persists", async ({ page }) => {
+  await openSplit(page, ["resize-top", "resize-bottom"]);
+  const divider = page.getByRole("separator", { name: "Resize the split" });
+  await expect(divider).toHaveAttribute("aria-valuenow", "55");
+  await atRest(page);
+
+  async function drag() {
+    const rect = await divider.boundingBox();
+    if (!rect) throw new Error("split divider missing");
+    const x = rect.x + rect.width / 2;
+    await page.mouse.move(x, rect.y + rect.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(x, rect.y - 250);
+    await expect(divider).toHaveAttribute("aria-valuenow", "30");
+  }
+  await drag();
+  await divider.dispatchEvent("pointercancel", { pointerId: 1 });
+  await page.mouse.up();
+  await expect(divider).toHaveAttribute("aria-valuenow", "55");
+  await drag();
+  await page.mouse.up();
+  await page.reload();
+  await expect(divider).toHaveAttribute("aria-valuenow", "30");
+});

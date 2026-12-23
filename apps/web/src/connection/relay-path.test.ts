@@ -152,15 +152,24 @@ describe("the web relay path against a real doriface-host", () => {
     const remembered = saved[0];
     if (remembered === undefined) throw new Error("the link pairing saved nothing");
     const open = spyOn(HcConnection, "open");
+    // The host also opens core connections in this process. Each web path forwards its caller's signal to hello.
+    const local = new AbortController();
+    const remote = new AbortController();
     try {
-      const loopback = await connect({ ...DEFAULT_SETTINGS, mode: "loopback", loopbackUrl: host.url, token: TOKEN });
+      const loopback = await connect(
+        { ...DEFAULT_SETTINGS, mode: "loopback", loopbackUrl: host.url, token: TOKEN },
+        local.signal,
+      );
       loopback.connection.close();
-      const relayed = await connect({ ...DEFAULT_SETTINGS, mode: "relay", ...remembered }, undefined, deps);
+      const relayed = await connect({ ...DEFAULT_SETTINGS, mode: "relay", ...remembered }, remote.signal, deps);
       relayed.connection.close();
       expect([loopback.path, relayed.path]).toEqual(["loopback", "relay"]);
-      // A core that answers its hello late is held to the same deadline whichever way the page reached it.
-      const budgets = open.mock.calls.map(([, options]) => options?.handshakeTimeoutMs ?? DEFAULT_HANDSHAKE_TIMEOUT_MS);
-      expect(budgets).toEqual([DEFAULT_HANDSHAKE_TIMEOUT_MS, DEFAULT_HANDSHAKE_TIMEOUT_MS]);
+      for (const { signal } of [local, remote]) {
+        const budgets = open.mock.calls.flatMap(([, options]) =>
+          options?.signal === signal ? [options.handshakeTimeoutMs ?? DEFAULT_HANDSHAKE_TIMEOUT_MS] : [],
+        );
+        expect(budgets).toEqual([DEFAULT_HANDSHAKE_TIMEOUT_MS]);
+      }
     } finally {
       open.mockRestore();
     }

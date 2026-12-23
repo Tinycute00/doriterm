@@ -16,6 +16,7 @@ export const resizesIn = (frames: readonly Buffer[]): number =>
 
 export interface FrameSample {
   readonly sliding: boolean;
+  readonly grid: string | null;
   readonly vert: readonly [number | null, number | null, number | null, number | null];
   readonly held: readonly [number | null, number | null];
   readonly toggleZ: number;
@@ -24,9 +25,29 @@ export interface FrameSample {
   readonly visibleBrandLeft: number | null;
 }
 
+interface SlideSamples {
+  readonly frames: readonly FrameSample[];
+  readonly resizes: readonly string[];
+}
+
 export const startFrameSampler = (page: Page): Promise<void> =>
-  page.evaluate(() => {
+  page.evaluate((resize) => {
     const samples: FrameSample[] = [];
+    const resizes: string[] = [];
+    // The driver can resume after settle. Read the slide flag at send time, before the socket route sees the frame.
+    const send = WebSocket.prototype.send;
+    WebSocket.prototype.send = function (this: WebSocket, data) {
+      if (data instanceof Uint8Array) {
+        const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+        for (let at = 0; at + 9 <= data.byteLength; at += 9 + view.getUint32(at + 5, true)) {
+          if (data[at + 4] === resize) {
+            const sliding = document.querySelector("[data-sidebar-sliding]") !== null;
+            resizes.push(sliding ? "sliding" : samples.some((frame) => frame.sliding) ? "settled" : "before");
+          }
+        }
+      }
+      send.call(this, data);
+    };
     let active = true;
     const tick = (): void => {
       const term = document.querySelector<HTMLElement>('[data-focused="true"] [data-terminal]');
@@ -52,8 +73,11 @@ export const startFrameSampler = (page: Page): Promise<void> =>
       const tabb = tabBar?.getBoundingClientRect() ?? null;
       const rawToggleZ = toggleWrap === null ? 0 : Number.parseInt(getComputedStyle(toggleWrap).zIndex, 10);
       const rawGhostZ = ghost === null ? null : Number.parseInt(getComputedStyle(ghost).zIndex, 10);
+      const sliding = shell?.hasAttribute("data-sidebar-sliding") === true;
+      const rows = sliding ? term?.querySelectorAll(".term-row:not(.term-scrollback-row)") : undefined;
       samples.push({
-        sliding: shell?.hasAttribute("data-sidebar-sliding") === true,
+        sliding,
+        grid: rows === undefined ? null : `${rows.length} ${rows[rows.length - 1]?.textContent?.length ?? 0}`,
         vert: [
           tb === null ? null : Math.round(tb.y * 10) / 10,
           tb === null ? null : Math.round(tb.height * 10) / 10,
@@ -71,12 +95,25 @@ export const startFrameSampler = (page: Page): Promise<void> =>
     requestAnimationFrame(tick);
     Reflect.set(window, "__stopHigSampler", () => {
       active = false;
-      return samples;
+      WebSocket.prototype.send = send;
+      return { frames: samples, resizes };
     });
-  });
+  }, FrameKind.Resize);
 
-export const stopFrameSampler = (page: Page): Promise<readonly FrameSample[]> =>
-  page.evaluate(() => (Reflect.get(window, "__stopHigSampler") as (() => FrameSample[]) | undefined)?.() ?? []);
+export async function stopFrameSampler(
+  page: Page,
+  phase: "hide" | "show" | "first-show",
+  grid: string,
+): Promise<readonly FrameSample[]> {
+  const { frames, resizes } = await page.evaluate(() =>
+    (Reflect.get(window, "__stopHigSampler") as () => SlideSamples)(),
+  );
+  const moving = frames.filter((frame) => frame.sliding);
+  expect(moving.length, `observed mid-${phase} frames`).toBeGreaterThan(0);
+  for (const sample of moving) expect(sample.grid, `0 cols/rows change mid-${phase}`).toBe(grid);
+  expect(resizes, `0 host RESIZE frames mid-${phase}, one at rest`).toEqual(["settled"]);
+  return frames;
+}
 
 export const termRect = (page: Page) =>
   page.evaluate(() => {

@@ -6,6 +6,8 @@ import { restorePlan } from "./restore-plan.ts";
 
 export interface RestoreDeps {
   readonly run: (params: TerminalRunParams) => Promise<Terminal>;
+  /** A started terminal must not be started again, even when placing its pane fails. */
+  readonly onStarted?: (stopped: string) => void;
   readonly editLayout: (machine: string | undefined, edit: (doc: JsonObject) => JsonObject | null) => Promise<unknown>;
   readonly typeWhenShown: (address: string, text: string) => void;
 }
@@ -19,6 +21,7 @@ export interface Restored {
 export async function restoreOne(row: Restorable, deps: RestoreDeps): Promise<Restored> {
   const plan = restorePlan(row);
   const started = await deps.run(plan.run);
+  deps.onStarted?.(row.address);
   let placed = false;
   await deps.editLayout(row.machine, (doc) => {
     const next = restoreInPlace(doc, localOf(row.address), localOf(started.address));
@@ -30,8 +33,13 @@ export async function restoreOne(row: Restorable, deps: RestoreDeps): Promise<Re
 }
 
 export function restoreAll(rows: readonly Restorable[], deps: RestoreDeps): Promise<readonly Restored[]> {
-  return rows.reduce<Promise<readonly Restored[]>>(
-    async (done, row) => [...(await done), await restoreOne(row, deps)],
+  // Each placement reads the layout left by the preceding placement.
+  return rows.reduce<Promise<Restored[]>>(
+    (pending, row) =>
+      pending.then(async (done) => {
+        done.push(await restoreOne(row, deps));
+        return done;
+      }),
     Promise.resolve([]),
   );
 }

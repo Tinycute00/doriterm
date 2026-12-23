@@ -24,7 +24,8 @@ export const rowDetail = (name: string, terminal: Session): string =>
  * finished while a sibling is still live, and the tab is then still listed, under the sibling's address.
  */
 export function nextAfterClosing(tabs: readonly (readonly string[])[], closing: readonly string[]): string | null {
-  const at = tabs.findIndex((panes) => panes.some((address) => closing.includes(address)));
+  const leaving = new Set(closing);
+  const at = tabs.findIndex((panes) => panes.some((address) => leaving.has(address)));
   if (at === -1) return null;
   const kept = tabs.filter((_, index) => index !== at);
   return (kept[at] ?? kept.at(-1))?.[0] ?? null;

@@ -33,7 +33,7 @@ export function phoneView(phone: PhoneNavigation): string {
 function snapshot(place: Place | null, trigger: Element | null): TransitionSource {
   const element =
     trigger ??
-    document.activeElement?.closest('[role="dialog"],[data-focused="true"]') ??
+    document.activeElement?.closest('dialog[open][aria-modal="true"],[role="dialog"],[data-focused="true"]') ??
     document.querySelector('[data-push-layer="current"],[data-keyboard-mode]');
   const parent = enclosingSource(element) ?? place;
   return {

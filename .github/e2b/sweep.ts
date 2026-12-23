@@ -3,12 +3,13 @@
 // for anything a dispatcher that died could not remove (sweepStale). A sandbox also carries E2B's own hard timeout, so
 // even a missed sweep never runs past it. Each sweep reads the prefix back and prints what is left.
 // Env: APP_ID and APP_PRIVATE_KEY (the doriterm-ci-e2b App), RUNNER_GROUP_ID, E2B_API_KEY.
+import { SANDBOX_MAX_MINUTES } from "./naming.ts";
 import { Sandbox, type SandboxInfo } from "e2b";
 import { appTokens } from "./app-token.ts";
 import { github, type GitHub, type Runner } from "./github.ts";
 import { REPO, runIdOfRunner, runnerPrefix } from "./naming.ts";
 
-export const HARD_TIMEOUT_MS = 60 * 60_000;
+export const HARD_TIMEOUT_MS = SANDBOX_MAX_MINUTES * 60_000;
 
 async function sandboxes(metadata: Record<string, string>): Promise<SandboxInfo[]> {
   const paginator = Sandbox.list({ query: { metadata, state: ["running", "paused"] } });

@@ -22,6 +22,8 @@ export interface ConnectionFacts {
   readonly sessionOpened?: (() => void) | undefined;
   /** Whether usage analytics is allowed; `subscribe` fires on each consent change. */
   readonly consent?: { readonly allowed: () => boolean; subscribe(listener: () => void): () => void } | undefined;
+  /** Relay dials that fell back from their remembered winner since last asked (`omo.relay_fallbacks`); asking resets it. */
+  readonly takeDialFallbacks?: (() => number) | undefined;
 }
 
 /**
@@ -68,7 +70,9 @@ export function observeConnectionTelemetry(
   const reconnected = (outcome: "success" | "failed", transport: string): void => {
     if (!outageSeen) return;
     const recoveryMs = disconnectedAt === null ? undefined : clampLatencyMs(nowMs() - disconnectedAt);
+    const fallbacks = facts.takeDialFallbacks?.();
     emit("omo.doriterm_session_reconnected", {
+      ...(fallbacks === undefined ? {} : { "omo.relay_fallbacks": Math.min(fallbacks, 1000) }),
       "omo.attempt_count": clampAttemptCount(reconnectAttempts),
       "omo.outcome": outcome,
       "omo.transport": transport,

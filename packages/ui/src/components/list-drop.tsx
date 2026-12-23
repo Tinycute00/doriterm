@@ -1,20 +1,4 @@
-import { cn } from "../lib/cn.ts";
-import { type ListDragState, type ListSettle, rowCaretTop, rowLandingTop, rowShiftOf } from "./list-drop-geometry.ts";
-
-const MOTION = "transition-[translate,opacity] duration-(--duration-micro) ease-out";
-
-/** Where a row is drawn while a drag or its settle is under way, and how it gets there. */
-export function rowPlacement(id: string, index: number, drag: ListDragState | null, settle: ListSettle | null) {
-  if (settle?.id === id) {
-    return settle.running
-      ? { offset: 0, className: cn(MOTION, "motion-reduce:translate-none!") }
-      : { offset: settle.offset, className: "motion-reduce:translate-none! motion-reduce:opacity-0" };
-  }
-  if (drag === null) return { offset: 0, className: "" };
-  if (drag.id === id)
-    return { offset: drag.offset, className: "z-10 cursor-grabbing bg-raised shadow-overlay hover:bg-raised" };
-  return { offset: rowShiftOf(drag, index), className: cn(MOTION, "motion-reduce:translate-none!") };
-}
+import { type ListDragState, rowCaretTop, rowLandingTop } from "./list-drop-geometry.ts";
 
 /** The landing place: the gap the neighbours open carries the hover wash, as on the tab strip. */
 export function RowDropIndicator({ drag }: { readonly drag: ListDragState }) {

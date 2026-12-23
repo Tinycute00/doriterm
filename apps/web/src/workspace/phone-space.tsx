@@ -7,7 +7,7 @@ import { useShown } from "./use-shown.ts";
 import type { PhoneSection } from "./phone-route.ts";
 import { spaceSummary, spaceTabRows } from "./phone-space-rows.ts";
 import { TabMap } from "./phone-tab-map.tsx";
-import { keepPanes, shapePanes, type TabShape } from "./tab-shape.ts";
+import { keepPanes, shapeKey, shapePanes, type TabShape } from "./tab-shape.ts";
 import { usePaneTails } from "./use-pane-tails.ts";
 import { QuietBusy } from "../terminal/quiet-busy.tsx";
 import { TerminalsLoadError } from "./terminals-load-error.tsx";
@@ -16,7 +16,8 @@ import { useSpaceClosing } from "./space-close-context.ts";
 import { PushedScreen } from "./pushed-screen.tsx";
 import { useNow } from "./use-now.ts";
 import { useKeptScroll } from "./kept-scroll.ts";
-import { NotNowLine, notNowText } from "./not-now-line.tsx";
+import { notNowText } from "./connection-notices.ts";
+import { NotNowLine } from "./not-now-line.tsx";
 
 export interface PhoneSpaceProps {
   /** The connection the panes' last lines are read on. */
@@ -42,7 +43,7 @@ function liveMaps(space: ListedSpace, live: ReadonlyMap<string, Session>): reado
         : {
             kind: "split",
             axis: "row",
-            parts: panes.map((address) => ({ share: 1, shape: { kind: "pane", address } })),
+            parts: panes.map((address) => ({ key: address, share: 1, shape: { kind: "pane", address } })),
           });
     const shape = laid === null ? null : keepPanes(laid, (address) => live.has(address));
     return shape === null ? [] : [{ at, shape }];
@@ -111,7 +112,7 @@ export function PhoneSpace(props: PhoneSpaceProps) {
             <section aria-label="Tabs" className="flex flex-col gap-3 px-4 pt-3 pb-3">
               {maps.map(({ at, shape }) => (
                 <TabMap
-                  key={at}
+                  key={space.tabKeys?.[at] || shapeKey(shape)}
                   name={space.tabNames[at] ?? ""}
                   shape={shape}
                   pinned={space.tabPins[at] === true}

@@ -139,3 +139,28 @@ test.describe("on the phone", () => {
     }
   });
 });
+
+test("a stale chunk in a controlled app finds the new worker and reloads without a browser button (#4345)", async ({
+  page,
+  baseURL,
+}) => {
+  const site = await deployableSite(baseURL ?? "");
+  try {
+    await page.goto(site.url);
+    await expect.poll(() => registration(page), { timeout: 20_000 }).toEqual({ controlled: true, waiting: false });
+    site.deploy();
+    const loaded = page.waitForEvent("load", { timeout: 20_000 });
+    await page.evaluate(() => {
+      window.dispatchEvent(
+        Object.assign(new Event("vite:preloadError", { cancelable: true }), {
+          payload: new TypeError("Importing a module script failed."),
+        }),
+      );
+    });
+    await loaded;
+    await expect(page.getByRole("heading", { name: "Agents" })).toBeVisible();
+    await expect.poll(() => registration(page), { timeout: 20_000 }).toEqual({ controlled: true, waiting: false });
+  } finally {
+    await site.close();
+  }
+});

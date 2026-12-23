@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { E2E_MACHINE_DIR } from "./config.ts";
 import { startMachineHost } from "./machine-host.ts";
+import { scratchHome } from "./scratch-home.ts";
 
 export const MACHINE_NAME = "build-box";
 /** Holds `off` or `login`, or `slow` for a dial that answers late; absent means the machine answers. */
@@ -210,6 +211,7 @@ export async function addMachine(
     XDG_RUNTIME_DIR: join(root, "run"),
     HC_SOCKET: join(root, "c.sock"),
     PATH: `${dirname(peer)}:${env["PATH"] ?? "/usr/bin:/bin"}`,
+    ...scratchHome(root),
   };
   const coreDir = join(own.XDG_STATE_HOME, "herdr-core", session);
   mkdirSync(coreDir, { recursive: true });

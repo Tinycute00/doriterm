@@ -9,6 +9,7 @@ import { E2E_HOST_ENV } from "./config.ts";
 import { viaCommand } from "./machine.ts";
 import { hcOn } from "./machine-switch.ts";
 import { readSavedEnv } from "./saved-env.ts";
+import { scratchHome } from "./scratch-home.ts";
 
 export interface ExtraCore {
   readonly name: string;
@@ -38,6 +39,7 @@ export function prepareExtraCore(name: string): PreparedExtraCore {
     XDG_RUNTIME_DIR: join(root, "run"),
     HC_SOCKET: join(root, "c.sock"),
     PATH: `${dirname(hc)}:${process.env["PATH"] ?? "/usr/bin:/bin"}`,
+    ...scratchHome(root),
   };
   const coreDir = join(own.XDG_STATE_HOME, "herdr-core", session);
   mkdirSync(coreDir, { recursive: true });

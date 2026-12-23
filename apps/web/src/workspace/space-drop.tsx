@@ -33,36 +33,8 @@ export function SpaceDragProvider({ children }: { readonly children: ReactNode }
 
 export const useSpaceDrag = (): SpaceDragContext => use(Context);
 
-/** The space row under a point, as SpaceList marks its rows: its key and the name it shows. */
-export function spaceAt(x: number, y: number): { readonly key: string; readonly name: string } | null {
-  for (const element of document.elementsFromPoint(x, y)) {
-    const row = element.closest<HTMLElement>("[data-space-key]");
-    const key = row?.dataset["spaceKey"];
-    if (row !== null && key !== undefined) return { key, name: row.dataset["spaceName"] ?? "" };
-  }
-  return null;
-}
-
-/**
- * What a space row shows while a tab is dragged over the spaces. A space that refuses it is dimmed and offers nothing that
- * reads as a target (no slot, no wash); the one it is over carries its reason laid over the row. The space it lands in
- * shows a hollow tab under it.
- */
-export function spaceDropOf(state: SpaceDragState | null, key: string) {
-  if (state === null) return { mark: undefined, note: null, over: null };
-  const drop = state.over?.space === key ? state.over.drop : null;
-  if (state.refused.has(key) || drop?.kind === "refused")
-    return {
-      mark: "refused" as const,
-      note: null,
-      over: drop?.kind === "refused" ? <SpaceRefusedLine line={drop.line} /> : null,
-    };
-  if (drop === null) return { mark: undefined, note: null, over: null };
-  return { mark: "lands" as const, note: <SpaceDropSlot index={drop.index} />, over: null };
-}
-
 /** Under the space the tab is over: a hollow tab where it lands; on the icon rail a hollow square, its words read aloud only. */
-function SpaceDropSlot({ index }: { readonly index: number }) {
+export function SpaceDropSlot({ index }: { readonly index: number }) {
   return (
     <div
       data-space-drop-slot
@@ -79,7 +51,7 @@ function SpaceDropSlot({ index }: { readonly index: number }) {
  * on the dimmed row; the icon rail has no room for it, so there it stands beside the row in the top layer, which the
  * sidebar's clipping cannot cut.
  */
-function SpaceRefusedLine({ line }: { readonly line: string }) {
+export function SpaceRefusedLine({ line }: { readonly line: string }) {
   const ref = useRef<HTMLParagraphElement>(null);
   const [beside, setBeside] = useState<{ readonly top: number; readonly left: number } | null>(null);
   useLayoutEffect(() => {

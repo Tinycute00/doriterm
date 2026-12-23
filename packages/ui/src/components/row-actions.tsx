@@ -1,6 +1,7 @@
 import { type KeyboardEvent, type ReactElement, type ReactNode, useLayoutEffect, useRef } from "react";
 import { cn } from "../lib/cn.ts";
-import { ContextMenu, skipMenuHandler, skipTouchMenu } from "./menu.tsx";
+import { ContextMenu } from "./menu.tsx";
+import { skipMenuHandler, skipTouchMenu } from "./menu-events.ts";
 
 export interface RowWithActionsProps {
   /** The row's own button; it stays the list's stop, and ArrowRight reaches the actions (see the sidebar's roving). */
@@ -126,7 +127,8 @@ export function RowWithActions({
       // once, as the tab's menu once did (#590). Otherwise the row's own button gets it back.
       finalFocus={() => {
         const holder = document.activeElement;
-        if (holder instanceof HTMLElement && holder.closest('[role="dialog"]') !== null) return false;
+        if (holder instanceof HTMLElement && holder.closest('dialog[open][aria-modal="true"],[role="dialog"]') !== null)
+          return false;
         return box.current?.querySelector("button") ?? true;
       }}
     >

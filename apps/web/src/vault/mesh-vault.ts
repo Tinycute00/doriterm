@@ -2,6 +2,7 @@ import {
   type EntryRead,
   holderMemory,
   strangerMemory,
+  recipientPins,
   type Keyholder,
   type KeyProtection,
   maintain,
@@ -12,6 +13,7 @@ import {
   type VaultContext,
   type VaultDoc,
   writeEntry,
+  type RecipientPinsSnapshot,
 } from "@doriface/vault";
 import { RevisionLedger } from "typevault/core";
 import type { KeyValueStore } from "../storage/idb.ts";
@@ -26,6 +28,8 @@ export interface MeshMember {
   readonly members: ReadonlySet<string>;
   /** signPubs those records revoke. */
   readonly removed: ReadonlySet<string>;
+  /** The signed mesh records `members` and `removed` were read from, for a keyholder that checks them itself. */
+  readonly records: readonly unknown[];
   readonly self: MemberSigner;
 }
 
@@ -44,6 +48,19 @@ export interface MeshVaultDeps {
   readonly key: () => Promise<Keyholder>;
   readonly storage: KeyValueStore;
   readonly now: () => string;
+  /**
+   * Hands the keyholder the records and the document a round works on before it may wrap anything (the desktop app's
+   * main process, #2828); absent where the keyholder trusts the page.
+   */
+  readonly vouch?: (input: VaultVouch) => Promise<void>;
+}
+
+/** What the desktop keyholder checks before a round: the mesh, this member, its signed records and the merged document. */
+export interface VaultVouch {
+  readonly mesh: string;
+  readonly self: string;
+  readonly records: readonly unknown[];
+  readonly doc: VaultDoc;
 }
 
 /** What Settings shows about the Soniox key: never the key itself. */
@@ -76,6 +93,8 @@ export interface MeshVaultSnapshot {
   readonly soniox: SonioxView;
   readonly members: readonly VaultMember[];
   readonly protection: KeyProtection | undefined;
+  /** Members whose new vault key waits for the owner to confirm it on a desktop; until then the old key is used. */
+  readonly keyChangesWaiting: number;
 }
 
 export interface SonioxKey {
@@ -87,7 +106,14 @@ export interface SonioxKey {
 const LEDGER = "vault-ledger";
 const HOLDERS = "vault-holders";
 const STRANGERS = "vault-strangers";
-const INITIAL: MeshVaultSnapshot = { phase: "loading", soniox: { kind: "none" }, members: [], protection: undefined };
+const PINS = "vault-recipient-pins";
+const INITIAL: MeshVaultSnapshot = {
+  phase: "loading",
+  soniox: { kind: "none" },
+  members: [],
+  protection: undefined,
+  keyChangesWaiting: 0,
+};
 
 function ledgerOf(value: unknown): Record<string, number> {
   if (typeof value !== "object" || value === null) return {};
@@ -101,6 +127,12 @@ function stringsOf(value: unknown): Record<string, string> {
   return Object.fromEntries(
     Object.entries(value).filter((pair): pair is [string, string] => typeof pair[1] === "string"),
   );
+}
+
+function pinsOf(value: unknown): RecipientPinsSnapshot {
+  if (typeof value !== "object" || value === null) return { pinned: {}, pending: {} };
+  const record = value as Record<string, unknown>;
+  return { pinned: stringsOf(record["pinned"]), pending: stringsOf(record["pending"]) };
 }
 
 function holdersOf(value: unknown): Record<string, string[]> {
@@ -131,6 +163,7 @@ export class MeshVault {
   #ledger: RevisionLedger | undefined;
   #memory: ReturnType<typeof holderMemory> | undefined;
   #strangers: ReturnType<typeof strangerMemory> | undefined;
+  #pins: ReturnType<typeof recipientPins> | undefined;
 
   constructor(deps: MeshVaultDeps) {
     this.#deps = deps;
@@ -193,12 +226,15 @@ export class MeshVault {
     this.#ledger ??= new RevisionLedger(ledgerOf(await this.#deps.storage.get(LEDGER)));
     this.#memory ??= holderMemory(holdersOf(await this.#deps.storage.get(HOLDERS)));
     this.#strangers ??= strangerMemory(stringsOf(await this.#deps.storage.get(STRANGERS)));
+    this.#pins ??= recipientPins(pinsOf(await this.#deps.storage.get(PINS)));
+    const { records: _records, ...membership } = member;
     const ctx = {
-      ...member,
+      ...membership,
       key: await this.#deps.key(),
       ledger: this.#ledger,
       memory: this.#memory,
       strangers: this.#strangers,
+      pins: this.#pins,
       now: this.#deps.now,
     };
     return { ctx, scope };
@@ -209,7 +245,16 @@ export class MeshVault {
       const scoped = await this.#context();
       if (scoped === undefined) return this.#set({ ...INITIAL, phase: "joining" });
       const { ctx, scope } = scoped;
-      const { doc } = await syncVault(await scope.replicas(), (merged) => step(merged, ctx), ctx.mesh);
+      const vouch = this.#deps.vouch;
+      const { member } = scope;
+      const { doc } = await syncVault(
+        await scope.replicas(),
+        async (merged) => {
+          await vouch?.({ mesh: member.mesh, self: member.self.signPub, records: member.records, doc: merged });
+          return step(merged, ctx);
+        },
+        ctx.mesh,
+      );
       this.#doc = doc;
       this.#docMesh = ctx.mesh;
       if (this.#ledger?.dirty === true) {
@@ -218,6 +263,7 @@ export class MeshVault {
       }
       if (this.#memory !== undefined) await this.#deps.storage.put(HOLDERS, this.#memory.snapshot());
       if (this.#strangers !== undefined) await this.#deps.storage.put(STRANGERS, this.#strangers.snapshot());
+      if (this.#pins !== undefined) await this.#deps.storage.put(PINS, this.#pins.snapshot());
       this.#set(await this.#view(doc, ctx));
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : String(cause);
@@ -250,7 +296,8 @@ export class MeshVault {
         : read.kind === "missing"
           ? { kind: "none" }
           : { kind: read.kind };
-    return { phase: "ready", soniox, members, protection: ctx.key.protection };
+    const keyChangesWaiting = ctx.pins?.pending().size ?? 0;
+    return { phase: "ready", soniox, members, protection: ctx.key.protection, keyChangesWaiting };
   }
 
   #set(next: MeshVaultSnapshot): void {

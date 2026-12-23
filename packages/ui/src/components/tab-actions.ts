@@ -1,4 +1,5 @@
-import { type PointerEvent, type RefObject, useMemo, useRef, useState } from "react";
+import { type PointerEvent, type RefObject, useMemo, useState } from "react";
+import { useCommittedRef } from "../lib/use-committed-ref.ts";
 import { menuReturnsFocus } from "./menu-focus.ts";
 import type { TabActions, TabOffers } from "./tab-item.tsx";
 
@@ -40,8 +41,7 @@ export function useTabActions(
   drags: TabDrags,
   menus: TabMenuState,
 ): { readonly actions: TabActions; readonly offers: TabOffers } {
-  const latest = useRef({ ...callbacks, ...drags });
-  latest.current = { ...callbacks, ...drags };
+  const latest = useCommittedRef({ ...callbacks, ...drags });
   const { buttons, handedOn, setMenuFor } = menus;
   const [actions] = useState<TabActions>(() => ({
     select: (id) => latest.current.onSelect?.(id),

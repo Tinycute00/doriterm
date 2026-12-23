@@ -1,8 +1,5 @@
 import { cn } from "../lib/cn.ts";
-
-/** The avatar hues, in the order a new space takes the least used one. */
-export const AVATAR_COLORS = ["teal", "orange", "blue", "violet", "green", "pink"] as const;
-export type AvatarColor = (typeof AVATAR_COLORS)[number];
+import type { AvatarColor } from "./space-details.ts";
 
 const FILL: Readonly<Record<AvatarColor, string>> = {
   teal: "bg-avatar-teal",

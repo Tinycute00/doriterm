@@ -161,15 +161,18 @@ export async function meshBridge(options: MeshBridgeOptions): Promise<number> {
       end.endedByCaller = true;
       socket.end();
     })();
-    const code = await Promise.race([
-      ended.promise,
+    // A live reader gets every queued byte. Keep watching the caller through the final drain: if it dies
+    // there may never be another reader to release backpressure (#1829).
+    return await Promise.race([
+      ended.promise.then(async (code) => {
+        await options.output.drained();
+        return code;
+      }),
       caller.gone.then(() => {
         socket.destroy();
         return 1;
       }),
     ]);
-    await options.output.drained();
-    return code;
   } finally {
     caller.stop();
   }

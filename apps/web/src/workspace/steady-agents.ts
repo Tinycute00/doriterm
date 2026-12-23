@@ -1,5 +1,5 @@
 import type { Agent } from "@doriface/ui";
-import { useMemo, useRef } from "react";
+import { useMemo, useLayoutEffect, useRef } from "react";
 import type { AgentGroup } from "./sidebar-model.ts";
 
 /** Whether a sidebar row would draw the same for both: every field AgentRow shows (#2098). */
@@ -28,7 +28,7 @@ export const sameAgent = (a: Agent, b: Agent): boolean =>
  */
 export function useSteadyAgents(groups: readonly AgentGroup[]): readonly AgentGroup[] {
   const drawn = useRef(new Map<string, Agent>());
-  return useMemo(() => {
+  const snapshot = useMemo(() => {
     const before = drawn.current;
     const now = new Map<string, Agent>();
     const steady = groups.map((group) =>
@@ -41,7 +41,10 @@ export function useSteadyAgents(groups: readonly AgentGroup[]): readonly AgentGr
         }),
       }),
     );
-    drawn.current = now;
-    return steady;
+    return { steady, now };
   }, [groups]);
+  useLayoutEffect(() => {
+    drawn.current = snapshot.now;
+  }, [snapshot]);
+  return snapshot.steady;
 }

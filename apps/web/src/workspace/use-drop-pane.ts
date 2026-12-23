@@ -1,6 +1,7 @@
 import type { JsonObject } from "@doriface/protocol";
 import { editTab, panesOf, pathTo, removePane, removeTab, tabsOf } from "@doriface/protocol/layout";
-import { type Dispatch, type SetStateAction, useCallback, useEffect, useState } from "react";
+import { type Dispatch, type SetStateAction, useEffect, useEffectEvent, useRef } from "react";
+import { useStableCallback } from "./use-stable-callback.ts";
 import { findTerminal, type LayoutPane, type LayoutTab } from "./layout-model.ts";
 
 /** One machine's layout as a drop needs it: whether it takes edits now, and the edit. */
@@ -48,49 +49,52 @@ export function useDropPane(
   setLoose: Dispatch<SetStateAction<readonly string[]>>,
   leave: (leaving: Leaving) => () => void,
 ): (address: string) => void {
-  const [pending, setPending] = useState<readonly string[]>([]);
-  const dropPane = useCallback(
-    (address: string): void => {
-      const found = findTerminal(tabs, address);
-      if (found === null) return;
-      // This screen's own tab for the terminal goes too, also one behind the document tab that took the terminal in: an
-      // adoption leaves it, unseen, in case its write is refused, and once the document's tab is gone it would show the
-      // ended terminal again with nothing left to close it.
-      setLoose((prev) => prev.filter((each) => each !== address));
-      if (found.tab.transient) return;
-      const layout = layoutOf(found.tab.machine);
-      if (layout === undefined || layout.readOnly !== null) {
-        return setPending((prev) => (prev.includes(address) ? prev : [...prev, address]));
-      }
-      // Whether the edit found the pane already out of the document: nothing is written, and it stays gone.
-      let gone = false;
-      const undo = leave(found);
-      void layout
-        .edit((doc) => {
-          const tab = doc === null ? undefined : tabsOf(doc).find((each) => each.id === found.tab.id);
-          if (doc === null || tab === undefined || pathTo(tab.root, found.pane.id) === null) {
-            gone = true;
-            return null;
-          }
-          // A tab's only pane is its root: removing it leaves no tree at all, so the tab goes with it (#354).
-          const root = removePane(tab.root, found.pane.id);
-          return root === null || panesOf(root).length === 0
-            ? removeTab(doc, found.tab.id)
-            : editTab(doc, found.tab.id, () => root);
-        })
-        .then((written) => {
-          if (!written && !gone) undo();
-          return written;
-        });
-    },
-    [layoutOf, leave, setLoose, tabs],
-  );
+  const pending = useRef(new Set<string>());
+  const dropPane = useStableCallback((address: string): void => {
+    const found = findTerminal(tabs, address);
+    if (found === null) return;
+    // This screen's own tab for the terminal goes too, also one behind the document tab that took the terminal in: an
+    // adoption leaves it, unseen, in case its write is refused, and once the document's tab is gone it would show the
+    // ended terminal again with nothing left to close it.
+    setLoose((prev) => prev.filter((each) => each !== address));
+    if (found.tab.transient) return;
+    const layout = layoutOf(found.tab.machine);
+    if (layout === undefined || layout.readOnly !== null) {
+      pending.current.add(address);
+      return;
+    }
+    // Whether the edit found the pane already out of the document: nothing is written, and it stays gone.
+    let gone = false;
+    const undo = leave(found);
+    void layout
+      .edit((doc) => {
+        const tab = doc === null ? undefined : tabsOf(doc).find((each) => each.id === found.tab.id);
+        if (doc === null || tab === undefined || pathTo(tab.root, found.pane.id) === null) {
+          gone = true;
+          return null;
+        }
+        // A tab's only pane is its root: removing it leaves no tree at all, so the tab goes with it (#354).
+        const root = removePane(tab.root, found.pane.id);
+        return root === null || panesOf(root).length === 0
+          ? removeTab(doc, found.tab.id)
+          : editTab(doc, found.tab.id, () => root);
+      })
+      .then((written) => {
+        if (!written && !gone) undo();
+        return written;
+      });
+  });
+  const drain = useEffectEvent(() => {
+    if (pending.current.size === 0) return;
+    const { now, gone } = writableDrops([...pending.current], tabs, (machine) => layoutOf(machine)?.readOnly === null);
+    for (const address of gone) pending.current.delete(address);
+    for (const address of now) {
+      pending.current.delete(address);
+      dropPane(address);
+    }
+  });
   useEffect(() => {
-    if (pending.length === 0) return;
-    const { now, gone } = writableDrops(pending, tabs, (machine) => layoutOf(machine)?.readOnly === null);
-    if (now.length + gone.length === 0) return;
-    setPending((prev) => prev.filter((address) => !now.includes(address) && !gone.includes(address)));
-    for (const address of now) dropPane(address);
-  }, [dropPane, layoutOf, pending, tabs]);
+    drain();
+  }, [layoutOf, tabs]);
   return dropPane;
 }

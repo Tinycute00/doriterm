@@ -165,3 +165,44 @@ test("a picked theme whose terminal colours are faint names the remedy, and the 
   await list(page, "Light").getByRole("radio", { name: "Day Doriterm", exact: true }).click();
   await expect(note).toHaveCount(0);
 });
+
+const theme = (name: string, background: string) => ({
+  name,
+  mimeType: "application/json",
+  buffer: Buffer.from(
+    JSON.stringify({
+      background,
+      foreground: "#eeeeee",
+      selection: "#555555",
+      ansi: Array.from({ length: 16 }, () => "#ffffff"),
+    }),
+  ),
+});
+
+test("overlapping file imports retain both themes and select the last choice after reload", async ({ page }) => {
+  await openAppearance(page);
+  const release = await page.evaluateHandle(() => {
+    const held = Promise.withResolvers<void>();
+    const original = File.prototype.text;
+    File.prototype.text = async function () {
+      if (this.name === "first.json") await held.promise;
+      return original.call(this);
+    };
+    return held.resolve;
+  });
+  const picker = page.getByLabel("Theme file", { exact: true });
+  await picker.setInputFiles({ name: "invalid.json", mimeType: "application/json", buffer: Buffer.from("{}") });
+  const error = page.getByText("That theme cannot be used");
+  await expect(error).toBeVisible();
+  await picker.setInputFiles(theme("first.json", "#101010"));
+  await picker.setInputFiles(theme("second.json", "#202020"));
+  await release.evaluate((finish) => finish());
+  const library = list(page, "Dark");
+  await expect(library.getByRole("radio", { name: /^first / })).toHaveCount(1);
+  await expect(library.getByRole("radio", { name: /^second / })).toBeChecked();
+  await expect(error).toHaveCount(0);
+  await page.reload();
+  await page.getByRole("navigation", { name: "Settings" }).getByRole("button", { name: "Appearance" }).click();
+  await expect(library.getByRole("radio", { name: /^first / })).toHaveCount(1);
+  await expect(library.getByRole("radio", { name: /^second / })).toBeChecked();
+});

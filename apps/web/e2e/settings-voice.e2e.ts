@@ -43,6 +43,44 @@ async function saveKey(page: Page): Promise<void> {
   await expect(row(page, "API key")).toContainText("In the mesh vault · 1 device can open it");
 }
 
+test("finishing a save leaves a reopened Soniox sheet editable with the saved model and a blank key", async ({
+  page,
+}) => {
+  await stubSoniox(page, "unused");
+  await openVoice(page);
+  await segment(page, "Soniox").click();
+  await row(page, "API key").click();
+  const sheet = page.getByRole("dialog", { name: "Soniox API key" });
+  const key = sheet.getByLabel("API key", { exact: true });
+  const model = sheet.getByLabel("Model", { exact: true });
+  await key.fill(SECRET);
+  await model.fill("saved-model");
+
+  // Hold the next vault round so both visits overlap the same write.
+  await page.evaluate(() => {
+    const scope: unknown = Reflect.get(window, "__dorifaceVaultScope");
+    if (typeof scope !== "function") throw new Error("Missing test vault");
+    const held = Promise.withResolvers<void>();
+    window.addEventListener("release-write", () => held.resolve(), { once: true });
+    Reflect.set(window, "__dorifaceVaultScope", async () => {
+      Reflect.set(window, "__dorifaceVaultScope", scope);
+      await held.promise;
+      return scope();
+    });
+  });
+  await sheet.getByRole("button", { name: "Save to mesh vault" }).click();
+  await expect(key).toBeDisabled();
+  await sheet.getByRole("button", { name: "Done" }).click();
+  await expect(sheet).toHaveCount(0);
+  await row(page, "API key").click();
+  await expect(key).toBeDisabled();
+  await page.evaluate(() => window.dispatchEvent(new Event("release-write")));
+
+  await expect(model).toHaveValue("saved-model");
+  await expect(key).toBeEnabled();
+  await expect(key).toHaveValue("");
+});
+
 for (const width of [390, 820] as const) {
   test.describe(`${width}`, () => {
     test.use({

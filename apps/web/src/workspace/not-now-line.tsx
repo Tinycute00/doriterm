@@ -1,7 +1,4 @@
-/** Why an action cannot run now, then what happens next, as one passage: `why` may end in a full stop or not. */
-export function notNowText(why: string, next: string): string {
-  return `${why.replace(/\.$/, "")}. ${next}`;
-}
+import { notNowText } from "./connection-notices.ts";
 
 /**
  * The one neutral line a question shows while its action cannot run now (#2455): why, and that the action comes back by

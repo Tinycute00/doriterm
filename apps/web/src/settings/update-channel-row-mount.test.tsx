@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { UpdateSetting } from "../desktop/update-setting.ts";
-import { useUpdateState } from "./update-channel-row.tsx";
+import { useUpdateState } from "./use-update-state.ts";
 
 // bun test has no DOM: React's client renderer reads `window` and a container, which stand in here and go after each test.
 const view = { HTMLIFrameElement: function NoFrame() {}, document: { activeElement: null } };

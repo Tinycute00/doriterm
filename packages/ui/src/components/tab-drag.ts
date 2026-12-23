@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useCommittedRef } from "../lib/use-committed-ref.ts";
 import { cancelTap, edgeScroll, edgeStep, useClickLatch } from "./tab-drag-helpers.ts";
 import {
   drawnOffset,
@@ -77,7 +78,7 @@ export interface TabDragOptions {
 export function useTabDrag(
   list: RefObject<HTMLElement | null>,
   ids: readonly string[],
-  { onMove, onStart, onHoldRelease, bounds, onDragOut }: TabDragOptions,
+  options: TabDragOptions,
 ): TabDrag {
   const [drag, setDrag] = useState<DragState | null>(null);
   const [settle, setSettle] = useState<Settle | null>(null);
@@ -85,8 +86,7 @@ export function useTabDrag(
   const press = useRef<Press | null>(null);
   const { arm: swallowNextClick, onClickCapture } = useClickLatch();
   const stop = useRef<() => void>(() => undefined);
-  const latest = useRef({ onMove, onStart, onHoldRelease, bounds, onDragOut });
-  latest.current = { onMove, onStart, onHoldRelease, bounds, onDragOut };
+  const latest = useCommittedRef(options);
 
   const end = useCallback(() => stop.current(), []);
 
@@ -131,7 +131,7 @@ export function useTabDrag(
       setSettle({ id: last.id, offset, running: false });
       if (to !== last.from) latest.current.onMove?.(last.id, to);
     },
-    [end, swallowNextClick, update],
+    [end, latest, swallowNextClick, update],
   );
 
   const onPointerDown = useCallback(
@@ -259,17 +259,19 @@ export function useTabDrag(
         setLifted(null);
       };
     },
-    [end, finish, list, swallowNextClick, update],
+    [end, finish, latest, list, swallowNextClick, update],
   );
 
   // The settle runs in two frames: first at the drop offset with no transition, then to its slot.
   useEffect(() => {
     if (settle === null) return;
     if (!settle.running) {
-      const frame = window.requestAnimationFrame(() => setSettle({ ...settle, running: true }));
+      const frame = window.requestAnimationFrame(() =>
+        setSettle((current) => (current === settle ? { ...current, running: true } : current)),
+      );
       return () => window.cancelAnimationFrame(frame);
     }
-    const timer = window.setTimeout(() => setSettle(null), SETTLE_MS);
+    const timer = window.setTimeout(() => setSettle((current) => (current === settle ? null : current)), SETTLE_MS);
     return () => window.clearTimeout(timer);
   }, [settle]);
 

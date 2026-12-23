@@ -6,7 +6,7 @@ import { addFavorite, removeFavorite } from "../keybar/operations.ts";
 import type { KeyBarSettings } from "../keybar/settings.ts";
 import { keyBarStore } from "../keybar/store.ts";
 import { trackFeatureUsed } from "../telemetry/track.ts";
-import { listRowClass } from "./settings-layout.tsx";
+import { listRowClass } from "./row-classes.ts";
 
 export interface CustomKeySheetProps {
   readonly open: boolean;
@@ -16,7 +16,7 @@ export interface CustomKeySheetProps {
 }
 
 /** A key's bytes as they read in a preview: text stays, every other byte becomes its hex escape. */
-export function describeBytes(bytes: string): string {
+function describeBytes(bytes: string): string {
   return [...bytes]
     .map((char) => {
       const code = char.codePointAt(0) ?? 0;

@@ -12,6 +12,7 @@ import { endOwnTerminals } from "./own-terminals.ts";
 import { pressShortcut } from "./platform-keys.ts";
 import { readSavedEnv } from "./saved-env.ts";
 import { rows } from "./sidebar-measure.ts";
+import { scratchHome } from "./scratch-home.ts";
 
 endOwnTerminals();
 
@@ -93,6 +94,7 @@ test("a machine added to the core is listed on another device at once, before an
     HC_SOCKET: join(root, "c.sock"),
     // The dial runs the socket bridge with bun (#2525), so the machine's PATH is this process's.
     PATH: `${dirname(hc)}:${process.env["PATH"] ?? "/usr/bin:/bin"}`,
+    ...scratchHome(root),
   };
   const stopCore = (): void => {
     const call = '{"jsonrpc":"2.0","id":1,"method":"server.stop"}\n';

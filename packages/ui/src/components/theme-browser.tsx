@@ -1,7 +1,8 @@
 import { Search } from "lucide-react";
 import { useDeferredValue, useId, useState } from "react";
 import { cn } from "../lib/cn.ts";
-import { fieldLabelClass, Input } from "./input.tsx";
+import { fieldLabelClass } from "./control-styles.ts";
+import { Input } from "./input.tsx";
 import { SegmentedControl } from "./segmented-control.tsx";
 import { ThemePicker, type ThemeOption } from "./theme-picker.tsx";
 

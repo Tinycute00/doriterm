@@ -4,17 +4,17 @@ import { IconButton } from "@doriface/ui";
 import { Search } from "lucide-react";
 import type { ReactNode } from "react";
 import { PhoneFilesScreen } from "../files/phone-files-screen.tsx";
-import { fileName } from "../viewer/viewer-kind.ts";
 import type { ListedSpace, Session } from "./model.ts";
 import { TabPanel } from "./phone-bottom-bar.tsx";
 import type { PhoneSection } from "./phone-route.ts";
 import { PhoneSpace, useSpaceLine } from "./phone-space.tsx";
-import { needsYouCount } from "./phone-tab-bar.tsx";
+import { needsYouCount } from "./attention.ts";
 import { PushedScreen } from "./pushed-screen.tsx";
 import { useSpaceClosing } from "./space-close-context.ts";
 import { SpaceMore } from "./space-more.tsx";
 import { SpaceNewTab } from "./space-new-tab.tsx";
-import { SPACE_TABS, type SpaceTab, SpaceNav } from "./space-nav.tsx";
+import { SpaceNav } from "./space-nav.tsx";
+import { SPACE_TABS, type SpaceTab } from "./space-segment-memory.ts";
 
 export interface PhoneSpaceScreenProps {
   readonly connection: HcConnection;
@@ -101,12 +101,6 @@ export function PhoneSpaceScreen(props: PhoneSpaceScreenProps) {
       {props.rootBar}
     </PushedScreen>
   );
-}
-
-/** The name Back from a Files folder shows: the folder it is in, or the space at the space's own folder. */
-export function folderUp(folder: string, space: string): string {
-  const up = folder.slice(0, folder.lastIndexOf("/"));
-  return up === "" ? space : fileName(up);
 }
 
 /**

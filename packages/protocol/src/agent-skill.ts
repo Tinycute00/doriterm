@@ -22,7 +22,7 @@ export type SkillDirStatus = {
   readonly kept?: SkillKept;
 };
 
-/** One skill a host carries, by its directory name (`doriterm`, `doriterm-ultimate`). */
+/** One skill a host carries, by its directory name (`doriterm`). */
 export type NamedSkillStatus = {
   readonly name: string;
   readonly bundled: string | null;

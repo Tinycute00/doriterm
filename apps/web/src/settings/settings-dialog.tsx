@@ -1,33 +1,11 @@
 import { cn, MOTION, useSurfaceRef } from "@doriface/ui";
 import { useRouter } from "@tanstack/react-router";
-import { createContext, use, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { useEdgeSwipeBack } from "../workspace/edge-swipe-back.ts";
 import { useLeaveMotion } from "../workspace/leave-motion.ts";
 import { useOverlayTransition } from "../transitions/overlay.ts";
+import { SettingsInDialog } from "./settings-presentation.ts";
 import { useSettingsClose } from "./use-close-settings.ts";
-
-/** Settings is drawn in the dialog over the workspace (the desktop layout), not as the full-screen sheet of a phone. */
-export const SettingsInDialog = createContext(false);
-
-export const useSettingsInDialog = (): boolean => use(SettingsInDialog);
-
-/** Narrower than md (the phone shell), or too short for the dialog, such as a phone held in landscape. */
-const SHEET_QUERY = "(max-width: 767.98px), (max-height: 599.98px)";
-
-/**
- * Whether Settings takes the whole screen as a sheet instead of a dialog over the workspace: on a phone, and on any screen
- * too short to hold the dialog, where the sheet also keeps its controls out of the safe-area insets.
- */
-export function useSettingsSheet(): boolean {
-  return useSyncExternalStore(
-    (listener) => {
-      const media = matchMedia(SHEET_QUERY);
-      media.addEventListener("change", listener);
-      return () => media.removeEventListener("change", listener);
-    },
-    () => matchMedia(SHEET_QUERY).matches,
-  );
-}
 
 /**
  * Whether Settings was left, rather than switched between sheet and dialog by a resize: only a Settings the person left
@@ -43,7 +21,7 @@ function useSettingsLeft(): () => boolean {
  * trailing edge as any phone screen is, and slid off again as Back slides one (DESIGN.md 6, Settings).
  */
 export function SettingsSheet({ children, arrived }: { readonly children: ReactNode; readonly arrived?: boolean }) {
-  const sheet = useRef<HTMLDivElement>(null);
+  const sheet = useRef<HTMLDialogElement>(null);
   const surface = useSurfaceRef("route-edge", sheet);
   useEdgeSwipeBack(sheet, useSettingsClose());
   useLeaveMotion(
@@ -60,17 +38,17 @@ export function SettingsSheet({ children, arrived }: { readonly children: ReactN
     // cover the menu (the workspace behind is invisible, so this layer only has to paint over nothing). It is a modal
     // dialog named Settings, as the wide screen's is: the workspace under it is hidden from assistive tech, so the
     // sheet is the page's one landmark (#1378).
-    <div
+    <dialog
+      open
       ref={surface}
       data-arrived={arrived || undefined}
-      role="dialog"
       aria-modal="true"
       aria-label="Settings"
       data-settings-sheet
-      className="motion-arrive fixed inset-0 bg-background motion-push"
+      className="motion-arrive fixed inset-0 m-0 h-full w-full border-0 bg-background p-0 text-inherit motion-push"
     >
       {children}
-    </div>
+    </dialog>
   );
 }
 
@@ -81,10 +59,10 @@ export function SettingsSheet({ children, arrived }: { readonly children: ReactN
  */
 export function SettingsDialog({ children, arrived }: { readonly children: ReactNode; readonly arrived?: boolean }) {
   const close = useSettingsClose();
-  const { panel, surface, scrim } = useOverlayTransition("settings", useSettingsLeft());
+  const { panel, surface, scrim } = useOverlayTransition<HTMLDialogElement>("settings", useSettingsLeft());
   useLayoutEffect(() => {
     if (!panel.current?.contains(document.activeElement)) panel.current?.focus({ preventScroll: true });
-  }, []);
+  }, [panel]);
   return (
     <SettingsInDialog value>
       {/* The modal level of the ui kit's own dialogs (z-50), so nothing in the workspace paints over it. */}
@@ -104,13 +82,12 @@ export function SettingsDialog({ children, arrived }: { readonly children: React
         className="fixed inset-x-0 top-0 z-50 h-11 pl-(--titlebar-inset-start,0px)"
         onClick={close}
       />
-      <div
+      <dialog
+        open
         ref={surface}
         data-arrived={arrived || undefined}
-        role="dialog"
         aria-modal="true"
         aria-label="Settings"
-        tabIndex={-1}
         data-settings-dialog
         className={cn(
           // no-drag: in the desktop app a titlebar row under the panel would otherwise take its clicks to move the
@@ -118,14 +95,14 @@ export function SettingsDialog({ children, arrived }: { readonly children: React
           "z-50 [-webkit-app-region:no-drag]",
           // Centred, and as tall as the screen allows up to 72rem, so an iPad in portrait is filled rather than left half
           // empty under a short panel (#3001).
-          "fixed inset-0 m-auto h-[min(88vh,72rem)] w-[min(calc(100vw-3rem),64rem)] overflow-hidden",
+          "fixed inset-0 m-auto h-[min(88vh,72rem)] w-[min(calc(100vw-3rem),64rem)] overflow-hidden border-0 p-0 text-inherit",
           "rounded-xl border border-border bg-background shadow-overlay outline-none",
           // Arrival as an overlay's (DESIGN.md 6): from 0.97 and transparent, over --duration-standard on --ease-out.
           "motion-arrive",
         )}
       >
         {children}
-      </div>
+      </dialog>
     </SettingsInDialog>
   );
 }

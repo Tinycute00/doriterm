@@ -1,9 +1,11 @@
 import { ArrowLeft, ArrowRight, ArrowRightToLine, CopyX, Pencil, Pin, PinOff, Plus, X } from "lucide-react";
-import { memo, type PointerEvent, type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { memo, type PointerEvent, type ReactNode, useRef } from "react";
 import { cn } from "../lib/cn.ts";
 import { IconButton } from "./icon-button.tsx";
-import { ContextMenu, MenuItem, MenuSeparator, skipMenuHandler } from "./menu.tsx";
+import { ContextMenu, MenuItem, MenuSeparator } from "./menu.tsx";
+import { skipMenuHandler } from "./menu-events.ts";
 import { StatusIndicator, type AgentStatus } from "./status.tsx";
+import { TabLabel } from "./tab-label.tsx";
 
 export interface WorkspaceTab {
   readonly id: string;
@@ -73,32 +75,6 @@ export interface TabItemProps {
   readonly actions: TabActions;
 }
 
-/**
- * A tab's title, cut at 170 px with an ellipsis, so a tab with its close button is no wider than the selected tab was
- * before every tab had one (herdr-app's cap, tab-strip-herdr.e2e.ts); only a title cut short carries a tooltip with the whole of it (an agent's
- * long name, #1541), so a title that fits has none (#478).
- */
-function TabLabel({ text }: { readonly text: string }) {
-  const [clipped, setClipped] = useState(false);
-  const label = useRef<HTMLSpanElement>(null);
-  // Measured again for a new title, whose box can keep its width while the text inside it grows past it.
-  useLayoutEffect(() => {
-    const element = label.current;
-    if (element === null) return undefined;
-    const check = (): void => setClipped(element.scrollWidth > element.clientWidth + 1);
-    const observer = new ResizeObserver(check);
-    observer.observe(element);
-    check();
-    return () => observer.disconnect();
-  }, [text]);
-  return (
-    // Positioned above the tab button's hit layer (its ::after), so a pointer over the label reaches this title (#1530).
-    <span ref={label} title={clipped ? text : undefined} className="relative z-[1] max-w-[170px] truncate">
-      {text}
-    </span>
-  );
-}
-
 const sameTab = (a: WorkspaceTab, b: WorkspaceTab): boolean =>
   a.id === b.id &&
   a.title === b.title &&
@@ -139,16 +115,28 @@ function sameItem(a: TabItemProps, b: TabItemProps): boolean {
 }
 
 export const TabItem = memo(function TabItem(props: TabItemProps) {
-  const { tab, index, local, active, leftmost, rightmost, closesRight, closesOthers, offers, actions } = props;
+  const { tab, local, active, offers, actions } = props;
   const pinned = tab.pinned === true;
   const menu = useRef<HTMLDivElement | null>(null);
+  // A middle click closes an unpinned tab as its close button does, so a busy close still waits (#2913).
+  const middleCloses = (button: number): boolean => button === 1 && !pinned && offers.close;
   const item = (
     <div
+      role="presentation"
       data-tab-id={tab.id}
       {...(props.dragging ? { "data-dragging": "" } : {})}
       {...(props.lifted ? { "data-lifted": "" } : {})}
       {...(props.arrived ? { "data-arrived": "" } : {})}
       onPointerDown={(event) => actions.pointerDown(event, tab.id, local, pinned)}
+      // The press's default would start autoscroll, or paste on Linux, before the auxclick closes the tab.
+      onMouseDown={(event) => {
+        if (middleCloses(event.button)) event.preventDefault();
+      }}
+      onAuxClick={(event) => {
+        if (!middleCloses(event.button)) return;
+        event.preventDefault();
+        actions.close(tab.id);
+      }}
       onTouchStart={skipMenuHandler}
       onContextMenu={(event) => {
         if (!actions.touching()) return;
@@ -157,7 +145,7 @@ export const TabItem = memo(function TabItem(props: TabItemProps) {
       }}
       style={props.offset === 0 ? undefined : { translate: `${props.offset}px 0` }}
       className={cn(
-        "group relative motion-arrive flex h-[29px] shrink-0 items-center gap-[7px] rounded-[7px] border pl-2.5 text-[0.8rem] [--arrive-duration:var(--duration-micro)]",
+        "group relative motion-arrive flex h-[29px] shrink-0 items-center gap-[7px] rounded-workspace border pl-2.5 text-[0.8rem] [--arrive-duration:var(--duration-micro)]",
         // The hover wash comes on at once and fades over --duration-micro (DESIGN.md 6). The list keeps the arrival's
         // opacity and transform, which .motion-arrive would otherwise lose to this utility.
         "transition-[background-color,color,opacity,transform] duration-(--duration-micro) ease-out",
@@ -188,50 +176,9 @@ export const TabItem = memo(function TabItem(props: TabItemProps) {
       >
         {pinned && tab.icon === undefined ? <Pin aria-hidden className="size-3.5 shrink-0" /> : tab.icon}
         {pinned ? <span className="sr-only">{tab.title}</span> : <TabLabel text={tab.title} />}
-        {/* herdr-app draws nothing for an idle tab: a spinner while working, a dot when blocked or done. */}
-        {tab.status === undefined || tab.status === "idle" || tab.status === "unknown" ? null : (
-          <StatusIndicator
-            status={tab.status}
-            className={cn(
-              "size-3",
-              // An unpinned tab draws it in its Close's kept place, centred on it (pr-1 and half of size-5), and Close
-              // takes the place wherever Close shows: under a hovering pointer, on focus, while closing, and on the
-              // selected tab while a finger is the pointer (HIG, Pointing devices: a tabbed window's close button).
-              // It stays inside the tab button, so the tab's status is still read with the tab.
-              !pinned &&
-                "pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 transition-opacity duration-(--duration-micro) ease-out group-hover:opacity-0 group-has-[[data-tab-close]:focus-visible]:opacity-0 group-has-[[role=tab]:focus-visible]:opacity-0",
-              !pinned && active && "coarse:opacity-0 [:root[data-pointer=touch]_&]:opacity-0",
-              !pinned && tab.closing === true && "opacity-0",
-            )}
-          />
-        )}
+        {tabStatus(tab, active, pinned)}
       </button>
-      {pinned ? null : (
-        <IconButton
-          label={`Close ${tab.title}`}
-          icon={<X />}
-          data-tab-close
-          loading={tab.closing === true}
-          onClick={(event) => {
-            // A finger has no hover to show an inactive tab's Close first, so its tap there selects the tab. The root
-            // still names the last pointer when a finger's first tap lands, so this, not the class below, decides it.
-            const native = event.nativeEvent;
-            const finger = "pointerType" in native && native.pointerType === "touch";
-            if (!active && finger) actions.select(tab.id);
-            else actions.close(tab.id);
-          }}
-          className={cn(
-            // Its place is kept while hidden, so showing it never resizes the tab. A mouse shows it over the tab, the
-            // keyboard on focus. A finger has no hover, by the device (coarse:) or by the last pointer (data-pointer,
-            // a touchscreen laptop's finger), so there only the selected tab shows and takes it.
-            "relative z-[2] ml-auto size-5 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 group-has-[[role=tab]:focus-visible]:opacity-100 [&_svg:not([data-slot=spinner])]:size-3",
-            active
-              ? "coarse:opacity-100 [:root[data-pointer=touch]_&]:opacity-100"
-              : "text-muted-foreground hover:text-foreground coarse:pointer-events-none [:root[data-pointer=touch]_&]:pointer-events-none",
-            tab.closing === true && "opacity-100",
-          )}
-        />
-      )}
+      {pinned ? null : closeButton(tab, active, actions)}
     </div>
   );
   if (!offers.move) return item;
@@ -246,6 +193,65 @@ export const TabItem = memo(function TabItem(props: TabItemProps) {
       open={props.menuOpen}
       onOpenChange={(open) => actions.menuOpenChange(tab.id, open)}
     >
+      <TabMenuItems {...props} />
+    </ContextMenu>
+  );
+}, sameItem);
+
+/** The tab is idle without a mark. Working spins, blocked and done show a dot. */
+function tabStatus(tab: WorkspaceTab, active: boolean, pinned: boolean) {
+  return tab.status === undefined || tab.status === "idle" || tab.status === "unknown" ? null : (
+    <StatusIndicator
+      status={tab.status}
+      className={cn(
+        "size-3",
+        // An unpinned tab draws it in its Close's kept place, centred on it (pr-1 and half of size-5), and Close
+        // takes the place wherever Close shows: under a hovering pointer, on focus, while closing, and on the
+        // selected tab while a finger is the pointer (HIG, Pointing devices: a tabbed window's close button).
+        // It stays inside the tab button, so the tab's status is still read with the tab.
+        !pinned &&
+          "pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 transition-opacity duration-(--duration-micro) ease-out group-hover:opacity-0 group-has-[[data-tab-close]:focus-visible]:opacity-0 group-has-[[role=tab]:focus-visible]:opacity-0",
+        !pinned && active && "coarse:opacity-0 [:root[data-pointer=touch]_&]:opacity-0",
+        !pinned && tab.closing === true && "opacity-0",
+      )}
+    />
+  );
+}
+
+function closeButton(tab: WorkspaceTab, active: boolean, actions: TabActions) {
+  return (
+    <IconButton
+      label={`Close ${tab.title}`}
+      icon={<X />}
+      data-tab-close
+      loading={tab.closing === true}
+      onClick={(event) => {
+        // A finger has no hover to show an inactive tab's Close first, so its tap there selects the tab. The root
+        // still names the last pointer when a finger's first tap lands, so this, not the class below, decides it.
+        const native = event.nativeEvent;
+        const finger = "pointerType" in native && native.pointerType === "touch";
+        if (!active && finger) actions.select(tab.id);
+        else actions.close(tab.id);
+      }}
+      className={cn(
+        // Its place is kept while hidden, so showing it never resizes the tab. A mouse shows it over the tab, the
+        // keyboard on focus. A finger has no hover, by the device (coarse:) or by the last pointer (data-pointer,
+        // a touchscreen laptop's finger), so there only the selected tab shows and takes it.
+        "relative z-[2] ml-auto size-5 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 group-has-[[role=tab]:focus-visible]:opacity-100 [&_svg:not([data-slot=spinner])]:size-3",
+        active
+          ? "coarse:opacity-100 [:root[data-pointer=touch]_&]:opacity-100"
+          : "text-muted-foreground hover:text-foreground coarse:pointer-events-none [:root[data-pointer=touch]_&]:pointer-events-none",
+        tab.closing === true && "opacity-100",
+      )}
+    />
+  );
+}
+
+function TabMenuItems(props: TabItemProps) {
+  const { tab, index, leftmost, rightmost, closesRight, closesOthers, offers, actions } = props;
+  const pinned = tab.pinned === true;
+  return (
+    <>
       <MenuItem
         icon={<ArrowLeft />}
         disabled={index <= leftmost}
@@ -309,6 +315,6 @@ export const TabItem = memo(function TabItem(props: TabItemProps) {
           </MenuItem>
         </>
       ) : null}
-    </ContextMenu>
+    </>
   );
-}, sameItem);
+}

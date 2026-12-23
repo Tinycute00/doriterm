@@ -53,7 +53,7 @@ export async function verifiedRoster(
   mesh: string,
   old: string,
   seed: Uint8Array,
-): Promise<{ readonly records: readonly Signed[]; readonly responding: readonly RestoreHolder[] }> {
+): Promise<{ readonly records: readonly Signed[]; readonly responding: ReadonlySet<RestoreHolder> }> {
   const sets = await Promise.allSettled(
     locator.holders.map(async (holder) => {
       const lookup = await lookupFor(p0, locator, holder.hostId);
@@ -75,16 +75,16 @@ export async function verifiedRoster(
       return { holder, records: json["records"] };
     }),
   );
-  const received = sets.flatMap((result) =>
-    result.status === "fulfilled" && result.value !== undefined ? [result.value] : [],
-  );
-  const merged = mergeAtDoor(
-    [],
-    [],
-    received.flatMap(({ records }) => records),
-  );
+  const responding = new Set<RestoreHolder>();
+  const records: Signed[] = [];
+  for (const result of sets) {
+    if (result.status !== "fulfilled" || result.value === undefined) continue;
+    responding.add(result.value.holder);
+    for (const record of result.value.records) records.push(record);
+  }
+  const merged = mergeAtDoor([], [], records);
   const found = merged.stored.find((record) => parseRecord(record)?.type === "found");
   if (found === undefined || meshIdOf(found) !== mesh || !viewOf(merged.stored).members.has(old))
     throw new Error("This device is no longer a current mesh member. Ask for an invite.");
-  return { records: merged.stored, responding: received.map(({ holder }) => holder) };
+  return { records: merged.stored, responding };
 }

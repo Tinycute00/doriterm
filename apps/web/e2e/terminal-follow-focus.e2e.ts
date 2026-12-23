@@ -334,7 +334,11 @@ for (const renderer of RENDERERS) {
     expect(await page.evaluate(() => Reflect.get(window, "__e2eScrollsOffEnd")), "scrolls off the end").toEqual([]);
   });
 
-  test(`${renderer}: a pane pinned to its end stays there through a hundred changes of its font, size, layout and tab (#3618)`, async ({
+  // WebGL here is software: each present is a drawImage on the page's main thread, so the hundred changes take ~85 s
+  // with the runner to themselves and ran past 300 s while three other workers shared a 4-vCPU runner. The test waits on
+  // the frames themselves, so it runs alone after the rest (@runs-alone, scripts/e2e.ts) rather than on a longer
+  // clock that a busier runner would outrun again.
+  test(`${renderer}: a pane pinned to its end stays there through a hundred changes of its font, size, layout and tab (#3618)${renderer === "webgl" ? " @runs-alone" : ""}`, async ({
     page,
   }) => {
     test.setTimeout(300_000);

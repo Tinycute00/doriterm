@@ -36,14 +36,14 @@ type Placement = "route-edge" | "route" | "dialog" | "floating" | "edge" | "pane
  * A floating positioner's collision-adjusted pivot wins over the measured trigger. Centred Base UI dialogs
  * have an additional half-size CSS translate. Layout offsets exclude the entrance scale.
  */
-export function useSurfaceRef(
+export function useSurfaceRef<T extends HTMLElement = HTMLDivElement>(
   placement: Placement,
-  ref?: RefObject<HTMLDivElement | null>,
+  ref?: RefObject<T | null>,
   trigger?: RefObject<Element | null>,
 ) {
   const origins = use(TransitionOrigin);
   return useCallback(
-    (node: HTMLDivElement | null) => {
+    (node: T | null) => {
       if (ref) ref.current = node;
       if (!node || !origins || sources.has(node)) return;
       const source =

@@ -1,4 +1,5 @@
 import type { Terminal } from "@doriface/protocol";
+import { displaySubscription } from "./display-subscription.ts";
 import { NO_TERMINALS, type TerminalsState } from "./terminals-state.ts";
 
 /** Keeps the roster's feed open while a reader is here; returns the release. */
@@ -30,6 +31,8 @@ export class LiveTerminals {
 
   /** Told on every change of any terminal. */
   subscribe = (listener: () => void): (() => void) => this.#add(this.#listeners, listener);
+
+  readonly subscribeDisplay = displaySubscription(this.subscribe);
 
   /** Told only when the terminal at `address` changes. */
   subscribeTo(address: string, listener: () => void): () => void {

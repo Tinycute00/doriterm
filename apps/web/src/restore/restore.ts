@@ -75,7 +75,7 @@ export async function prepareRestore(passkey: Passkey, name: string): Promise<Pr
       const old = base64urlEncode(ed25519.getPublicKey(seed));
       const { records, responding } = await verifiedRoster(p0, locator, mesh, old, seed);
       const holders = currentHolders(records, locator.holders);
-      const candidates = holders.filter((candidate) => responding.includes(candidate));
+      const candidates = holders.filter((candidate) => responding.has(candidate));
       if (candidates.length === 0) throw new Error("No saved holder is still a member. Ask for an invite.");
       const fresh = generateHostIdentity();
       const fields = {

@@ -1,3 +1,4 @@
+import type { PairedDevicesDoc } from "@doriface/protocol";
 import { type DeviceStore, deviceIdOf, type PairedDevice } from "./state/devices.ts";
 
 /** One paired device as a surface shows it: the short id a person can read out, its name, and when it paired. */
@@ -20,6 +21,16 @@ const view = (device: PairedDevice): DeviceView => ({
   name: device.name,
   id: deviceIdOf(device),
   pairedAt: device.pairedAt,
+});
+
+/**
+ * The `doriface-devices` document this host writes on its own core (#2002): the same rows the loopback list answers,
+ * read by any client of the host over any transport. No key is in it: the short id is what a person reads out.
+ */
+export const pairedDevicesDoc = (self: string, devices: Pick<DeviceStore, "list">): PairedDevicesDoc => ({
+  v: 1,
+  self,
+  devices: devices.list().map(view),
 });
 
 /** No device has the handle that was given; the routes answer 404 rather than 500. */

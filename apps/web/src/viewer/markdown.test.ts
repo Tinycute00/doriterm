@@ -57,3 +57,8 @@ test("Markdown files and outside links are told apart by name", () => {
   expect(["README.md", "notes.MARKDOWN", "page.mdx", "main.ts"].map(isMarkdown)).toEqual([true, true, true, false]);
   expect(["https://a.b", "mailto:x@y.z", "docs/a.md", "#top"].map(isExternal)).toEqual([true, true, false, false]);
 });
+
+test("a malformed image escape leaves that image unresolved without throwing", () => {
+  expect(besideFile("~/site/README.md", "img/diagram%ZZ.png")).toBeNull();
+  expect(besideFile("~/site/README.md", "img/%E0%A4.png")).toBeNull();
+});

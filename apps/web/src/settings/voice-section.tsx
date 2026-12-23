@@ -4,7 +4,8 @@ import type { Engine } from "../voice/voice-settings.ts";
 import { DesktopRecognizerNote } from "./desktop-recognizer-note.tsx";
 import { engineChoices, type ShownEngine, shownEngine } from "./engine-choices.ts";
 import { useVoiceSettings, voiceStore } from "../voice/voice-store.ts";
-import { captionClass, rowDetailClass, SectionHeader, sectionStackClass } from "./settings-layout.tsx";
+import { captionClass, rowDetailClass, sectionStackClass } from "./row-classes.ts";
+import { SectionHeader } from "./settings-layout.tsx";
 import { SonioxSettings } from "./soniox-settings.tsx";
 import { TestDictation } from "./test-dictation.tsx";
 import { VoiceLanguages } from "./voice-languages.tsx";
@@ -29,6 +30,33 @@ const BLOCKED: Readonly<Record<VoiceBlocked, string>> = {
 
 const noteClass = `max-w-measure px-(--settings-caption-inset) text-pretty ${rowDetailClass}`;
 
+function SpeechEngine({ engine, blocked }: { readonly engine: Engine; readonly blocked: VoiceBlocked | null }) {
+  const native = blocked === null ? desktopDictation() : null;
+  const desktop = inDesktopApp(window);
+  const shown = shownEngine(engine, desktop);
+  return (
+    <section aria-labelledby="voice-engine" className="flex flex-col gap-3">
+      <h3 id="voice-engine" className={captionClass}>
+        Speech engine
+      </h3>
+      <SegmentedControl<ShownEngine>
+        label="Speech engine"
+        options={engineChoices(desktop)}
+        value={shown}
+        onValueChange={(next) => voiceStore.update({ engine: next })}
+        className="w-full rounded-full [&>button]:rounded-full"
+      />
+      {/* The app's own recognizer is the system's, which the note under it names; the browser's notes do not apply. */}
+      {desktop && shown === "device" ? null : (
+        <p data-engine-note className={noteClass}>
+          {ENGINE_NOTE[engine]}
+        </p>
+      )}
+      {native !== null && shown === "device" ? <DesktopRecognizerNote native={native} className={noteClass} /> : null}
+    </section>
+  );
+}
+
 /**
  * Settings > Voice input as mockup P6 draws it: the speech engine, where its audio goes, the Soniox rows when Soniox
  * is chosen, the languages, and a test take. Where the page cannot listen at all it says so instead (#391).
@@ -36,9 +64,6 @@ const noteClass = `max-w-measure px-(--settings-caption-inset) text-pretty ${row
 export function VoiceSection() {
   const settings = useVoiceSettings();
   const blocked = voiceBlocked(window);
-  const native = blocked === null ? desktopDictation() : null;
-  const desktop = inDesktopApp(window);
-  const shown = shownEngine(settings.engine, desktop);
   const listens = blocked === null || settings.engine === "soniox";
   const notice =
     blocked === null ? null : (
@@ -56,27 +81,7 @@ export function VoiceSection() {
         notice
       ) : (
         <>
-          <section aria-labelledby="voice-engine" className="flex flex-col gap-3">
-            <h3 id="voice-engine" className={captionClass}>
-              Speech engine
-            </h3>
-            <SegmentedControl<ShownEngine>
-              label="Speech engine"
-              options={engineChoices(desktop)}
-              value={shown}
-              onValueChange={(next) => voiceStore.update({ engine: next })}
-              className="w-full rounded-full [&>button]:rounded-full"
-            />
-            {/* The app's own recognizer is the system's, which the note under it names; the browser's notes do not apply. */}
-            {desktop && shown === "device" ? null : (
-              <p data-engine-note className={noteClass}>
-                {ENGINE_NOTE[settings.engine]}
-              </p>
-            )}
-            {native !== null && shown === "device" ? (
-              <DesktopRecognizerNote native={native} className={noteClass} />
-            ) : null}
-          </section>
+          <SpeechEngine engine={settings.engine} blocked={blocked} />
           {notice}
           {settings.engine === "soniox" ? <SonioxSettings /> : null}
           {listens ? <VoiceLanguages /> : null}

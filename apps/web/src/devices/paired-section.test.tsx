@@ -23,6 +23,7 @@ const pairedOf = (view: PairedDevicesView): PairedDevices => ({
   revoking: null,
   ask: () => {},
   revoke: async () => {},
+  canRevoke: true,
 });
 
 const render = (view: PairedDevicesView) =>

@@ -69,3 +69,19 @@ test("the app is installable, serves its icons and registers its service worker"
   });
   expect(installabilityErrors).toEqual([]);
 });
+
+test("the installed app serves its document index and both catalog names outside the app shell", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(async () => navigator.serviceWorker.ready.then(() => undefined));
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+
+  const index = await page.goto("/llms.txt");
+  expect(index?.headers()["content-type"]).toContain("text/plain");
+  expect(await index?.text()).toMatch(/\[[^\]]+\]\(https:\/\/terminal\.dori\.bot\/docs\/\)/);
+
+  const catalog = await page.goto("/.well-known/ai-catalog.json");
+  const data: unknown = await catalog?.json();
+  expect(data).toMatchObject({ entries: [{ url: expect.stringMatching(/^https:\/\/.+\/SKILL\.md$/) }] });
+  const alias = await page.goto("/.well-known/ard.json");
+  expect(await alias?.json()).toEqual(data);
+});

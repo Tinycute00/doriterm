@@ -62,10 +62,10 @@ describe("the agent skill line a machine's row shows (#2653)", () => {
       ...status(dir("installed", "1.2.0")),
       skills: [
         { name: "doriterm", bundled: "1.2.0", dirs: [dir("installed", "1.2.0")] },
-        { name: "doriterm-ultimate", bundled: "1.2.0", dirs: [dir("missing")] },
+        { name: "extra", bundled: "1.2.0", dirs: [dir("missing")] },
       ],
     });
-    expect(line).toEqual({ lines: ["Agent skill installed v1.2.0", "SDK skill not installed"], action: "install" });
+    expect(line).toEqual({ lines: ["Agent skill installed v1.2.0", "extra skill not installed"], action: "install" });
   });
 
   test("a copy Doriterm did not install is named beside a missing one, so Install is not read as covering it", () => {
@@ -73,14 +73,14 @@ describe("the agent skill line a machine's row shows (#2653)", () => {
       ...status(dir("installed", "1.2.0")),
       skills: [
         {
-          name: "doriterm-ultimate",
+          name: "extra",
           bundled: "1.2.0",
           dirs: [dir("foreign"), { dir: "~/.claude/skills", state: "missing" }],
         },
       ],
     });
     expect(line?.lines).toEqual([
-      "SDK skill not installed; not installed by Doriterm in ~/.agents/skills, so left alone",
+      "extra skill not installed; not installed by Doriterm in ~/.agents/skills, so left alone",
     ]);
   });
 

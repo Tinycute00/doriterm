@@ -16,7 +16,12 @@ export interface TerminalMenuItem {
   readonly keys?: readonly string[];
 }
 
-export type TerminalMenuEntry = TerminalMenuItem | { readonly kind: "separator" };
+interface Separator {
+  readonly kind: "separator";
+  readonly before: string;
+}
+
+export type TerminalMenuEntry = TerminalMenuItem | Separator;
 
 export interface TerminalMenuState {
   /** The text selected when the menu opened; empty when nothing was. */
@@ -27,17 +32,17 @@ export interface TerminalMenuState {
   readonly platform: Platform;
 }
 
-const ROWS: readonly (readonly [action: string, label: string] | null)[] = [
+const ROWS: readonly (readonly [action: string, label: string] | Separator)[] = [
   ["terminal.copy", "Copy"],
   ["terminal.paste", "Paste"],
   ["terminal.select_all", "Select all"],
-  null,
+  { kind: "separator", before: "find" },
   ["terminal.search", "Find…"],
   ["terminal.clear", "Clear screen"],
-  null,
+  { kind: "separator", before: "split" },
   ["pane.split:right", "Split right"],
   ["pane.split:down", "Split down"],
-  null,
+  { kind: "separator", before: "tab" },
   ["tab.new", "New tab"],
   ["pane.close", "Close pane"],
 ];
@@ -52,8 +57,8 @@ const WRITES = new Set(["terminal.paste", "terminal.clear"]);
 export function terminalMenuEntries(state: TerminalMenuState): TerminalMenuEntry[] {
   const entries: TerminalMenuEntry[] = [];
   for (const row of ROWS) {
-    if (row === null) {
-      entries.push({ kind: "separator" });
+    if ("kind" in row) {
+      entries.push(row);
       continue;
     }
     const [action, label] = row;

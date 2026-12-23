@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { desktopUpdateSetting, type DesktopUpdateStatus } from "../desktop/update-setting.ts";
-import { statusLine, UpdateChannelRow } from "./update-channel-row.tsx";
+import { statusLine } from "./use-update-state.ts";
+import { UpdateChannelRow } from "./update-channel-row.tsx";
 
 test("each updater state has its own line, and a failed check, a stall and a too-old build are told apart", () => {
   const lines: [DesktopUpdateStatus | null, string][] = [

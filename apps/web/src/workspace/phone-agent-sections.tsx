@@ -21,10 +21,6 @@ const STATUS_OF: Readonly<Record<string, AgentStatus>> = {
   offline: "unknown",
 };
 
-/** The groups a filter keeps: All folds Idle behind its own button; a state shows its group alone. */
-export const filteredGroups = (groups: readonly AgentGroup[], filter: PhoneAgentFilter): readonly AgentGroup[] =>
-  filter === "all" ? groups : groups.filter((group) => group.key === filter);
-
 /** The filter pills: All, then each attention state with its count; a state with no agents is not offered. */
 export function PhoneFilterPills(props: {
   readonly groups: readonly AgentGroup[];

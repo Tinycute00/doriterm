@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import type { FocusRequest } from "@doriface/protocol/panels";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { focusStep, type FocusTarget } from "./agent-focus.ts";
+import { useSteady } from "./steady.ts";
 import type { Layout } from "./use-layout.ts";
 
 export interface AgentFocus {
@@ -31,37 +33,50 @@ export function useAgentFocus(layout: Layout, clock: () => number = Date.now): A
   }, [clock]);
 
   const { tabs, layoutOf, focusPane } = layout;
+  // A remote close can remove the target without a new focus request. Retire that offer before it can be clicked.
+  if (
+    offer !== null &&
+    !tabs.some((tab) => tab.key === offer.key && tab.panes.some((pane) => pane.id === offer.pane))
+  ) {
+    setOffer(null);
+  }
+  const activate = useCallback(
+    (target: FocusTarget) => {
+      focusPane(target.key, target.pane);
+      setOffer(null);
+    },
+    [focusPane],
+  );
   const machines = [...new Set([null, ...tabs.map((tab) => tab.machine)])];
-  const requests = machines.map((machine) => layoutOf(machine)).filter((each) => each?.uiLoaded === true);
-  const key = requests.map((each) => `${each?.machineId ?? ""}:${each?.ui?.focus?.at ?? 0}`).join(",");
+  const requests = useSteady(
+    machines.flatMap((name) => {
+      const machine = layoutOf(name);
+      return machine?.uiLoaded ? [{ machineId: machine.machineId, request: machine.ui?.focus }] : [];
+    }),
+  );
 
-  useEffect(() => {
-    for (const machine of requests) {
-      if (machine === undefined) continue;
-      const { seen: next, step } = focusStep({
-        request: machine.ui?.focus,
-        seen: seen.current.get(machine.machineId),
-        machineId: machine.machineId,
-        tabs,
-        lastInput: lastInput.current,
-        now: clock(),
-      });
-      seen.current.set(machine.machineId, next);
-      if (step.kind === "move") {
-        focusPane(step.key, step.pane);
-        setOffer(null);
-      } else if (step.kind === "offer") {
-        setOffer(step);
-      }
-    }
-    // The requests are compared by their machine and time (`key`); tabs only name the pane once it is asked for.
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
+  // An incoming request uses the latest committed layout and input time. Changes to either alone never replay it.
+  const follow = useEffectEvent((machineId: string | null, request: FocusRequest | undefined) => {
+    const { seen: next, step } = focusStep({
+      request,
+      machineId,
+      tabs,
+      seen: seen.current.get(machineId),
+      lastInput: lastInput.current,
+      now: clock(),
+    });
+    seen.current.set(machineId, next);
+    if (step.kind === "move") activate(step);
+    else if (step.kind === "offer") setOffer(step);
+  });
+  // Apply the incoming focus before the workspace paints a frame with the previous pane still active.
+  useLayoutEffect(() => {
+    for (const { machineId, request } of requests) follow(machineId, request);
+  }, [requests]);
 
   const go = useCallback((): void => {
-    if (offer !== null) focusPane(offer.key, offer.pane);
-    setOffer(null);
-  }, [focusPane, offer]);
+    if (offer !== null) activate(offer);
+  }, [activate, offer]);
   const dismiss = useCallback((): void => setOffer(null), []);
   return { offer, go, dismiss };
 }

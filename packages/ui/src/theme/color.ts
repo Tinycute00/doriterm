@@ -46,9 +46,14 @@ export function isLight(rgb: Rgb): boolean {
   return (0.2126 * channel(rgb, 16) + 0.7152 * channel(rgb, 8) + 0.0722 * channel(rgb, 0)) / 255 > 0.5;
 }
 
-function linear(value: number): number {
+// Each contrast check compares two colours across the same 256 possible sRGB channel values.
+const LINEAR = Array.from({ length: 256 }, (_, value) => {
   const c = value / 255;
   return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+});
+
+function linear(value: number): number {
+  return LINEAR[value] ?? 0;
 }
 
 /** WCAG 2.2 relative luminance. */

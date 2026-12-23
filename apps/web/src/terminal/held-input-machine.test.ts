@@ -101,3 +101,40 @@ test("a view that stopped watching drops no hold and writes nothing when the lin
   line("connected");
   expect([took, dropped]).toEqual([[], []]);
 });
+
+test("a connected machine can still route the old viewer to a dead line (#4113)", () => {
+  jest.useFakeTimers();
+  const lines = new MachineLines();
+  const lost: TerminalInput[] = [];
+  const delivered: TerminalInput[] = [];
+  let sink: InputSink | null = { write: (data) => (lost.push(data), true) };
+  const held = new HeldInput(
+    new UnprovenLinks(),
+    () => link,
+    () => sink,
+    {
+      lines,
+      machine: () => "rack",
+      dropped: () => {
+        throw new Error("unexpected expiry");
+      },
+      renewViewer: () => {
+        sink = null;
+      },
+    },
+  );
+  const stop = held.watch();
+  lines.heard(link, [{ name: "rack", state: "unreachable" }]);
+  held.send("o");
+  held.send("한");
+  lines.heard(link, [{ name: "rack", state: "connected" }]);
+  held.send("\u0003");
+  expect(lost).toEqual([]);
+  expect(held.ready()).toBe(false);
+  sink = { write: (data) => (delivered.push(data), true) };
+  held.flush();
+  held.flush();
+  expect(delivered).toEqual(["o", "한", "\u0003"]);
+  jest.advanceTimersByTime(HOLD_MS);
+  stop();
+});

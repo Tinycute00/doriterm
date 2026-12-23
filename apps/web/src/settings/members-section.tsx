@@ -4,6 +4,8 @@ import type { ReactNode } from "react";
 import type { MemberEntry } from "../connection/mesh-connections.ts";
 import { connectionStore, useConnectionSettings, useMeshMembers } from "../connection/store.ts";
 import { RetryButton } from "../workspace/retry-button.tsx";
+import { rowAction, summarizeMembers, memberProblem } from "./member-row.ts";
+import { ResumeReason } from "./resume-reason.tsx";
 import { showMachine } from "../mesh/membership-state.ts";
 
 const WORDS: Readonly<Record<MemberEntry["state"]["phase"], string>> = {
@@ -13,37 +15,6 @@ const WORDS: Readonly<Record<MemberEntry["state"]["phase"], string>> = {
   "host-failed": "Did not start",
   failed: "Offline",
 };
-
-const PROBLEMS = new Set(["failed", "host-failed"]);
-
-/**
- * Whether the list is shown, how many rows it has and how many read connected, decided away from React so the rule can
- * be tested: every member this app holds a session to keeps its own row, one member dropping says so in that row instead
- * of taking the list with it, and a single machine is no list at all (#1296, #942 stage 6).
- */
-export interface MembersSummary {
-  readonly listed: boolean;
-  readonly total: number;
-  readonly open: number;
-}
-
-export function summarizeMembers(entries: readonly MemberEntry[]): MembersSummary {
-  return {
-    listed: entries.length >= 2,
-    total: entries.length,
-    open: entries.filter((entry) => entry.state.phase === "open").length,
-  };
-}
-
-/**
- * What a member's row offers (#1296): a machine in trouble offers Retry, which is what brings it back; any other machine
- * than the one this app is attached to offers Switch to this machine; the attached one offers nothing. Decided away from
- * React so the rule the row renders is the rule the tests pin.
- */
-export function rowAction(entry: MemberEntry, selectedHostId: string): "retry" | "switch" | null {
-  if (PROBLEMS.has(entry.state.phase)) return "retry";
-  return entry.target.hostId === selectedHostId ? null : "switch";
-}
 
 function title(icon: ReactNode, name: string) {
   return (
@@ -58,12 +29,13 @@ function title(icon: ReactNode, name: string) {
 
 function stateLine(entry: MemberEntry): ReactNode {
   const { state } = entry;
-  const problem = PROBLEMS.has(state.phase);
+  const problem = memberProblem(state.phase);
   // A session being carried on over a new socket is not connected yet: the row says what the status bar says (#2424).
   const word = state.phase === "open" && state.resuming === true ? "Reconnecting" : WORDS[state.phase];
   return (
     <>
       <span className={cn(problem && "text-status-blocked-text")}>{word}</span>
+      <ResumeReason state={state} />
       {state.phase === "failed" ? (
         <TechnicalDetails details={state.error.message} label={entry.target.hostName || entry.target.hostId} />
       ) : null}
@@ -86,7 +58,7 @@ export function MemberConnections({
     // Named so a screen reader can tell this list from the Machines list under it (#1170).
     <ul aria-label="Connections" className="flex flex-col divide-y divide-border">
       {members.map((entry) => {
-        const action = rowAction(entry, selectedHostId);
+        const action = rowAction(entry.target.hostId, entry.state.phase, selectedHostId);
         return (
           <li key={entry.target.hostId}>
             <SettingRow

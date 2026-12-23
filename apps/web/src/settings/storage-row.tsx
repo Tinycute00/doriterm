@@ -1,24 +1,9 @@
 import { Button, SettingRow } from "@doriface/ui";
 import { useState } from "react";
 import { isIos } from "../device/install.ts";
-import { keepStorage, type StorageKeeping, useStorageKeeping } from "../storage/keep-storage.ts";
-import { type Container, currentContainer } from "../storage/storage-mark.ts";
-
-export type StorageVerdict = "kept" | "best-effort" | "safari-tab";
-
-/**
- * What Settings says about this app's storage. A Safari tab on iOS loses its script storage after 7 days without use
- * whatever persist() answered (WebKit's cap exempts only a Home Screen app), so there it says that, not "Kept" (#3249).
- */
-export function storageVerdict(
-  keeping: StorageKeeping | null,
-  container: Container,
-  ios: boolean,
-): StorageVerdict | null {
-  if (ios && container === "tab") return "safari-tab";
-  if (keeping === "kept") return "kept";
-  return keeping === "best-effort" ? "best-effort" : null;
-}
+import { keepStorage, useStorageKeeping } from "../storage/keep-storage.ts";
+import { storageVerdict } from "./storage-verdict.ts";
+import { currentContainer } from "../storage/storage-mark.ts";
 
 export function StorageRow() {
   const keeping = useStorageKeeping();

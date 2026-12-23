@@ -14,10 +14,11 @@ export function useMachineLine(
   lines: MachineLines = machineLines,
 ): string | null {
   const machine = machineOf(address);
-  useEffect(
-    () => (machine === undefined || !shown ? undefined : lines.watch(connection)),
-    [connection, machine, shown, lines],
-  );
+  useEffect(() => {
+    if (machine === undefined || !shown) return;
+    const unwatch = lines.watch(connection);
+    return () => unwatch();
+  }, [connection, machine, shown, lines]);
   const subscribe = useCallback((changed: () => void) => lines.subscribe(changed), [lines]);
   const down = useSyncExternalStore(subscribe, () => (machine === undefined ? false : lines.down(connection, machine)));
   return down && machine !== undefined ? machine : null;

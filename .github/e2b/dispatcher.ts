@@ -32,7 +32,8 @@ export const realClock: Clock = { now: () => Date.now(), sleep: (ms) => Bun.slee
 /** The E2B side, one call per step so a test can fail any of them. */
 export type Sandboxes = {
   create(metadata: SandboxMetadata, idempotencyKey: string): Promise<string>;
-  startRunner(sandboxId: string, jit: string): Promise<void>;
+  /** Starts the job's runner; `exited` settles true once that runner has exited, false when that cannot be known. */
+  startRunner(sandboxId: string, jit: string): Promise<{ readonly exited: Promise<boolean> }>;
   kill(sandboxId: string): Promise<void>;
 };
 
@@ -134,15 +135,20 @@ export function dispatcher(deps: Deps) {
   };
 
   /** A sandbox with the job's runner in it; the same idempotency key on every attempt makes at most one sandbox. */
-  async function start(job: Job, routed: RoutedJob, sha: string, jit: string): Promise<string> {
+  async function start(
+    job: Job,
+    routed: RoutedJob,
+    sha: string,
+    jit: string,
+  ): Promise<{ readonly sandboxId: string; readonly exited: Promise<boolean> }> {
     for (let attempt = 1; ; attempt++) {
       let sandboxId: string | undefined;
       try {
         // oxlint-disable-next-line no-await-in-loop -- a retry follows only a failed attempt
         sandboxId = await sandboxes.create(sandboxMetadata(routed, sha), idempotencyKey(routed, job.id));
         // oxlint-disable-next-line no-await-in-loop -- the runner starts in the sandbox this attempt made
-        await sandboxes.startRunner(sandboxId, jit);
-        return sandboxId;
+        const { exited } = await sandboxes.startRunner(sandboxId, jit);
+        return { sandboxId, exited };
       } catch (error) {
         if (attempt >= CREATE_ATTEMPTS)
           throw new SandboxStartError(`${routed.job}: ${String(error)}`, { cause: error });
@@ -164,9 +170,12 @@ export function dispatcher(deps: Deps) {
         log(`${routed.job}: another dispatcher's runner serves it`);
         return;
       }
-      const sandboxId = await start(job, routed, sha, jit);
-      state.served.set(job.id, { job: routed.job, sandboxId, startedAt: clock.now() });
+      const { sandboxId, exited } = await start(job, routed, sha, jit);
+      const served: Served = { job: routed.job, sandboxId, startedAt: clock.now() };
+      state.served.set(job.id, served);
       log(`${routed.job}: runner ${name} in sandbox ${sandboxId}`);
+      // The runner's exit ends its sandbox at once; a read that sees the job completed first does it instead.
+      void exited.then((ended) => (ended ? endSandbox(served, "its runner exited") : undefined));
     })()
       .catch(async (error: unknown) => {
         if (!(error instanceof SandboxStartError)) {
@@ -183,6 +192,18 @@ export function dispatcher(deps: Deps) {
       .finally(() => state.starting.delete(job.id));
     state.starting.set(job.id, work);
     return work;
+  }
+
+  /** Kills a served job's sandbox once, whichever of the runner's exit and the job's completed read comes first. */
+  async function endSandbox(served: Served, why: string): Promise<void> {
+    if (served.endedAt !== undefined) return;
+    served.endedAt = clock.now();
+    try {
+      await sandboxes.kill(served.sandboxId);
+      log(`${served.job}: ${why}, sandbox ${served.sandboxId} killed`);
+    } catch (error) {
+      log(`${served.job}: killing sandbox ${served.sandboxId} failed (the run's sweep removes it): ${String(error)}`);
+    }
   }
 
   /** A job queued behind a runner another dispatcher registered: still that one's, or reclaimed after RECLAIM_MS. */
@@ -236,10 +257,8 @@ export function dispatcher(deps: Deps) {
         const known = state.served.get(job.id);
         if (known === undefined && job.status === "queued" && !state.cancelled && !state.starting.has(job.id)) {
           if (await reclaim(state, job, routed)) void serve(state, job, routed);
-        } else if (known !== undefined && known.endedAt === undefined && job.status === "completed") {
-          await sandboxes.kill(known.sandboxId);
-          known.endedAt = clock.now();
-          log(`${known.job}: completed, sandbox ${known.sandboxId} killed`);
+        } else if (known !== undefined && job.status === "completed") {
+          await endSandbox(known, "completed");
         }
       }),
     );

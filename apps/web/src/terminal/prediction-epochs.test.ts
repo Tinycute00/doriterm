@@ -122,6 +122,39 @@ describe("what a consumer sees of a prediction", () => {
 });
 
 describe("a submitted line starts a new epoch (mosh become_tentative on CR)", () => {
+  test("a single write that scrolls the echo off the bottom row leaves no prediction on the next prompt (#3294)", () => {
+    const h = harness();
+    const row = h.screen.rows() - 1;
+    h.screen.at = { row, col: 0 };
+    h.screen.echo("$ ");
+    h.predictor.reset();
+    confirmed(h, "e");
+    for (const key of "cho") h.predictor.typed(key, "key");
+    h.predictor.typed("\r", "key");
+    h.predictor.wrote(); // A write without cursor movement is not an answer.
+    expect(texts(h)).toEqual(["c", "h", "o"]);
+
+    // The pacer delivers the remaining echo and the new prompt together. Force the fake screen's wrap to scroll.
+    h.screen.echo("cho");
+    h.screen.at = { row, col: h.screen.cols() };
+    h.hostEchoes("$ ");
+    expect(h.screen.cursor()).toEqual({ row, col: 2 });
+    expect(texts(h)).toEqual([]);
+    expect(h.predictor.typed("x", "key")).toMatchObject({ cell: { row, col: 2 } });
+    expect(texts(h)).toEqual([]);
+  });
+
+  test("the host leaving the input row retires drawn cells without waiting for expiry", () => {
+    const h = harness();
+    confirmed(h);
+    h.predictor.typed("a", "key");
+    h.predictor.typed("\r", "key");
+    expect(texts(h)).toEqual(["a"]);
+    nextRow(h);
+    expect(texts(h)).toEqual([]);
+    expect(h.predictor.visibleCursor()).toBeNull();
+  });
+
   test("a key typed after Enter is not drawn before its echo; the same key typed without Enter is", () => {
     const h = harness();
     confirmed(h);

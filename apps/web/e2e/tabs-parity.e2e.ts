@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { type Browser, devices, type Locator, type Page } from "@playwright/test";
 import { agentRow, IDLE_SHELL } from "./agents.ts";
 import { E2E_HOST_PORT, E2E_TOKEN } from "./config.ts";
+import { countPanes } from "./core-tabs.ts";
 import { getCoreDoc } from "./core-doc.ts";
 import { expect, laidOutBox, opened, test, pressNewTab } from "./fixtures.ts";
 import { routeHcSocket } from "./hc-socket.ts";
@@ -52,12 +53,7 @@ function panesIn(id: string): number {
   const tab = saved()
     .flatMap((space) => space.tabs ?? [])
     .find((each) => each.id === id);
-  const count = (node: unknown): number => {
-    if (typeof node !== "object" || node === null) return 0;
-    const children = (node as { children?: unknown[] }).children;
-    return Array.isArray(children) ? children.reduce<number>((sum, child) => sum + count(child), 0) : 1;
-  };
-  return count(tab?.root);
+  return countPanes(tab?.root);
 }
 
 /** Whether hc still lists the terminal live. */
@@ -333,13 +329,15 @@ test("5: a tab moved in the strip keeps its place in the document, and another d
   await other.context().close();
 });
 
-test("6 (B, D): every tab has its close button, so selecting one resizes no tab; a middle-click closes nothing; a space's last tab asks Close space? and closes the space", async ({
+test("6 (B, D): every tab has its close button, so selecting one resizes no tab; a middle-click closes like its close button (#3291); a space's last tab asks Close space? and closes the space", async ({
   page,
 }) => {
   const { shells } = twoSpaces();
   await page.goto("/");
   await spaceRow(page, "beta").click();
   await tabBar(page).filter({ hasText: "b-one" }).click();
+  await expect(tabItem(page, "b-one")).toHaveAttribute("role", "presentation");
+  await expect(tabItem(page, "b-one").getByRole("tab", { name: "b-one" })).toHaveCount(1);
   await expect(tabItem(page, "b-one").getByRole("button", { name: /^Close / })).toHaveCount(1);
   await expect(tabItem(page, "b-two").getByRole("button", { name: /^Close / })).toHaveCount(1);
   const widths = async (): Promise<number[]> =>
@@ -355,10 +353,6 @@ test("6 (B, D): every tab has its close button, so selecting one resizes no tab;
   await tabItem(page, "b-two").hover();
   await expect(twoClose).toHaveCSS("opacity", "1");
   expect(await widths()).toEqual(before);
-
-  await tabItem(page, "b-two").click({ button: "middle" });
-  await expect(tabBar(page)).toHaveText([/b-one/, /b-two/]);
-  expect(live(shells.b2)).toBe(true);
 
   // Its menu closes any tab, as herdr-app's tab menu (Rename, New tab, Close), then pins it or closes the tabs around it
   // (#1561).
@@ -376,6 +370,15 @@ test("6 (B, D): every tab has its close button, so selecting one resizes no tab;
   await page.getByRole("menuitem", { name: "Close tab", exact: true }).click();
   await expect(tabBar(page)).toHaveText([/b-one/], { timeout: 15_000 });
   await expect.poll(() => live(shells.b2), { timeout: 15_000 }).toBe(false);
+
+  // A middle click runs the tab's close action (#3291, carries #2979): on the space's last tab that asks first, as its
+  // close button does, and a Cancel keeps it.
+  await tabItem(page, "b-one").click({ button: "middle" });
+  const middle = page.getByRole("dialog", { name: "Close space?" });
+  await expect(middle).toContainText("beta \u2014 1 tab, 1 terminal");
+  await middle.getByRole("button", { name: "Cancel" }).click();
+  await expect(middle).toBeHidden();
+  expect(live(shells.b1)).toBe(true);
 
   // The space's last tab takes the space with it, and asks first, naming its tabs and terminals (herdr-app space.close).
   await paneOf(page, shells.b1).getByRole("textbox").focus();

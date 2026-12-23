@@ -1,4 +1,5 @@
 import type { HcConnection } from "@doriface/client";
+import { RedialStreak } from "./redial-streak.ts";
 import { useSyncExternalStore } from "react";
 import type { HostStartFailure } from "../desktop/bridge.ts";
 import { AttemptBudget, AttemptTimeoutError } from "./attempt-budget.ts";
@@ -12,7 +13,7 @@ import {
 } from "./connect.ts";
 import type { DirectReason } from "./direct-attempt.ts";
 import { helloName } from "./hello-name.ts";
-import { closeCodeOf, isFinal, isHostOffline } from "./host-failure.ts";
+import { closeCodeOf, isFinal } from "./host-failure.ts";
 import { MeshConnections, type MemberEntry } from "./mesh-connections.ts";
 import { reconnectDelay } from "./reconnect-delay.ts";
 import { type ResumeWiring, wireResume } from "./resume-wiring.ts";
@@ -95,7 +96,6 @@ export type ConnectionState =
  * keep backing off, or a flapping host reconnects on the shortest delay forever (#634); the comparable clients reset at a
  * floor of this order — 10 s in one, 60 s in herdr (`#653`).
  */
-const STABLE_CONNECTION_MS = 10_000;
 
 /** This computer's host, as the desktop app runs it: where it listens now, and why it did not start. */
 export interface LocalHostStarter {
@@ -117,9 +117,6 @@ export class ConnectionStore {
   #relayFirst = false;
   /** Asked before each retry of a loopback link: this computer's host, started again if it died (the desktop app). */
   #localHost: LocalHostStarter | null = null;
-  /** The live connection has been up past {@link STABLE_CONNECTION_MS}, so its next drop starts the ladder over. */
-  #stable = false;
-  #stableTimer: ReturnType<typeof setTimeout> | undefined;
   /** The attempt in flight, so a wake starts a fresh one instead of waiting for it. */
   #current = 0;
   /** A wake already asked for this tick: several page events must cost one attempt, not three. */
@@ -128,10 +125,8 @@ export class ConnectionStore {
   #wokeThisTick = false;
   /** Whether this store is the workspace's selected machine (true by default for standalone stores). */
   #selected = true;
-  /** Last failure was 4404 HostOffline: keep subsequent retries on a single socket (`bestOf: 1`). */
-  #lastHostOffline = false;
-  /** Consecutive 4404 HostOffline failures, walking the offline ladders (reconnect-delay.ts); a wake starts it over. */
-  #offlineStreak = 0;
+  /** Unreachable-host streak and link stability between attempts (redial-streak.ts, doriterm#4095). */
+  readonly #streak = new RedialStreak();
   /** Offline retry timer is paused because the page is hidden; wakes immediately (0 ms) on return. */
   #paused = false;
   #unwatchVisibility: (() => void) | null = null;
@@ -247,7 +242,7 @@ export class ConnectionStore {
   /** Marks whether this member is the workspace's selected machine; unselected offline peers use slower backoff. */
   setSelected(selected: boolean): void {
     this.#selected = selected;
-    if (selected) this.#offlineStreak = 0;
+    if (selected) this.#streak.startOver();
   }
 
   stop(): void {
@@ -256,10 +251,7 @@ export class ConnectionStore {
     this.#resume = null;
     this.#closedFor = null;
     this.#clearWait();
-    clearTimeout(this.#stableTimer);
-    this.#stable = false;
-    this.#lastHostOffline = false;
-    this.#offlineStreak = 0;
+    this.#streak.reset();
     this.#abort?.abort();
     this.#abort = null;
     this.#stale = null;
@@ -276,7 +268,7 @@ export class ConnectionStore {
     const options: OpenOptions = {
       ...(relayFirst ? { skipDirect: true } : {}),
       // Initial fresh connect keeps best-of-3 for lowest latency; retries and post-4404 probes open 1 socket.
-      ...(attempt > 0 || this.#lastHostOffline ? { bestOf: 1 } : {}),
+      ...(attempt > 0 || this.#streak.singleSocket ? { bestOf: 1 } : {}),
     };
     this.#redialing(attempt);
     const started = this.#now();
@@ -347,13 +339,11 @@ export class ConnectionStore {
       this.#closedFor = null;
       const reason = error ?? closedFor ?? new Error("the host closed the connection");
       const drop = { code: closeCodeOf(error), byClient: closedFor !== null };
-      this.#retry(reason, this.#stable ? 0 : attempt + 1, drop);
+      this.#retry(reason, this.#streak.dropped(reason) ? 0 : attempt + 1, drop);
     });
     this.#stale = null;
-    this.#lastHostOffline = false;
-    this.#offlineStreak = 0;
     this.#budget.reset();
-    this.#armStable();
+    this.#streak.opened();
     this.#set({
       phase: "open",
       connection,
@@ -389,30 +379,13 @@ export class ConnectionStore {
     this.#save(this.#settings);
   }
 
-  /**
-   * The live connection has proved itself once it stays up for {@link STABLE_CONNECTION_MS}: from then on a drop starts
-   * the ladder at its shortest delay. Anything shorter keeps the count a link has already earned.
-   */
-  #armStable(): void {
-    clearTimeout(this.#stableTimer);
-    this.#stable = false;
-    this.#stableTimer = setTimeout(() => {
-      this.#stable = true;
-    }, STABLE_CONNECTION_MS);
-  }
-
-  #disarmStable(): void {
-    clearTimeout(this.#stableTimer);
-    this.#stable = false;
-  }
-
   /** Whether there is no network to try on, and the link would need one: a link to this computer does not. */
   #offline(): boolean {
     return typeof navigator !== "undefined" && heldOffline(navigator.onLine !== false, this.#settings, false);
   }
 
   #delayFor(attempt: number, hostOffline: boolean): number {
-    const offlineStreak = this.#offlineStreak;
+    const offlineStreak = this.#streak.streak;
     return reconnectDelay({ attempt, hostOffline, selected: this.#selected, offlineStreak, random: this.#random });
   }
 
@@ -461,7 +434,7 @@ export class ConnectionStore {
   #onVisibilityResume(trigger: ReconnectWakeTrigger): void {
     if (this.#pending === null || this.#state.phase !== "failed") return;
     // A person back at a window that waits out an offline host's long wait dials now (#3584).
-    const backToOffline = trigger === "focus" && this.#lastHostOffline;
+    const backToOffline = trigger === "focus" && this.#streak.singleSocket;
     if (!this.#paused && trigger !== "online" && !backToOffline) return;
     this.#wakePending();
   }
@@ -470,7 +443,7 @@ export class ConnectionStore {
   #wakePending(): void {
     const attempt = this.#pending;
     if (attempt === null || this.#state.phase !== "failed") return;
-    this.#offlineStreak = 0;
+    this.#streak.startOver();
     this.#clearWait();
     this.#markWokeThisTick();
     void this.#again(attempt);
@@ -505,7 +478,6 @@ export class ConnectionStore {
   }
 
   #retry(error: Error, attempt: number, drop?: LinkDrop): void {
-    this.#disarmStable();
     const dropped = drop === undefined ? {} : { drop };
     const settling =
       this.#settings.viewMember === true &&
@@ -523,9 +495,7 @@ export class ConnectionStore {
     // user is reading, and never in loopback mode, where the address is this computer's own gateway rather than a member
     // (review of #994).
     if (this.#settings.mode !== "loopback") this.#rotateMember();
-    const hostOffline = isHostOffline(error);
-    if (hostOffline) this.#lastHostOffline = true;
-    this.#offlineStreak = hostOffline ? this.#offlineStreak + 1 : 0;
+    const hostOffline = this.#streak.failed(error);
     const delay = this.#delayFor(attempt, hostOffline);
     this.#set({
       phase: "failed",

@@ -1,29 +1,23 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { CommandPalette } from "../../src/index.ts";
 import { COMMANDS } from "../data.ts";
 import { ShellFrame } from "./shell.tsx";
 
 /** The palette over the workspace: a dimmed shell, the palette near the top, focus in its input. */
 export function PaletteScreen() {
-  const [open, setOpen] = useState(true);
+  const modal = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    modal.current?.showModal();
+  }, []);
   return (
     <ShellFrame>
-      {open ? (
-        <>
-          <div className="absolute inset-0 bg-black/40" aria-hidden />
-          <div
-            role="dialog"
-            aria-modal
-            aria-label="Command palette"
-            onKeyDown={(event) => {
-              if (event.key === "Escape") setOpen(false);
-            }}
-            className="absolute inset-x-0 top-0 flex justify-center px-3 pt-3 md:pt-[12vh]"
-          >
-            <CommandPalette commands={COMMANDS} defaultQuery="" onCancel={() => setOpen(false)} />
-          </div>
-        </>
-      ) : null}
+      <dialog
+        ref={modal}
+        aria-label="Command palette"
+        className="fixed inset-x-0 top-0 bottom-auto m-0 w-full max-w-none justify-center bg-transparent px-3 pt-3 text-inherit open:flex backdrop:bg-black/40 md:pt-[12vh]"
+      >
+        <CommandPalette commands={COMMANDS} onCancel={() => modal.current?.close()} />
+      </dialog>
     </ShellFrame>
   );
 }

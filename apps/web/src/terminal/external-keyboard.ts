@@ -172,6 +172,18 @@ export function useExternalKeyboard(enabled: boolean): ExternalKeyboardState {
     const media = window.matchMedia(FINE_HOVER_QUERY);
     const viewport = window.visualViewport;
 
+    const android = /Android/i.test(navigator.userAgent);
+    const onPointerDown = (event: PointerEvent): void => {
+      // wterm focuses its field during the tap. Set the mode before that focus, even on a second tap into the same pane.
+      if (android && event.target instanceof Element) {
+        const field = event.target.closest('[data-slot="terminal-viewport"]')?.querySelector("textarea");
+        if (field instanceof HTMLTextAreaElement) {
+          if (detector.snapshot().detected) field.inputMode = "none";
+          else if (field.inputMode === "none") field.inputMode = "text";
+        }
+      }
+      askSoftKeyboard(document.activeElement);
+    };
     const syncMedia = (): void => commit(detector.setFineHover(media.matches));
     const askSoftKeyboard = (target: EventTarget | null): void => {
       if (raisesSoftKeyboard(target)) layoutKb.ask(performance.now());
@@ -188,7 +200,7 @@ export function useExternalKeyboard(enabled: boolean): ExternalKeyboardState {
 
     media.addEventListener("change", syncMedia, { signal: abort.signal });
     // A tap in a focused field asks for the keyboard; a tap that moves the focus into a field asks once it lands there.
-    window.addEventListener("pointerdown", () => askSoftKeyboard(document.activeElement), {
+    window.addEventListener("pointerdown", onPointerDown, {
       capture: true,
       passive: true,
       signal: abort.signal,

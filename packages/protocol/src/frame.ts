@@ -28,6 +28,12 @@ export const FrameKind = {
    * after it starts (herdrdev/herdr-core#233).
    */
   Position: 7,
+  /**
+   * Core to viewer on a stream that negotiated `size_control` (herdr-core 469c7c3): the pty's grid and whether this viewer
+   * leads, in stream order before the DATA drawn for it. The same number as {@link FrameKind.Position}: herdr-core has no
+   * `positions` feature, so a stream reads kind 7 by what it negotiated, never both (#4098).
+   */
+  SizeControl: 7,
 } as const;
 export type KnownFrameKind = (typeof FrameKind)[keyof typeof FrameKind];
 
@@ -152,6 +158,19 @@ export function readPosition(payload: Uint8Array): OutputPosition {
     return Number(value);
   };
   return { epoch: exact(0), offset: exact(8) };
+}
+
+/** A SIZE_CONTROL notice: the grid the core applied and whether this viewer is the one whose size it takes. */
+export interface SizeControlNotice {
+  readonly cols: number;
+  readonly rows: number;
+  readonly leads: boolean;
+}
+
+export function readSizeControl(payload: Uint8Array): SizeControlNotice {
+  if (payload.byteLength !== 5) throw new FrameError(`size control payload must be 5 bytes, got ${payload.byteLength}`);
+  const view = new DataView(payload.buffer, payload.byteOffset, 5);
+  return { cols: view.getUint16(0, true), rows: view.getUint16(2, true), leads: (view.getUint8(4) & 1) === 1 };
 }
 
 export function readResize(payload: Uint8Array): { cols: number; rows: number } {

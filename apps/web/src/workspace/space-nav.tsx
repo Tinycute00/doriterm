@@ -1,16 +1,11 @@
+import type { SpaceTab } from "./space-segment-memory.ts";
 import { Button, SegmentedControl } from "@doriface/ui";
 import { ChevronLeft } from "lucide-react";
 import type { ReactNode } from "react";
 import type { PhoneSection } from "./phone-route.ts";
 
-/** A space's own views on a phone, switched in place under its nav bar. Devices is not one: it is the root bar's. */
-export type SpaceTab = "terminals" | "files" | "changes";
-
-/** The views in their segment's order. */
-export const SPACE_TABS: readonly SpaceTab[] = ["terminals", "files", "changes"];
-
 /** Where Back from a space goes, as its label reads ("‹ Spaces"). */
-export const SECTION_LABEL: Readonly<Record<PhoneSection, string>> = {
+const SECTION_LABEL: Readonly<Record<PhoneSection, string>> = {
   agents: "Agents",
   spaces: "Spaces",
   devices: "Devices",

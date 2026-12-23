@@ -27,6 +27,9 @@ export const SERVER_INSTRUCTIONS =
   '["wait","<terminal>"]; a client that supports MCP events can subscribe to terminal.changed instead.';
 
 const SKILL_PREFIX = "doriterm://skill/";
+/** A file of the skill's manual (SKILL.md and its references), which MCP serves; the SDK's sources are not. */
+export const isManualFile = (file: SkillFile): boolean =>
+  file.path === "SKILL.md" || /^references\/[^/]+\.md$/.test(file.path);
 /** The skill this host carries, as MCP resources, under doriterm://skill/<path>. */
 export const skillResources = (skill: readonly SkillFile[]): readonly object[] =>
   skill.map((file) => ({

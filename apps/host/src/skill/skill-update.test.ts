@@ -31,12 +31,12 @@ describe("an update after the app updated", () => {
     await installSkill(skill("doriterm", "0.1.36"), [agents, claude], clock);
     writeFileSync(at(claude, "doriterm", "references/hc.md"), "my own notes\n");
     mkdirSync(join(root, "clone"));
-    writeFileSync(join(root, "clone", "SKILL.md"), "---\nname: doriterm-ultimate\n---\nfrom git\n");
+    writeFileSync(join(root, "clone", "SKILL.md"), "---\nname: extra\n---\nfrom git\n");
     mkdirSync(agents.path, { recursive: true });
-    symlinkSync(join(root, "clone"), join(agents.path, "doriterm-ultimate"));
+    symlinkSync(join(root, "clone"), join(agents.path, "extra"));
     const store = fileUpdateStore(root);
     const host = agentSkill(
-      [skill("doriterm", "0.1.37"), skill("doriterm-ultimate", "0.1.37")],
+      [skill("doriterm", "0.1.37"), skill("extra", "0.1.37")],
       () => [agents, claude],
       clock,
       store,
@@ -54,7 +54,7 @@ describe("an update after the app updated", () => {
       updated: [{ skill: "doriterm", dir: "~/.agents/skills" }],
       kept: [
         { skill: "doriterm", dir: "~/.claude/skills", kept: "edited" },
-        { skill: "doriterm-ultimate", dir: "~/.agents/skills", kept: "unmanaged" },
+        { skill: "extra", dir: "~/.agents/skills", kept: "unmanaged" },
       ],
     });
     expect((await host.status()).skills?.[0]?.dirs[1]).toEqual({

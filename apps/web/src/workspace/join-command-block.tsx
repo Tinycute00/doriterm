@@ -1,7 +1,7 @@
 import type { HcConnection } from "@doriface/client";
 import { Button, Notice, SegmentedControl, Spinner } from "@doriface/ui";
 import { useEffect, useRef, useState } from "react";
-import { useJoinOffer } from "./join-command.ts";
+import { joinShown, type JoinOffer, type JoinSystem, useJoinOffer } from "./join-command.ts";
 import type { MachineEntry } from "./machines.ts";
 
 const STEPS = [
@@ -23,10 +23,10 @@ const codeClass =
 function useArrival<T>(items: readonly T[] | undefined, key: (item: T) => string, watching: boolean): T | undefined {
   const known = useRef<ReadonlySet<string> | null>(null);
   const [arrived, setArrived] = useState<T | undefined>(undefined);
+  if (!watching && arrived !== undefined) setArrived(undefined);
   useEffect(() => {
     if (!watching) {
       known.current = null;
-      setArrived(undefined);
       return;
     }
     if (items === undefined) return;
@@ -39,29 +39,10 @@ function useArrival<T>(items: readonly T[] | undefined, key: (item: T) => string
 
 const coreOf = (machine: MachineEntry): string => machine.core;
 
-/** The system of the computer to add: the install line runs on macOS and Linux; Windows joins in the app (#3416). */
-export type JoinSystem = "unix" | "windows";
-
 const SYSTEMS = [
   { value: "unix", label: "macOS or Linux" },
   { value: "windows", label: "Windows" },
 ] as const;
-
-/** What the computer to add is handed: the install line, or on Windows the invite its Doriterm app opens. */
-export function joinShown(system: JoinSystem, offer: { readonly command: string; readonly link: string }) {
-  return system === "windows"
-    ? {
-        label: "Join invite",
-        text: offer.link,
-        where:
-          "On the Windows PC, install Doriterm from get.doriterm.com, then open this invite there (or paste it into Connect a device) and choose Join this computer:",
-      }
-    : {
-        label: "Join command",
-        text: offer.command,
-        where: "On the machine to add, run this. It joins without asking:",
-      };
-}
 
 /**
  * Shows the one-line command that installs doriface-host on another machine and joins this host's mesh, watches for
@@ -91,11 +72,7 @@ export function JoinCommandBlock({
   const shown = offer.phase === "ready" ? joinShown(system, offer) : null;
   return (
     <div className="flex flex-col gap-4">
-      {offer.phase === "asking" ? (
-        <p className="flex items-center gap-2 text-prose text-muted-foreground">
-          <Spinner /> Asking this host for a join command…
-        </p>
-      ) : shown !== null ? (
+      {shown !== null ? (
         <div className="flex flex-col gap-2">
           <SegmentedControl
             label="The computer to add runs"
@@ -120,23 +97,9 @@ export function JoinCommandBlock({
             <Spinner /> Waiting for the machine to join…
           </p>
         </div>
-      ) : offer.phase === "joined" ? (
-        added === undefined ? (
-          <Notice title={`${offer.name} joined this host's mesh`}>
-            Its terminals show here once its host connects.
-          </Notice>
-        ) : (
-          <Notice title={`Added ${added.name}`}>Its terminals show here.</Notice>
-        )
-      ) : offer.phase === "expired" ? (
-        <Notice tone="warning" title="The command expired">
-          Close this dialog and open it again for a new one.
-        </Notice>
-      ) : offer.phase === "failed" ? (
-        <Notice tone="warning" title="No join command">
-          {offer.reason}
-        </Notice>
-      ) : null}
+      ) : (
+        <JoinStatus offer={offer} added={added} />
+      )}
       <details className="text-sm">
         <summary className="cursor-pointer text-muted-foreground">Advanced: pair and add by hand</summary>
         <ol className="mt-3 flex flex-col gap-4">
@@ -157,4 +120,35 @@ export function JoinCommandBlock({
       </details>
     </div>
   );
+}
+
+function JoinStatus({ offer, added }: { readonly offer: JoinOffer; readonly added: MachineEntry | undefined }) {
+  switch (offer.phase) {
+    case "asking":
+      return (
+        <p className="flex items-center gap-2 text-prose text-muted-foreground">
+          <Spinner /> Asking this host for a join command…
+        </p>
+      );
+    case "joined":
+      return added === undefined ? (
+        <Notice title={`${offer.name} joined this host's mesh`}>Its terminals show here once its host connects.</Notice>
+      ) : (
+        <Notice title={`Added ${added.name}`}>Its terminals show here.</Notice>
+      );
+    case "expired":
+      return (
+        <Notice tone="warning" title="The command expired">
+          Close this dialog and open it again for a new one.
+        </Notice>
+      );
+    case "failed":
+      return (
+        <Notice tone="warning" title="No join command">
+          {offer.reason}
+        </Notice>
+      );
+    case "ready":
+      return null;
+  }
 }

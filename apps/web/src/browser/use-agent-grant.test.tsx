@@ -202,3 +202,28 @@ describe("useAgentGrant (#3207, #3381)", () => {
     expect(revoked).toEqual(["tb/p1"]);
   });
 });
+
+test.each([true, false])("another app taking the grant releases the local pane (pending=%p)", async (pending) => {
+  const opening = Promise.withResolvers<{ readonly port: number }>();
+  const { browser, revoked } = fakeBrowser(() => opening.promise);
+  const answers: BrowserEndpoint[] = [];
+  const render = (answeredBy: string | null) =>
+    act(async () =>
+      root.render(
+        <Harness
+          browser={browser}
+          id="tb/p1"
+          grant={{ driver: "review-agent", key: KEY, answeredBy }}
+          placed
+          answer={(_key, endpoint) => void answers.push(endpoint)}
+        />,
+      ),
+    );
+  const finish = () => act(async () => opening.resolve({ port: 44001 }));
+  await render(null);
+  if (!pending) await finish();
+  await render("other-app-instance");
+  if (pending) await finish();
+  expect(revoked).toEqual(["tb/p1"]);
+  expect(answers).toHaveLength(pending ? 0 : 1);
+});

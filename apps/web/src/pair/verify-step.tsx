@@ -1,4 +1,4 @@
-import { Button, Fingerprint, Notice } from "@doriface/ui";
+import { Button, buttonVariants, Fingerprint, Notice } from "@doriface/ui";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { connectionStore } from "../connection/store.ts";
@@ -17,7 +17,7 @@ type Outcome =
   | { readonly kind: "rejected" };
 
 /** What a key mismatch means: a typed code may have reached another host, a link may not come from yours. */
-export const MISMATCH: Readonly<Record<OfferSecret["mode"], string>> = {
+const MISMATCH: Readonly<Record<OfferSecret["mode"], string>> = {
   code: "The key differs from the one your host printed, so this code may have reached another host. Run doriface-host pair again and type the new code.",
   link: "The key differs from the one your host printed, so this link may not come from it. Run doriface-host pair again and use the new link.",
 };
@@ -104,9 +104,9 @@ function Result({
           <Notice tone="error" title="Pairing did not finish">
             {outcome.reason}
           </Notice>
-          <Button variant="secondary" size="lg" render={<a href="/pair" />}>
+          <a className={buttonVariants({ variant: "secondary", size: "lg" })} href="/pair">
             Try again
-          </Button>
+          </a>
         </>
       );
     case "rejected":

@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { randomInt } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 
 // The relay soak (#403): pairs this browser with the soak's host by the link in SOAK_LINK_FILE, opens a terminal
@@ -154,7 +155,13 @@ const erased = (page: Page, token: string, timeout: number): Promise<boolean> =>
       () => false,
     );
 
-async function settle(page: Page, timeout: number): Promise<number | undefined> {
+const marker = (prefix: "zq" | "zr", index: number): string =>
+  `${prefix}${index.toString(36)}${randomInt(36 ** 4)
+    .toString(36)
+    .padStart(4, "0")}`;
+
+/** Read echo timing and frame count in the same browser task, including the frame count on timeout. */
+async function settle(page: Page, timeout: number) {
   const done = await page
     .waitForFunction(() => (Reflect.get(window, "__soakProbe") as Probe | undefined)?.doneAt !== undefined, null, {
       timeout,
@@ -163,11 +170,15 @@ async function settle(page: Page, timeout: number): Promise<number | undefined> 
       () => true,
       () => false,
     );
-  if (!done) return undefined;
-  return page.evaluate(() => {
+  return page.evaluate((echoed) => {
     const probe = Reflect.get(window, "__soakProbe") as Probe;
-    return (probe.doneAt ?? 0) - (probe.lastKey ?? 0);
-  });
+    return {
+      ms: echoed ? (probe.doneAt ?? 0) - (probe.lastKey ?? 0) : undefined,
+      at: performance.now(),
+      visible: document.visibilityState === "visible" ? 1 : 0,
+      frames: Reflect.get(window, "__soakFrames") as number,
+    };
+  }, done);
 }
 
 /** Nearest-rank percentile of sorted values. */
@@ -202,7 +213,7 @@ async function pairAndOpen(page: Page, link: string): Promise<Locator> {
   await arm(page, "soak-ready-2");
   await page.keyboard.type("echo soak-ready-$((1+1))");
   await page.keyboard.press("Enter");
-  const ready = await settle(page, 120_000);
+  const { ms: ready } = await settle(page, 120_000);
   expect(ready, `the shell answers; on screen:\n${(await lastRows(page, 12)).join("\n")}`).not.toBeUndefined();
   return terminal;
 }
@@ -243,10 +254,10 @@ test("relay soak: typing and output through the relay", async ({ page }) => {
     const listEmpty = (await sidebar.locator('[aria-busy="true"]').count()) > 0;
     const waiting = (await page.getByText("Waiting for this terminal to start").count()) > 0;
     await page.locator("[data-terminal]").last().getByRole("textbox").focus();
-    const token = `zr${i.toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+    const token = marker("zr", i);
     await arm(page, token);
     await page.keyboard.type(token);
-    const echoed = await settle(page, 60_000);
+    const { ms: echoed } = await settle(page, 60_000);
     drops.push({ atS, listEmpty, waiting, recoverMs: echoed === undefined ? null : Date.now() - left });
     await Array.from(token).reduce((typed) => typed.then(() => page.keyboard.press("Backspace")), Promise.resolve());
     if (echoed === undefined) await note(`no echo within 60 s of the drop at ${atS} s`);
@@ -265,15 +276,11 @@ test("relay soak: typing and output through the relay", async ({ page }) => {
       nextDropAt = Date.now() + DROP_EVERY_MS;
       await dropAndVisitSettings(i);
     }
-    const token = `zq${i.toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+    const token = marker("zq", i);
     await arm(page, token);
     await page.keyboard.type(token);
-    const ms = await settle(page, ECHO_TIMEOUT_MS);
-    const now = await page.evaluate(() => ({
-      at: performance.now(),
-      visible: document.visibilityState === "visible" ? 1 : 0,
-      frames: Reflect.get(window, "__soakFrames") as number,
-    }));
+    const now = await settle(page, ECHO_TIMEOUT_MS);
+    const { ms } = now;
     const at = Math.round((now.at - startedAt) / 1000);
     timeline.push([at, ms === undefined ? null : Math.round(ms * 10) / 10, now.visible, now.frames - framesBefore]);
     framesBefore = now.frames;
@@ -294,7 +301,7 @@ test("relay soak: typing and output through the relay", async ({ page }) => {
       await arm(page, end);
       await page.keyboard.type(`seq 1 3000; echo soak-$((${i}+1000000))`);
       await page.keyboard.press("Enter");
-      const burst = await settle(page, BURST_TIMEOUT_MS);
+      const { ms: burst } = await settle(page, BURST_TIMEOUT_MS);
       if (burst === undefined) burstsLost += 1;
       else bursts.push(burst);
     }

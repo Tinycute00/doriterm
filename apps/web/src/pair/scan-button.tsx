@@ -1,6 +1,6 @@
 import { Button, Notice } from "@doriface/ui";
 import { Camera } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { trackOnboardingStep, trackScanResult } from "../telemetry/track.ts";
 import { offerFromScan, ScanError, startScan } from "./scan.ts";
 
@@ -33,8 +33,14 @@ export function ScanButton({ onText }: { readonly onText: (text: string) => void
   const [open, setOpen] = useState(false);
   const [failure, setFailure] = useState<ScanFailureNotice | null>(null);
   const video = useRef<HTMLVideoElement | null>(null);
-  const deliver = useRef(onText);
-  deliver.current = onText;
+  const deliver = useEffectEvent((text: string) => {
+    onText(text);
+    setOpen(false);
+  });
+  const failed = useEffectEvent((cause: unknown) => {
+    setFailure(noticeOf(cause));
+    setOpen(false);
+  });
 
   const stop = useCallback((): void => {
     setOpen(false);
@@ -48,17 +54,16 @@ export function ScanButton({ onText }: { readonly onText: (text: string) => void
     const run = async (): Promise<void> => {
       try {
         const text = await startScan({ video: video.current, signal: controller.signal });
+        if (controller.signal.aborted) return;
         // The outcome only: whether the code was an invite, read by the same parser the caller uses on it.
         trackScanResult(offerFromScan(text).ok ? "decoded" : "not_an_invite", performance.now() - startedAt);
-        deliver.current(text);
-        setOpen(false);
+        deliver(text);
       } catch (cause) {
         const stopped = isStopped(cause, controller.signal);
         const end = stopped ? "stopped" : cause instanceof ScanError ? cause.failure : "camera";
         trackScanResult(end, performance.now() - startedAt);
         if (stopped) return;
-        setFailure(noticeOf(cause));
-        setOpen(false);
+        failed(cause);
       }
     };
     void run();

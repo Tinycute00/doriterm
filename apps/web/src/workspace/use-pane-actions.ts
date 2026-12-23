@@ -1,5 +1,6 @@
+import { useCommittedRef } from "@doriface/ui";
 import { docSpaces, type Axis } from "@doriface/protocol/layout";
-import { useRef, useState, type RefObject } from "react";
+import { useState, type RefObject } from "react";
 import { placeWords } from "../sessions/place-words.ts";
 import { trackFeatureUsed } from "../telemetry/track.ts";
 import type { TerminalEnd } from "../terminal/terminal-end.ts";
@@ -62,16 +63,14 @@ function panelActions(latest: RefObject<{ readonly layout: Layout }>): PanelActi
 
 /** One set of panel callbacks for the life of the screen, each calling the latest layout: what a phone pane screen uses. */
 export function usePanelActions(layout: Layout): PanelActions {
-  const latest = useRef({ layout });
-  latest.current = { layout };
+  const latest = useCommittedRef({ layout });
   const [actions] = useState(() => panelActions(latest));
   return actions;
 }
 
 /** One set of pane callbacks for the life of the panes, each calling the latest props: a new one would render every pane. */
 export function usePaneActions(props: PaneActionTargets): PaneActions {
-  const latest = useRef(props);
-  latest.current = props;
+  const latest = useCommittedRef(props);
   const [actions] = useState<PaneActions>(() => ({
     ...panelActions(latest),
     focus: (tab, pane) => latest.current.layout.focusPane(tab, pane),

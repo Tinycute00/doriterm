@@ -59,6 +59,7 @@ function load() {
     LocalFree: { args: [u64], returns: u64 },
     lstrlenW: { args: [u64], returns: i32 },
     GetCurrentProcess: { args: [], returns: u64 },
+    OpenProcess: { args: [u32, i32, u32], returns: u64 },
   });
   const advapi32 = dlopen("advapi32.dll", {
     OpenProcessToken: { args: [u64, u32, pointer], returns: i32 },
@@ -114,9 +115,26 @@ export function closeHandle(handle: Handle): void {
 
 /** The current process user's SID as `S-1-…`, from the process token: no PATH, no names, no localization. */
 export function currentUserSid(): string {
-  const { k, a } = api();
+  return tokenUserSid(api().k.GetCurrentProcess());
+}
+
+const PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+
+/** The user SID of process `pid`, from its token (#4079): who is at the other end of a socket. */
+export function processUserSid(pid: number): string {
+  const peer = api().k.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+  if (peer === 0n) fail("OpenProcess");
+  try {
+    return tokenUserSid(peer);
+  } finally {
+    closeHandle(peer);
+  }
+}
+
+function tokenUserSid(owner: Handle): string {
+  const { a } = api();
   const token = outPointer();
-  if (a.OpenProcessToken(k.GetCurrentProcess(), TOKEN_QUERY, ptr(token)) === 0) fail("OpenProcessToken");
+  if (a.OpenProcessToken(owner, TOKEN_QUERY, ptr(token)) === 0) fail("OpenProcessToken");
   try {
     const needed = new Uint32Array(1);
     a.GetTokenInformation(valueOf(token), TOKEN_USER_CLASS, null, 0, ptr(needed));

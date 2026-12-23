@@ -24,16 +24,52 @@ const CHUNK = Array.from({ length: 10 }, (_, line) => {
 }).join("\\n");
 
 /**
- * An agent that is working and streaming: it reports `state=working`, then prints CHUNK every 100 ms (100 lines a
- * second, the render bench's paced workload) for ten minutes, so a scenario that opens its tab opens a terminal whose
- * output is live, as an agent's is.
+ * Initial chunks written on start so a streaming terminal opens with a fixed scrollback backlog (100 lines, ~9 KB —
+ * multiple screens of scrollback while staying cleanly within one OutputPacer FRAME_BYTES batch of 16 KB).
  */
+export const INITIAL_STREAM_CHUNKS = 10;
+
+/** The output line printed after each triggered live chunk so callers can wait on its exact arrival. */
+export const streamChunkMarker = (mark: string): string => `done-${mark}`;
+
+/**
+ * Builds the `sh -c` program for the streaming agent: reports `state=working`, writes a fixed backlog of
+ * {@link INITIAL_STREAM_CHUNKS} chunks so the attach replay is identical across rounds, then emits one CHUNK plus
+ * `done-<mark>` for each line read on stdin (`sendStreamChunk`). Driving chunks explicitly instead of sleeping on a
+ * wall-clock interval keeps the live-stream render path exercised without wall-clock jitter changing how many chunks
+ * land inside the measurement window (#4012).
+ */
+export function streamingAgentProgram(initialChunks = INITIAL_STREAM_CHUNKS): string {
+  return [
+    "stty -echo 2>/dev/null || true",
+    "printf '\\033]7501;state=working\\033\\\\'",
+    `i=0; while [ "$i" -lt ${initialChunks} ]; do printf '${CHUNK}\\n'; i=$((i+1)); done`,
+    `while IFS= read -r mark; do printf '${CHUNK}\\ndone-%s\\n' "$mark"; done`,
+  ].join("; ");
+}
+
 function startStreamingAgent(name: string, space: string): string {
-  const program = `printf '\\033]7501;state=working\\033\\\\'; i=0; while [ "$i" -lt 6000 ]; do printf '${CHUNK}\\n'; sleep 0.1; i=$((i+1)); done; sleep 600; :`;
-  const out = hcOn("host", ["run", "--bg", "--name", name, "--label", `space=${space}`, "--", "sh", "-c", program]);
+  const out = hcOn("host", [
+    "run",
+    "--bg",
+    "--name",
+    name,
+    "--label",
+    `space=${space}`,
+    "--",
+    "sh",
+    "-c",
+    streamingAgentProgram(),
+  ]);
   const started: unknown = JSON.parse(out);
   if (typeof started !== "object" || started === null || !("address" in started)) throw new Error(out);
   return String(started.address);
+}
+
+/** Triggers one live CHUNK followed by `done-<mark>` on an agent started by `seedPhone({ streaming: true })`. */
+export function sendStreamChunk(address: string, mark: string): string {
+  hcOn("host", ["send", "--force", address, mark]);
+  return streamChunkMarker(mark);
 }
 
 /** A seeded agent's card in the Agents list, by its accessible name (its row's More menu names the agent too). */

@@ -114,7 +114,7 @@ export async function listenForAppNotices(toWorkspace: () => void, plugin = nati
   await plugin
     .takeLaunchTap()
     .then(({ tap }) => {
-      launchNotice = tap !== null && openTapped(tap.url, toWorkspace);
+      launchNotice = tap != null && openTapped(tap.url, toWorkspace);
       return launchNotice;
     })
     .finally(() => setLaunchPending(false));
@@ -168,15 +168,21 @@ export function useNoticeOpen(hostId: string | undefined, open: (address: string
     () => pending,
   );
   useEffect(() => {
-    if (notice === null) return;
-    set(null);
-    if ("terminal" in notice) {
-      open(notice.terminal);
-      return;
-    }
-    if (hostId !== undefined && notice.host !== hostId) return;
-    void openNotice(notice, open);
+    if (notice !== null) takeNotice(notice, hostId, open);
   }, [notice, hostId, open]);
+}
+
+function takeNotice(
+  notice: PendingNotice | ClickedTerminal,
+  hostId: string | undefined,
+  open: (address: string) => void,
+): void {
+  // A replayed effect or a second workspace can still hold a tap another consumer took.
+  if (pending !== notice) return;
+  set(null);
+  if ("terminal" in notice) return open(notice.terminal);
+  if (hostId !== undefined && notice.host !== hostId) return;
+  void openNotice(notice, open);
 }
 
 async function openNotice(notice: PendingNotice, open: (address: string) => void): Promise<void> {
