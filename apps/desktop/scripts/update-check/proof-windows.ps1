@@ -180,7 +180,8 @@ function Find-Refusal {
 }
 # The app's files by hash, what Windows has registered for it, and what lies beside it and in the temporary folder.
 function Get-State {
-  $files = @(Get-ChildItem $folder -Recurse -File | Sort-Object FullName | ForEach-Object { "FILE $($_.FullName.Substring($folder.Length)) $((Get-FileHash $_.FullName -Algorithm SHA256).Hash)" })
+  # With -Recurse a missing folder's name would be searched for in all of its parent.
+  $files = @($(if (Test-Path $folder) { Get-ChildItem $folder -Recurse -File }) | Sort-Object FullName | ForEach-Object { "FILE $($_.FullName.Substring($folder.Length)) $((Get-FileHash $_.FullName -Algorithm SHA256).Hash)" })
   $keys = @(Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall', 'HKCU:\Software' -ErrorAction SilentlyContinue | Where-Object { "$($_.GetValue('DisplayName'))$($_.GetValue('InstallLocation'))$($_.GetValue('ShortcutName'))" -like '*Doriterm*' } |
       ForEach-Object { $key = $_; $key.GetValueNames() | Sort-Object | ForEach-Object { "KEY $($key.PSChildName) $_ = $($key.GetValue($_))" } })
   $beside = @(Get-ChildItem (Split-Path $folder) | Sort-Object Name | ForEach-Object { "BESIDE $($_.Name)" })
@@ -295,23 +296,91 @@ if ($Part -eq 'window') {
   if ($failed -gt 0) { throw "$failed case(s) failed" }
   exit 0
 }
-Write-Host '== a first install that does not fit'
-Stop-All
-$uninstaller = Get-ChildItem $folder -Filter 'Uninstall*.exe' | Select-Object -First 1
-Start-Process $uninstaller.FullName -ArgumentList '/S' -Wait
-for ($i = 0; $i -lt 60 -and (Test-Path $folder); $i++) { Start-Sleep -Seconds 1 }
-$gone = -not (Test-Path $folder)
-$stream = [IO.File]::Create($filler)
-$stream.SetLength([Math]::Max([long]0, [long]($drive.AvailableFreeSpace - 500MB)))
-$stream.Close()
-$setup = Start-Process $setupNew -ArgumentList '/S' -PassThru
-[void]$setup.Handle
-$ended = $setup.WaitForExit(120000)
-Remove-Item $filler -Force
-$ok = $gone -and $ended -and $setup.ExitCode -eq 112 -and -not (Test-Path $folder)
-$line = "RESULT $(if ($ok) { 'PASS' } else { 'FAILED' }) first-install-500-silent | the old one was uninstalled: $gone | exit code $($setup.ExitCode) | a folder is left: $(Test-Path $folder)"
+Write-Host '== what Windows says when no volume is known'
+Add-Type -Namespace Probe -Name Kernel32 -MemberDefinition @'
+[DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern int GetVolumePathNameW(string folder, System.Text.StringBuilder volume, int length);
+[DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern int GetDiskFreeSpaceExW(string folder, out long free, IntPtr total, IntPtr all);
+'@
+# The installer takes an answer of 0 as "unknown" and goes on; any other answer would be another drive's number.
+$free = [long]0
+$answer = [Probe.Kernel32]::GetDiskFreeSpaceExW('', [ref]$free, [IntPtr]::Zero, [IntPtr]::Zero)
+$line = "RESULT $(if ($answer -eq 0) { 'PASS' } else { 'FAILED' }) no-volume-is-unknown | the free space of '' : answer $answer, $free bytes"
 Write-Host $line
 Add-Content $env:GITHUB_STEP_SUMMARY "- $line"
-if (-not $ok) { $failed++ }
+if ($answer -ne 0) { $failed++ }
+foreach ($path in "$folder\none\app", 'Q:\app', '\\nohost.invalid\share\app', '::odd??') {
+  $volume = [Text.StringBuilder]::new(1024)
+  $answer = [Probe.Kernel32]::GetVolumePathNameW($path, $volume, 1024)
+  Write-Host "VOLUME of '$path': answer $answer, '$volume'"
+}
+Write-Host '== first installs, with no Doriterm on the machine'
+# The first message names what a first install needs; the updates above need less.
+$needs = $null
+$firstInstalls = @(
+  @{ name = 'first-install-500-visible'; free = 500; refused = $true; arguments = @() },
+  @{ name = 'first-install-500-silent'; free = 500; refused = $true; arguments = @('/S') },
+  @{ name = 'first-install-just-below-the-limit-silent'; limit = -8; refused = $true; arguments = @('/S') },
+  @{ name = 'first-install-just-above-the-limit-silent'; limit = 25; refused = $false; arguments = @('/S') },
+  @{ name = 'first-install-just-above-the-limit-visible'; limit = 25; refused = $false; arguments = @() }
+)
+foreach ($case in $firstInstalls) {
+  $name = $case.name
+  Write-Host "== $name"
+  $problems = @()
+  Stop-All
+  $uninstaller = Get-ChildItem $folder -Filter 'Uninstall*.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+  if ($uninstaller) { Start-Process $uninstaller.FullName -ArgumentList '/S' -Wait }
+  for ($i = 0; $i -lt 60 -and ((Test-Path $folder) -or (Test-Uninstalling)); $i++) { Start-Sleep -Seconds 1 }
+  if (Test-Path $folder) { $problems += 'MISSED: the old one was not uninstalled'; Remove-Item $folder -Recurse -Force }
+  if ($case.limit) {
+    if ($null -eq $needs) { $problems += 'MISSED: no message named the limit' }
+    $case.free = [int]$needs + $case.limit
+  }
+  $before = Get-State
+  $stream = [IO.File]::Create($filler)
+  $stream.SetLength([Math]::Max([long]0, [long]($drive.AvailableFreeSpace - $case.free * 1MB)))
+  $stream.Close()
+  $start = [Math]::Round($drive.AvailableFreeSpace / 1MB)
+  if ([Math]::Abs($start - $case.free) -gt $(if ($case.limit) { 6 } else { 50 })) { $problems += "MISSED: $start MB were free" }
+  $said = $null
+  try {
+    $setup = if ($case.arguments) { Start-Process $setupNew -ArgumentList $case.arguments -PassThru } else { Start-Process $setupNew -PassThru }
+    [void]$setup.Handle
+    $clock.Restart()
+    while (-not $setup.HasExited -and $clock.Elapsed.TotalMinutes -lt 4) {
+      $window = Find-Refusal
+      if ($null -ne $window -and $null -eq $said) {
+        $said = Get-Text $window
+        Write-Host "MESSAGE '$(Get-Title $window)': $said"
+        if ($said -match 'needs (\d+) MB') { $needs = $Matches[1] }
+        Save-Screen "$name-message"
+        [void][Probe.User32]::PostMessage($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
+      }
+      [Threading.Thread]::Sleep(20)
+    }
+    $code = if ($setup.HasExited) { $setup.ExitCode } else { Stop-Tree $setup.Id; 'none, it did not end' }
+  } finally { Remove-Item $filler -Force -ErrorAction SilentlyContinue }
+  Start-Sleep -Seconds 5
+  Stop-All
+  $left = Test-Path $folder
+  if ($case.refused) {
+    $different = @(Get-State | Where-Object { $_ -notin $before })
+    $different | Select-Object -First 20 | ForEach-Object { Write-Host "  new: $_" }
+    if ($code -ne 112) { $problems += "exit code $code" }
+    if ($left -or $different.Count -gt 0) { $problems += "something is left: folder $left, $($different.Count) entries" }
+    if (($case.arguments -contains '/S') -ne ($null -eq $said)) { $problems += "message: $said" }
+    $end = 'nothing to start'
+  } else {
+    if ($code -ne 0) { $problems += "exit code $code" }
+    if ($null -ne $said) { $problems += 'it was refused' }
+    if (-not (Get-Version).StartsWith($New)) { $problems += "version $(Get-Version)" }
+    $end = Test-Starts $name
+    if ($end -notlike 'starts*') { $problems += $end }
+  }
+  $line = "RESULT $(if ($problems) { 'FAILED' } else { 'PASS' }) $name | needs $needs MB, $start MB free | exit code $code | a folder is there: $left | $(Get-Version) | $end$(if ($problems) { " | PROBLEMS: $($problems -join '; ')" })"
+  Write-Host $line
+  Add-Content $env:GITHUB_STEP_SUMMARY "- $line"
+  if ($problems) { $failed++ }
+}
 if ($failed -gt 0) { throw "$failed case(s) failed" }
 exit 0
