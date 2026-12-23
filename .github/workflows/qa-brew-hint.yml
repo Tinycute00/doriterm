@@ -1,0 +1,26 @@
+name: QA brew hint
+on:
+  push:
+    branches: ["qa/brew-hint-trial"]
+permissions:
+  contents: read
+env: { HOMEBREW_NO_AUTO_UPDATE: "1", HOMEBREW_NO_INSTALL_CLEANUP: "1" }
+defaults: { run: { shell: bash } }
+jobs:
+  hint:
+    strategy: { fail-fast: false, matrix: { runner: [macos-15, macos-15-intel] } }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with: { bun-version: 1.5.0 }
+      - run: |
+          brew tap code-yeongyu/tap; T=$(brew --repository code-yeongyu/tap); git -C "$T" fetch -q --unshallow 2>/dev/null || true
+          git -C "$T" checkout -q 0c3c667b1dd73d4223fd5f0484af857f5ded7317; brew install --cask code-yeongyu/tap/doriterm
+          mkdir "$RUNNER_TEMP/c"; curl --retry 8 --retry-max-time 300 --retry-all-errors -fsSL -o "$RUNNER_TEMP/c/sums" https://github.com/sisyphuslabs/doriterm/releases/download/v0.1.149/SHA256SUMS.txt
+          GH_TOKEN=${{ github.token }} gh release view v0.1.149 --repo sisyphuslabs/doriterm --json assets --jq '[.assets[] | {name, digest}]' > "$RUNNER_TEMP/c/assets.json"
+          bun .github/scripts/homebrew-cask.ts --version 0.1.149 --sums "$RUNNER_TEMP/c/sums" --assets "$RUNNER_TEMP/c/assets.json" --cask "$T/Casks/doriterm.rb"; tail -4 "$T/Casks/doriterm.rb"
+          brew upgrade --cask doriterm 2>&1 | tee up.txt; grep -F "If Doriterm is open, quit and reopen it to start the new version." up.txt; echo "HINT shown by brew upgrade $(uname -m)"
+          brew style --cask code-yeongyu/tap/doriterm; echo "HINT style PASS"; brew audit --cask --online code-yeongyu/tap/doriterm; echo "HINT audit PASS"
