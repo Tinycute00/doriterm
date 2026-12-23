@@ -126,6 +126,8 @@ export async function connectRelayClient(options: ClientConnectOptions): Promise
   ]);
   clearTimeout(timer);
   if (hedge.kind === "open") return hedge.link;
+  // Read afresh: the cancel came while the first socket was opening.
+  if (options.signal?.aborted === true) throw cancelledBy(options.signal);
   memory.fellBack();
   return race(options, count, memory, hedge.kind === "slow" ? new Map([[remembered, first]]) : new Map());
 }
