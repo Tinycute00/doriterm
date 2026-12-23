@@ -55,6 +55,7 @@ const { sessionId } = await call(
         "appium:udid": UDID,
         "appium:app": APP,
         "appium:forceSimulatorSoftwareKeyboardPresence": true,
+        "appium:simulatorStartupTimeout": 600_000,
         "appium:wdaLaunchTimeout": 600_000,
         "appium:wdaConnectionTimeout": 600_000,
         "appium:webviewConnectTimeout": 30_000,

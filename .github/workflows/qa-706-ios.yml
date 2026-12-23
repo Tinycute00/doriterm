@@ -36,6 +36,8 @@ jobs:
           xcodebuild -version; xcrun simctl list runtimes
           UDID=$(xcrun simctl create qa706 'iPhone 16e'); echo "UDID=$UDID" >> "$GITHUB_ENV"
           xcrun simctl boot "$UDID"
+          # With its window from the start: Appium restarts a simulator that has none, and that second boot is slow.
+          open -a Simulator --args -CurrentDeviceUDID "$UDID"
       - run: bun install --frozen-lockfile
       - run: bun run --cwd apps/mobile sync:ios
       - name: Build, with this run's host allowed
