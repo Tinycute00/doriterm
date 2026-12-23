@@ -24,18 +24,26 @@ import {
   told,
   within,
 } from "./proof-kit.ts";
+import {
+  breakSquirrel,
+  forgetKey,
+  mountReadOnly,
+  passwordWindow,
+  READ_ONLY,
+  repairSquirrel,
+  SHIPIT,
+  unmount,
+} from "./proof-faults-mac.ts";
 import { say } from "./terminal.ts";
 
 const [oldApp, zip] = process.argv.slice(2);
 if (oldApp === undefined || zip === undefined) throw new Error("proof-refused-mac.ts <old app> <new zip>");
-const SHIPIT = join(homedir(), "Library", "Caches", "dev.omo.doriface.ShipIt");
 const cacheName =
   /updaterCacheDirName: ['"]?([^'"\s]+)/.exec(
     readFileSync(join(oldApp, "Contents", "Resources", "app-update.yml"), "utf8"),
   )?.[1] ?? "";
 if (cacheName === "") throw new Error("app-update.yml names no cache folder");
 const ROOT = join(process.env["RUNNER_TEMP"] ?? "/tmp", "proof");
-const READ_ONLY = "/Volumes/ProofReadOnly";
 const TAKEN = /nativeUpdater\.update-downloaded/;
 const FAILED = /update stage: /;
 
@@ -53,15 +61,7 @@ function end(app: string): void {
   for (const pid of [...pids(`${app}/Contents/`), ...pids("ShipIt")]) spawnSync("kill", ["-9", String(pid)]);
 }
 
-const breakSquirrel = (): void => {
-  rmSync(SHIPIT, { recursive: true, force: true });
-  mkdirSync(SHIPIT, { mode: 0o500 });
-};
-const repairSquirrel = (): void => {
-  if (existsSync(SHIPIT)) chmodSync(SHIPIT, 0o700);
-};
-
-/** A fresh old version in a folder of its own. */
+/** A fresh old version in a folder of its own, on a computer that never had one. */
 function fresh(name: string): string {
   const folder = join(ROOT, name);
   rmSync(folder, { recursive: true, force: true });
@@ -71,6 +71,8 @@ function fresh(name: string): string {
   repairSquirrel();
   rmSync(SHIPIT, { recursive: true, force: true });
   rmSync(join(homedir(), "Library", "Caches", cacheName), { recursive: true, force: true });
+  rmSync(join(homedir(), "Library", "Application Support", "doriface"), { recursive: true, force: true });
+  forgetKey();
   return app;
 }
 const cameBack = async (app: string, before: readonly number[]): Promise<{ updated: boolean; back: boolean }> => {
@@ -86,7 +88,10 @@ async function scenario(
   run: (app: string) => Promise<{ seen: string; wrong: readonly (string | false)[] }>,
 ): Promise<void> {
   const used = app();
-  await proofCase(name, () => run(used));
+  await proofCase(name, async () => {
+    const { seen, wrong } = await run(used);
+    return { seen, wrong: [...wrong, passwordWindow() && "a password window stands on the screen"] };
+  });
   screen(`${name.replaceAll(/[^a-z]+/gi, "-")}-end`);
   end(used);
   await within(15_000, () => mainPids(used).length === 0);
@@ -183,20 +188,7 @@ await scenario(
   "an app on a read-only volume says why",
   () => {
     const app = fresh("read-only");
-    const image = join(ROOT, "read-only.dmg");
-    rmSync(image, { force: true });
-    execFileSync("hdiutil", [
-      "create",
-      "-quiet",
-      "-srcfolder",
-      join(app, ".."),
-      "-volname",
-      "ProofReadOnly",
-      "-format",
-      "UDRO",
-      image,
-    ]);
-    execFileSync("hdiutil", ["attach", "-quiet", "-nobrowse", image]);
+    mountReadOnly(join(app, ".."), join(ROOT, "read-only.dmg"));
     return join(READ_ONLY, "Doriterm.app");
   },
   async (app) => {
@@ -216,7 +208,7 @@ await scenario(
     };
   },
 );
-spawnSync("hdiutil", ["detach", "-force", READ_ONLY]);
+unmount();
 
 await scenario(
   "an app signed by nobody is refused with the reason",
@@ -254,7 +246,7 @@ try {
   screen("not-writable-desktop");
   record(
     "an app in a folder it may not write to, nobody answers the password window",
-    `said: ${said ?? "nothing"} | the app ${mainPids(shut).length > 0 ? "runs" : "has closed"} | ${versionOf(shut)} | password window: ${pids("SecurityAgent").length > 0 ? "SecurityAgent runs" : "not seen"} | ${lines(FAILED).at(-1) ?? "no error printed"}`,
+    `said: ${said ?? "nothing"} | the app ${mainPids(shut).length > 0 ? "runs" : "has closed"} | ${versionOf(shut)} | password window: ${passwordWindow() ? "SecurityAgent runs" : "not seen"} | ${lines(FAILED).at(-1) ?? "no error printed"}`,
   );
 } catch (error) {
   record("an app in a folder it may not write to", `nothing learned: ${String(error).slice(0, 400)}`);

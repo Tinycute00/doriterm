@@ -9,6 +9,9 @@ import { launchTiming, startApp } from "../perf/launch-timing.ts";
 import { localFeed, type LocalFeed } from "./local-feed.ts";
 import { reason, say } from "./terminal.ts";
 
+// These proofs delete the app's settings and its keychain entry on the machine they run on.
+if (process.env["GITHUB_ACTIONS"] !== "true") throw new Error("the proofs of #5093 run only on a GitHub runner");
+
 export const [OLD, NEXT] = ["9.0.1", "9.0.2"];
 export const SHOTS = "shots";
 mkdirSync(SHOTS, { recursive: true });

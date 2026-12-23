@@ -2,8 +2,14 @@ name: Update check
 
 # Throwaway, never merged (#5093): an update the system refuses, on Windows and on a Mac. Every package is built here,
 # trusts only the e2e release key and updates from a feed on the runner. The Mac's certificate is made and deleted here.
+# The dry runs only break, judge and repair, without the app; the long runs wait for them and start only when asked for.
 on:
   workflow_dispatch:
+    inputs:
+      long:
+        description: After the dry runs, build the app and refuse its updates
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -15,8 +21,59 @@ env:
   WITHOUT_CHECK: 57ecafa84cf86eeafedcbc985e08c3cd1bd8ed41
 
 jobs:
+  windows-dry:
+    name: Windows x64, dry run
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: bun install --frozen-lockfile
+      - name: Lock, judge and repair
+        working-directory: apps/desktop
+        run: bun scripts/update-check/proof-dry-windows.ts
+
+  macos-dry:
+    name: macOS arm64, dry run
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Make a certificate for this run and sign one small file with it
+        # Trusting it may open a password window that nobody answers.
+        timeout-minutes: 3
+        run: bash apps/desktop/scripts/update-check/proof-certificate.sh
+      - run: bun install --frozen-lockfile
+      - name: Break, judge and repair
+        working-directory: apps/desktop
+        run: bun scripts/update-check/proof-dry-mac.ts
+      - name: Delete the certificate
+        if: always()
+        timeout-minutes: 3
+        run: |
+          sudo security remove-trusted-cert -d "$RUNNER_TEMP/certificate/cert.pem" || true
+          security delete-keychain "$RUNNER_TEMP/proof.keychain-db" || true
+          rm -rf "$RUNNER_TEMP/certificate"
+
   windows:
     name: Windows x64, refused updates
+    needs: windows-dry
+    if: inputs.long
     runs-on: windows-2025
     timeout-minutes: 60
     steps:
@@ -66,6 +123,8 @@ jobs:
 
   macos:
     name: macOS arm64, refused updates
+    needs: macos-dry
+    if: inputs.long
     runs-on: macos-15
     timeout-minutes: 60
     steps:
@@ -81,35 +140,7 @@ jobs:
       - name: Make a certificate for this run and sign one small file with it
         # Trusting it may open a password window that nobody answers.
         timeout-minutes: 3
-        run: |
-          work=$RUNNER_TEMP/certificate; chain=$RUNNER_TEMP/proof.keychain-db; pass=$(openssl rand -hex 16)
-          echo "::add-mask::$pass"
-          mkdir -m 700 "$work"
-          /usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=Doriterm proof" \
-            -addext "keyUsage=critical,digitalSignature" -addext "extendedKeyUsage=critical,codeSigning" \
-            -keyout "$work/key.pem" -out "$work/cert.pem"
-          security create-keychain -p "$pass" "$chain"
-          security set-keychain-settings -t 7200 -u "$chain"
-          security unlock-keychain -p "$pass" "$chain"
-          security list-keychains -d user -s "$chain" $(security list-keychains -d user | tr -d '"')
-          security import "$work/cert.pem" -k "$chain" -T /usr/bin/codesign
-          security import "$work/key.pem" -k "$chain" -T /usr/bin/codesign
-          rm "$work/key.pem"
-          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$pass" "$chain" > /dev/null
-          small() {
-            security find-identity -v -p codesigning
-            cp /bin/echo "$work/small"
-            codesign --force --keychain "$chain" --sign "Doriterm proof" "$work/small" &&
-              codesign --verify --strict --verbose=2 "$work/small"
-          }
-          if small; then
-            echo "SIGNING: works without trust"
-          else
-            # Nobody trusts a certificate made here, and codesign may refuse it for that.
-            sudo security add-trusted-cert -d -r trustRoot -p codeSign -k "$chain" "$work/cert.pem"
-            small
-            echo "SIGNING: works once the certificate is trusted on this runner"
-          fi
+        run: bash apps/desktop/scripts/update-check/proof-certificate.sh
       - run: bun install --frozen-lockfile
       - name: Build both versions, unsigned
         working-directory: apps/desktop

@@ -3,10 +3,11 @@
  * What a person sees when Windows cannot start the downloaded installer (#5093), without and with the check before it:
  * proof-refused-windows.ts <old setup without the check> <old setup with it> <new setup>.
  */
-import { execFileSync, spawn } from "node:child_process";
-import { closeSync, existsSync, openSync, readdirSync, readFileSync, renameSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { installedApp } from "./installed-app.ts";
+import { FAULTS, refusal, removeFolder } from "./proof-faults-windows.ts";
 import {
   feedFor,
   finish,
@@ -58,68 +59,28 @@ function desktop(name: string): void {
   );
 }
 
-/** Makes the installer impossible to open, and answers how to undo that. */
-type Fault = (file: string) => Promise<() => Promise<void>>;
-const locked: Fault = async (file) => {
-  const holder = spawn(
-    "powershell.exe",
-    [
-      "-NoProfile",
-      "-Command",
-      `$f = [IO.File]::Open('${file}', 'Open', 'Read', 'None'); 'held'; [void][Console]::In.ReadLine(); $f.Close()`,
-    ],
-    { stdio: ["pipe", "pipe", "inherit"] },
-  );
-  await new Promise<void>((resolve) => holder.stdout.once("data", () => resolve()));
-  const ended = new Promise<void>((resolve) => holder.once("exit", () => resolve()));
-  return async () => {
-    holder.stdin.end("\n");
-    await ended;
-  };
-};
-const EVERYONE = "*S-1-1-0";
-const denied: Fault = async (file) => {
-  execFileSync("icacls", [file, "/deny", `${EVERYONE}:(RX)`], { stdio: "ignore" });
-  return async () => void execFileSync("icacls", [file, "/remove:d", EVERYONE], { stdio: "ignore" });
-};
-const gone: Fault = async (file) => {
-  const aside = join(local, "proof-setup-aside.exe");
-  renameSync(file, aside);
-  return async () => renameSync(aside, file);
-};
-const opens = (file: string): boolean => {
-  try {
-    closeSync(openSync(file, "r"));
-    return true;
-  } catch {
-    return false;
-  }
-};
-
 const feed = await feedFor(next);
 for (const [kind, setup, checked] of [
   ["without the check", without, false],
   ["with the check", withCheck, true],
 ] as const) {
-  for (const [what, fault] of [
-    ["locked", locked],
-    ["not readable", denied],
-    ["gone", gone],
-  ] as const) {
+  for (const [what, fault] of FAULTS) {
     const shot = `${checked ? "with" : "without"}-${what.replaceAll(" ", "-")}`;
     // oxlint-disable-next-line no-await-in-loop -- one installed app, one case after the other
     await proofCase(`installer ${what}, ${kind}`, async () => {
       end();
-      rmSync(cache, { recursive: true, force: true });
+      await need("the end of the app", 30_000, () => app.mainPids().length === 0);
+      await removeFolder(cache);
       install(setup);
       if (app.version() !== OLD) throw new Error(`MISSED: ${app.version()} is installed`);
       const { page } = await openOffering(app.exe(), feed);
       const pending = join(cache, "pending");
       const file = readdirSync(pending).find((name) => name.endsWith(".exe"));
       if (file === undefined) throw new Error("MISSED: no downloaded installer");
+      // The lock is exclusive: it also shows that nothing, our own checksum check included, still has the file open.
       const repair = await fault(join(pending, file));
       try {
-        if (opens(join(pending, file))) throw new Error("MISSED: the installer still opens");
+        if (refusal(join(pending, file)) === null) throw new Error("MISSED: the installer still opens");
         const before = app.mainPids();
         await press(page);
         const said = await told(page);
@@ -153,8 +114,7 @@ for (const [kind, setup, checked] of [
           wrong: [!updated && "the second press did not install", !back && "the app did not come back"],
         };
       } finally {
-        if (!opens(join(pending, file)) && existsSync(cache))
-          await repair().catch((error: unknown) => say(`repair: ${String(error)}`));
+        await repair().catch((error: unknown) => say(`repair: ${String(error)}`));
       }
     });
   }
