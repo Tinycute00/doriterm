@@ -35,14 +35,17 @@ concurrency:
 
 jobs:
   addon:
-    name: Addon (${{ matrix.arch }})
+    name: Addon (${{ matrix.arch }}, ${{ matrix.pass }})
     if: ${{ !github.event.pull_request.draft }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { arch: x64, runner: windows-2025 }
-          - { arch: arm64, runner: windows-11-arm }
+          - { arch: arm64, runner: windows-11-arm, pass: 1 }
+          - { arch: arm64, runner: windows-11-arm, pass: 2 }
+          - { arch: arm64, runner: windows-11-arm, pass: 3 }
+          - { arch: arm64, runner: windows-11-arm, pass: 4 }
+          - { arch: arm64, runner: windows-11-arm, pass: 5 }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     defaults:
@@ -77,4 +80,16 @@ jobs:
           enableCrossOsArchive: true
       - name: Korean speech is recognized
         working-directory: apps/desktop
-        run: bun scripts/whisper-recognition.ts dist/native/speech-whisper.exe "$RUNNER_TEMP/speech"
+        run: |
+          powershell.exe -NoProfile -Command "Get-CimInstance Win32_Processor | Select-Object Name,NumberOfCores,NumberOfLogicalProcessors | Format-List"
+          speech() { echo "ROUND $1"; bun scripts/whisper-recognition.ts dist/native/speech-whisper.exe "$RUNNER_TEMP/speech" $2; }
+          busy() { powershell.exe -NoProfile -Command '$a=@{}; Get-Process | ForEach-Object { $a[$_.Id]=$_.CPU }; Start-Sleep 4; Get-Process | ForEach-Object { [pscustomobject]@{Name=$_.ProcessName; Busy=[math]::Round(($_.CPU-$a[$_.Id])/4,2)} } | Sort-Object Busy -Descending | Select-Object -First 5 | ForEach-Object { "busy cores: $($_.Name) $($_.Busy)" }'; }
+          (for i in $(seq 1 90); do sleep 20; busy; done) & watch=$!
+          if [ "${{ matrix.pass }}" -gt 3 ]; then
+            # A diagnosis, not the bar: two programs that each keep one core busy.
+            for i in 1 2; do bun -e 'const end = Date.now() + 40 * 60000; while (Date.now() < end) Math.sqrt(Math.random())' & done
+            speech busy-pc
+          else
+            speech as-is
+          fi
+          kill $(jobs -p)

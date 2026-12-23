@@ -40,6 +40,19 @@ int PhysicalCores() {
 
 void RaisePriority() { SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS); }
 
+void SetUrgent(bool urgent) {
+  SetPriorityClass(GetCurrentProcess(), urgent ? HIGH_PRIORITY_CLASS : ABOVE_NORMAL_PRIORITY_CLASS);
+}
+
+long long ProcessorMs() {
+  FILETIME created, exited, kernel, user;
+  GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user);
+  const auto ms = [](const FILETIME& time) {
+    return static_cast<long long>(((static_cast<unsigned long long>(time.dwHighDateTime) << 32) | time.dwLowDateTime) / 10000);
+  };
+  return ms(kernel) + ms(user);
+}
+
 size_t PeakMemoryMb() {
   PROCESS_MEMORY_COUNTERS counters{};
   GetProcessMemoryInfo(GetCurrentProcess(), &counters, sizeof(counters));

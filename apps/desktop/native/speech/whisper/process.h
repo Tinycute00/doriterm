@@ -11,5 +11,9 @@ std::string ProgramDirectory();
 size_t PeakMemoryMb();
 /** Work in the background must not hold up a person who waits for words: one delayed thread stops all the others. */
 void RaisePriority();
+/** Whether words are being recognized right now: then this program goes before nearly everything else on the PC. */
+void SetUrgent(bool urgent);
+/** Processor time this program has used, all threads together. */
+long long ProcessorMs();
 /** Two threads on one core slow each other down in this arithmetic. */
 int PhysicalCores();

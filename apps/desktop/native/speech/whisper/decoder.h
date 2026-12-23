@@ -22,6 +22,7 @@ struct DecoderOptions {
   std::string model;
   std::string language;
   int threads;
+  bool urgent;
 };
 
 class Decoder {

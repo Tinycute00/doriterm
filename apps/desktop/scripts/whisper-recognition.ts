@@ -73,9 +73,15 @@ interface Dictation {
   readonly peakMb: number;
 }
 
-async function dictate(program: string, model: string, detector: string, recording: string): Promise<Dictation> {
+async function dictate(
+  program: string,
+  model: string,
+  detector: string,
+  recording: string,
+  extra: string[],
+): Promise<Dictation> {
   const child = Bun.spawn(
-    [program, "--model", model, "--vad", detector, "--lang", "ko", "--wav", recording, ...threads],
+    [program, "--model", model, "--vad", detector, "--lang", "ko", "--wav", recording, ...threads, ...extra],
     { stdin: "pipe", stdout: "pipe", stderr: "pipe" },
   );
   const [out, log, code] = await Promise.all([
@@ -98,7 +104,10 @@ async function dictate(program: string, model: string, detector: string, recordi
     loadMs: all("load_ms")[0] ?? 0,
     lastWordsMs: all("text_after_speech_ms").at(-1) ?? 0,
     phrases: all("phrase_ms")
-      .map((ms, index) => `${(ms / 1000).toFixed(1)}s in ${all("decode_ms")[index]}ms`)
+      .map(
+        (ms, index) =>
+          `${(ms / 1000).toFixed(1)}s in ${all("decode_ms")[index]}ms cpu ${all("processor_ms")[index]} enc ${all("encode_part")[index]} word ${(all("word_part")[index] ?? 0) / 10}`,
+      )
       .concat(log.includes("dropped_ms=") ? [`${all("dropped_ms").length} dropped`] : [])
       .join(", "),
     peakMb: all("peak_mb")[0] ?? 0,
@@ -137,12 +146,25 @@ const plain = sentences.filter(({ text }) => isPlain(text));
 const every = Math.floor(plain.length / COUNT);
 const chosen = options.all ? sentences : plain.filter((_, index) => index % every === 0).slice(0, COUNT);
 // One at a time, as a person dictates: the times count.
-const results = await Array.fromAsync(chosen, async ({ name, text }) => {
-  const result = await dictate(resolve(program), model, detector, join(dir, "test", name));
+const turns = chosen.flatMap((sentence, index) =>
+  (index % 2 ? ["normal", "urgent"] : ["urgent", "normal"]).map((mode) => ({
+    name: sentence.name,
+    text: sentence.text,
+    mode,
+  })),
+);
+const results = await Array.fromAsync(turns, async ({ name, text, mode }) => {
+  const result = await dictate(
+    resolve(program),
+    model,
+    detector,
+    join(dir, "test", name),
+    mode === "urgent" ? ["--urgent", "1"] : [],
+  );
   const expected = characters(text);
   const wrong = distance(expected, characters(result.text));
   console.log(
-    `${name}: ${wrong}/${expected.length} wrong, last words ${result.lastWordsMs} ms after speech; ${result.phrases}`,
+    `MODE ${mode} ${name}: ${wrong}/${expected.length} wrong, last words ${result.lastWordsMs} ms after speech; ${result.phrases}`,
   );
   return { ...result, wrong, total: expected.length, plain: isPlain(text) };
 });
@@ -158,4 +180,4 @@ console.log(`wrong characters without Latin letters or digits: ${percent(results
 console.log(`last words after speech, ms: ${spread(results.map((result) => result.lastWordsMs))}`);
 console.log(`model load, ms: ${spread(results.map((result) => result.loadMs))}`);
 console.log(`peak memory, MB: ${spread(results.map((result) => result.peakMb))}`);
-if (results.length !== chosen.length || share(results) > MOST_WRONG) process.exit(1);
+if (results.length !== turns.length || share(results) > MOST_WRONG) process.exit(1);

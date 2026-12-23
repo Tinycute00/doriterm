@@ -20,3 +20,11 @@ size_t PeakMemoryMb() {
 }
 
 void RaisePriority() {} // needs a privilege here, and only tests run on Linux
+
+void SetUrgent(bool) {}
+
+long long ProcessorMs() {
+  rusage usage{};
+  getrusage(RUSAGE_SELF, &usage);
+  return (usage.ru_utime.tv_sec + usage.ru_stime.tv_sec) * 1000LL + (usage.ru_utime.tv_usec + usage.ru_stime.tv_usec) / 1000;
+}

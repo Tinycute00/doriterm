@@ -1,6 +1,7 @@
 #include "decoder.h"
 #include "audio-input.h"
 #include "level.h"
+#include "process.h"
 #include <whisper.h>
 #include <algorithm>
 #include <cstdio>
@@ -78,11 +79,18 @@ std::optional<std::string> Decoder::Decode(whisper_context* context, std::vector
     return decoder->cancelled_.load() || decoder->resumed_.load();
   };
   options.abort_callback_user_data = this;
+  whisper_reset_timings(context);
+  const long long processor = ProcessorMs();
+  if (options_.urgent) SetUrgent(true);
   const bool failed = whisper_full(context, options, samples.data(), count) != 0;
+  if (options_.urgent) SetUrgent(false);
   if (resumed_.load()) std::fprintf(stderr, "timing dropped_ms=%lld\n", Milliseconds(Clock::now() - started));
   if (failed || cancelled_.load() || resumed_.load()) return std::nullopt;
   std::fprintf(stderr, "timing phrase_ms=%d decode_ms=%lld\n", count / (kSampleRate / 1000),
                Milliseconds(Clock::now() - started));
+  const std::unique_ptr<whisper_timings> parts(whisper_get_timings(context));
+  std::fprintf(stderr, "timing processor_ms=%lld encode_part=%d word_part=%d prompt_part=%d\n", ProcessorMs() - processor,
+               static_cast<int>(parts->encode_ms), static_cast<int>(parts->decode_ms * 10), static_cast<int>(parts->prompt_ms * 1000));
   std::string text;
   for (int i = 0; i < whisper_full_n_segments(context); i++) text += whisper_full_get_segment_text(context, i);
   return text;

@@ -109,7 +109,7 @@ static const char* Dictate(std::map<std::string, std::string>& options) {
   if (!input) return "audio-capture";
   Emit("\"start\"");
   Transcript transcript;
-  Decoder decoder({options["--model"], options["--lang"], threads},
+  Decoder decoder({options["--model"], options["--lang"], threads, options.count("--urgent") > 0},
                   [&transcript](const std::string& words) { transcript.Add(words); });
 
   Phrases phrases;
