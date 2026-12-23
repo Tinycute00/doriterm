@@ -62,6 +62,7 @@ allow("update-check", "ubuntu-24.04-arm", "update");
 allow("update-check", "windows-2025", "connect");
 allow("update-check", "windows-11-arm", "connect");
 allow("update-check", "ubuntu-24.04", "other-computer");
+allow("update-check", "windows-2025", "windows");
 // Doriterm's own herdr-core for Windows on ARM needs MSVC to build and an ARM machine to run it and its tests (#4744).
 allow("core-windows-arm64", "windows-2022", "build");
 allow("core-windows-arm64", "windows-11-arm", "use test");
