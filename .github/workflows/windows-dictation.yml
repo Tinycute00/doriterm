@@ -1,47 +1,38 @@
 name: Windows dictation
 
-# Test build for #749, never merged: the unsigned x64 installer of the fix, kept as an artifact and not released.
+# Evidence for #749, never merged: the libraries speech.node loads, in v0.1.137 and in the installer built from the fix.
 on:
   workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
-  package:
-    name: Installer (x64)
+  dependents:
+    name: dumpbin /dependents (x64)
     runs-on: windows-2025
-    timeout-minutes: 45
+    timeout-minutes: 15
     defaults:
       run:
-        shell: bash
-        working-directory: apps/desktop
+        shell: pwsh
     env:
-      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.5.0
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-      - run: bun install --frozen-lockfile
-        working-directory: .
       - run: |
-          version=$(bun -e 'console.log(require("./package.json").version)')
-          export DORIFACE_BUILD_VERSION=$version
-          bun run build:web
-          bun run build
-          bun run build:host win-x64
-          bun x electron-builder --win nsis --x64 --publish never "-c.extraMetadata.version=$version"
-          sha256sum dist/release/*-setup.exe
-          bun scripts/check-installer-speech.ts dist/release/*-setup.exe
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: windows-x64-runtime
-          path: apps/desktop/dist/release/*-setup.exe
-          if-no-files-found: error
-          retention-days: 3
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          gh release download v0.1.137 --pattern "Doriterm-0.1.137-x64-setup.exe" --dir before
+          gh run download 51207968636 --name windows-x64-runtime --dir after
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $dumpbin = & $vswhere -latest -products * -find "VC\Tools\MSVC\**\bin\Hostx64\x64\dumpbin.exe" | Select-Object -Last 1
+          foreach ($side in "before", "after") {
+            $setup = (Get-ChildItem $side -Recurse -Filter "*-setup.exe").FullName
+            "DEPS [$side] installer sha256 $((Get-FileHash $setup).Hash.ToLower())"
+            7z e -y "-o$side-app" $setup '$PLUGINSDIR/app-64.7z' | Out-Null
+            7z x -y "-o$side-files" "$side-app/app-64.7z" "resources/native" | Out-Null
+            $addon = "$side-files/resources/native/speech.node"
+            "DEPS [$side] speech.node sha256 $((Get-FileHash $addon).Hash.ToLower())"
+            & $dumpbin /nologo /dependents $addon | ForEach-Object { "DEPS [$side] $_" }
+          }
