@@ -14,6 +14,9 @@ jobs:
     name: Keyboard (iOS simulator)
     runs-on: macos-15
     timeout-minutes: 45
+    env:
+      # The newest simulator here is iOS 26.2. The default Xcode 16.4 is older, and through it Appium saw no page in the app.
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -37,7 +40,7 @@ jobs:
           UDID=$(xcrun simctl create qa706 'iPhone 16e'); echo "UDID=$UDID" >> "$GITHUB_ENV"
           xcrun simctl boot "$UDID"
           # With its window from the start: Appium restarts a simulator that has none, and that second boot is slow.
-          open -a Simulator --args -CurrentDeviceUDID "$UDID"
+          open "$DEVELOPER_DIR/Applications/Simulator.app" --args -CurrentDeviceUDID "$UDID"
       - run: bun install --frozen-lockfile
       - run: bun run --cwd apps/mobile sync:ios
       - name: Build, with this run's host allowed
@@ -45,15 +48,14 @@ jobs:
         run: |
           # QA only, in this checkout: the app may speak to the test host without TLS, and that host accepts the app's page.
           /usr/libexec/PlistBuddy -c 'Add :NSAppTransportSecurity dict' -c 'Add :NSAppTransportSecurity:NSAllowsArbitraryLoads bool true' App/Info.plist
-          # Capacitor is a prebuilt release library: without this the inspector, and so the test, does not see the page.
-          /usr/libexec/PlistBuddy -c 'Set :CAPACITOR_DEBUG true' App/Info.plist
           GUARD="$GITHUB_WORKSPACE/apps/host/src/request-guard.ts"
           perl -0pi -e 's/(header === undefined \|\| header === "")(\) return true;\n  const url = URL)/$1 || header === "capacitor:\/\/localhost"$2/' "$GUARD"
           grep -n 'capacitor://localhost' "$GUARD"
           xcodebuild -project App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator \
             -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO build \
             > "$RUNNER_TEMP/build.log" 2>&1 || { grep -E 'error:' "$RUNNER_TEMP/build.log" | head -n 20; exit 1; }
-          echo "APP=$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/App.app" >> "$GITHUB_ENV"
+          APP="$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/App.app"; echo "APP=$APP" >> "$GITHUB_ENV"
+          echo "page inspection in the built app: $(/usr/libexec/PlistBuddy -c 'Print :CAPACITOR_DEBUG' "$APP/Info.plist")"
       - name: Appium
         run: |
           npm install --global appium@4.1.0
