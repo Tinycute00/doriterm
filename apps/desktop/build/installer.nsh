@@ -107,8 +107,9 @@ doriterm_arch_supported:
     IntOp $3 $3 + $4
     StrCpy $4 "0"
   ${EndIf}
-  !insertmacro doritermFreeSpace "$INSTDIR" $7
-  !insertmacro doritermFreeSpace "$TEMP" $8
+  # Asked of the volumes: at a first install the app's folder is not there yet, and Windows says nothing about it.
+  !insertmacro doritermFreeSpace "$5" $7
+  !insertmacro doritermFreeSpace "$6" $8
   ${If} $7 >= $3
     StrCpy $5 $6
     StrCpy $3 $4

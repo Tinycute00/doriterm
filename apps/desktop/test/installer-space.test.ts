@@ -37,7 +37,11 @@ interface Outcome {
 
 function run(pc: Computer): Outcome {
   const lines = macro("doritermCheckSpace");
-  const values: Record<string, string> = { $INSTDIR: "C:\\app", $TEMP: "T", $EXEPATH: "setup.exe" };
+  const values: Record<string, string> = {
+    $INSTDIR: "C:\\app",
+    $TEMP: pc.freeTemp === undefined ? "C:\\t" : "D:\\t",
+    $EXEPATH: "setup.exe",
+  };
   const get = (text: string): string =>
     text.replace(/\$(?:\{\w+\}|[A-Z]+|\d)/g, (name) => values[name] ?? (/^\$\d$/.test(name) ? "" : name));
   const done: string[] = [];
@@ -68,11 +72,13 @@ function run(pc: Computer): Outcome {
     else if (word === "!insertmacro") {
       const [name, first = "", second = ""] = [rest[0], rest[1], rest[2]];
       if (name === "doritermUnpackedSize") values[first] = String(pc.unpacked);
-      else if (name === "doritermVolume")
-        values[second] = first === '"$TEMP"' && pc.freeTemp !== undefined ? "D:\\" : "C:\\";
-      else if (name === "doritermFreeSpace")
-        values[second] = String(first === '"$TEMP"' ? (pc.freeTemp ?? pc.free) : pc.free);
-      else throw new Error(`unmodelled macro ${line}`);
+      else if (name === "doritermVolume") values[second] = get(first).replaceAll('"', "").slice(0, 3);
+      else if (name === "doritermFreeSpace") {
+        const folder = get(first).replaceAll('"', "");
+        // Windows names no free space for a folder that is not there, and the macro then answers "enough".
+        const missing = folder === values["$INSTDIR"] && pc.old === 0;
+        values[second] = missing ? "2147483647" : String(folder.startsWith("D:") ? pc.freeTemp : pc.free);
+      } else throw new Error(`unmodelled macro ${line}`);
     } else if (word === "FileSeek") values[rest.at(-1) ?? ""] = String(pc.packed * 1048576 - 1);
     else if (word === "${GetSize}") values["$2"] = String(pc.old);
     else if (word === "StrCpy") values[rest[0] ?? ""] = get(rest[1] ?? "").replaceAll('"', "");
@@ -126,6 +132,15 @@ describe("the Windows setup's space check (#5077)", () => {
     expect(run({ ...APP, free: 800 })).toEqual({ done: [] });
     expect(run({ ...APP, old: 0, free: 800, silent: true })).toEqual({ exitCode: 112, done: [REMOVE] });
     expect(run({ ...APP, old: 0, free: 1400 })).toEqual({ done: [] });
+  });
+
+  test("a first install, whose folder is not there yet, is refused as well and leaves nothing", () => {
+    for (const free of [500, 1300]) {
+      expect(run({ ...APP, old: 0, free, silent: true })).toEqual({ exitCode: 112, done: [REMOVE] });
+      expect(run({ ...APP, old: 0, free }).message).toMatch(new RegExp(`needs 13\\d\\d MB .* and ${free} MB are free`));
+    }
+    expect(run({ ...APP, old: 0, free: 500, freeTemp: 5000, silent: true }).exitCode).toBe(112);
+    expect(run({ ...APP, old: 0, free: 700, freeTemp: 800, silent: true })).toEqual({ done: [] });
   });
 
   test("an app that installs when it quits is not started again", () => {
