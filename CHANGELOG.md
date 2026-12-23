@@ -2,6 +2,40 @@
 
 ## Unreleased
 
+## v0.1.137 - 2026-12-23
+
+### Terminal
+
+- Turning on "Draw omo natively" now takes effect in an omo session that is already running, instead of the next time omo
+  starts. Thanks to @rhdtl78. (#4681)
+
+### Phone
+
+- A phone in landscape shows terminal lines above the keys while the keyboard is open: the header makes room for them and
+  comes back when the keyboard closes. (#4745)
+
+### Native apps
+
+- The Android app no longer logs an error at every start, and saving notification settings works while notifications are
+  off. (#4740)
+
+### Windows
+
+- On Windows on ARM, **Use this computer** in the x64 app no longer reports a failed install when only the clean-up of
+  its download failed. The ARM64 app, which cannot run terminals there yet, says so and links the x64 setup. (#4744, #4746)
+
+### Website
+
+- get.doriterm.com shows the Homebrew command that installs the Mac app: `brew install --cask code-yeongyu/tap/doriterm`. (#4737)
+- The README and get.doriterm.com say that Doriterm cannot open the computer's own terminal on Windows on ARM yet. (#4744, #4748)
+
+### Desktop
+
+- Dictation in the Windows app starts. Every attempt used to end with "Speech recognition is turned off", whatever the
+  language. How well it hears a real microphone is still being tested, and Korean is not available there yet. (#749)
+- When the computer's speech recognizer fails to start, the app shows the recognizer's own message instead of saying that
+  speech recognition is turned off. (#749)
+
 ## v0.1.136 - 2026-12-22
 
 ### Machine mesh

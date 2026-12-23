@@ -23,7 +23,7 @@ const STATES: readonly { readonly label: string; readonly state: VoiceState }[] 
     state: { kind: "error", reason: "start-failed", detail: "cannot create SAPI worker" },
   },
   { label: "Windows: microphone privacy is off", state: { kind: "error", reason: "mic-windows" } },
-  { label: "Windows: no installed SAPI recognizer", state: { kind: "error", reason: "device-windows" } },
+  { label: "Windows: no recognizer for the language", state: { kind: "error", reason: "device-windows" } },
   {
     label: "Windows: the language's speech model is still downloading",
     state: { kind: "error", reason: "model-downloading" },
