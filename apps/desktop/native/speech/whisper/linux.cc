@@ -18,3 +18,5 @@ size_t PeakMemoryMb() {
   getrusage(RUSAGE_SELF, &usage);
   return static_cast<size_t>(usage.ru_maxrss) >> 10;
 }
+
+void RaisePriority() {} // needs a privilege here, and only tests run on Linux

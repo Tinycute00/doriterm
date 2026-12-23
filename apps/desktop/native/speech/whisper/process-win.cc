@@ -38,6 +38,8 @@ int PhysicalCores() {
   return cores;
 }
 
+void RaisePriority() { SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS); }
+
 size_t PeakMemoryMb() {
   PROCESS_MEMORY_COUNTERS counters{};
   GetProcessMemoryInfo(GetCurrentProcess(), &counters, sizeof(counters));

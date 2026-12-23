@@ -157,6 +157,7 @@ int main(int argc, char** argv) {
     if (backend || level == GGML_LOG_LEVEL_WARN || level == GGML_LOG_LEVEL_ERROR) std::fputs(text, stderr);
   };
   whisper_log_set(log, nullptr);
+  if (options.count("--priority")) RaisePriority();
   std::thread(ReadCommands).detach();
   if (const char* error = Dictate(options)) Emit("\"error\",\"code\":\"" + std::string(error) + "\"");
   std::fprintf(stderr, "timing peak_mb=%zu\n", PeakMemoryMb());

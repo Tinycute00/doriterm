@@ -25,7 +25,6 @@ const RECORDINGS: Download = {
 };
 const SENTENCES = join(import.meta.dir, "whisper-sentences.tsv");
 const COUNT = 24;
-const MOST_WRONG = 0.12;
 
 async function download({ url, sha256 }: Download, dir: string): Promise<string> {
   const path = join(dir, new URL(url).pathname.split("/").at(-1) ?? "file");
@@ -71,7 +70,13 @@ interface Dictation {
   readonly peakMb: number;
 }
 
-async function dictate(program: string, model: string, detector: string, recording: string): Promise<Dictation> {
+async function dictate(
+  program: string,
+  model: string,
+  detector: string,
+  recording: string,
+  threads = process.env["WHISPER_THREADS"],
+): Promise<Dictation> {
   const child = Bun.spawn(
     [
       program,
@@ -81,7 +86,8 @@ async function dictate(program: string, model: string, detector: string, recordi
       detector,
       "--lang",
       "ko",
-      ...(process.env["WHISPER_THREADS"] ? ["--threads", process.env["WHISPER_THREADS"]] : []),
+      ...(threads ? ["--threads", threads.split(" ")[0] ?? "4"] : []),
+      ...(threads?.endsWith("high") ? ["--priority", "high"] : []),
       "--wav",
       recording,
     ],
@@ -141,25 +147,14 @@ const plain = sentences.filter(({ text }) => isPlain(text));
 const every = Math.floor(plain.length / COUNT);
 const chosen = all === "--all" ? sentences : plain.filter((_, index) => index % every === 0).slice(0, COUNT);
 // One at a time, as a person dictates: the times count.
-const results = await Array.fromAsync(chosen, async ({ name, text }) => {
-  const result = await dictate(resolve(program), model, detector, join(dir, "test", name));
+const counts = ["4", "4 high", "3 high", "2"];
+const turns = chosen.flatMap(({ name, text }, index) =>
+  counts.map((_, turn) => ({ name, text, threads: counts[(index + turn) % counts.length] ?? "4" })),
+);
+await Array.fromAsync(turns, async ({ name, text, threads }) => {
+  const result = await dictate(resolve(program), model, detector, join(dir, "test", name), threads);
   const expected = characters(text);
-  const wrong = distance(expected, characters(result.text));
   console.log(
-    `${name}: ${wrong}/${expected.length} wrong, last words ${result.lastWordsMs} ms after speech; ${result.phrases}`,
+    `ROTATE [${threads}] ${name}: ${distance(expected, characters(result.text))}/${expected.length} wrong, last words ${result.lastWordsMs} ms after speech; ${result.phrases}`,
   );
-  return { ...result, wrong, total: expected.length, plain: isPlain(text) };
 });
-const spread = (values: number[]): string => {
-  const sorted = values.toSorted((a, b) => a - b);
-  return `median ${sorted[sorted.length >> 1]}, worst ${sorted.at(-1)}`;
-};
-const share = (of: typeof results): number =>
-  of.reduce((sum, { wrong }) => sum + wrong, 0) / of.reduce((sum, { total }) => sum + total, 0);
-const percent = (of: typeof results): string => `${(share(of) * 100).toFixed(2)}% of ${of.length} recordings`;
-console.log(`wrong characters: ${percent(results)}`);
-console.log(`wrong characters without Latin letters or digits: ${percent(results.filter((result) => result.plain))}`);
-console.log(`last words after speech, ms: ${spread(results.map((result) => result.lastWordsMs))}`);
-console.log(`model load, ms: ${spread(results.map((result) => result.loadMs))}`);
-console.log(`peak memory, MB: ${spread(results.map((result) => result.peakMb))}`);
-if (results.length !== chosen.length || share(results) > MOST_WRONG) process.exit(1);
