@@ -92,10 +92,13 @@ export function replayOnAttach(pacer: OutputPacer, options: ReplayOptions, fresh
   pacer.replay(options);
 }
 
-/** What was typed while no stream was open goes to the new one, in order, each input as typed or as an answer. */
+/**
+ * What was typed while no stream was open goes to the new one, in order, each input as typed or as an answer. A stream
+ * that closed with its answer refuses it: the rest waits for the next one.
+ */
 export function writeQueued(pending: HeldEntry[], stream: Pick<TerminalStream, "write" | "writeAutomatic">): void {
   const sink = streamSink(stream);
-  for (const { data, person } of pending.splice(0)) sink.write(data, person);
+  while (pending[0] !== undefined && sink.write(pending[0].data, pending[0].person)) pending.shift();
 }
 
 export interface Attachment {
