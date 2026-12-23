@@ -68,6 +68,9 @@ export class HostSync {
   #droppedAt: number | undefined;
   #running: HostRuntime | undefined;
   #stopped = false;
+  #leaving = false;
+  /** Sessions handed over while this host was still leaving its last mesh. */
+  readonly #joined: SecureLink[] = [];
   readonly #stopPasses: () => void;
 
   constructor(options: HostSyncOptions) {
@@ -78,7 +81,7 @@ export class HostSync {
   }
 
   get gossip(): Gossip | undefined {
-    return this.#running?.runtime.gossip;
+    return this.runtime?.gossip;
   }
 
   /** The running mesh's live facts for `mesh status` (none before sync runs). */
@@ -91,7 +94,7 @@ export class HostSync {
 
   /** The running mesh (sync, reconciler, lines) once this host has a mesh.json. */
   get runtime(): MeshRuntime | undefined {
-    return this.#running?.runtime;
+    return this.#leaving ? undefined : this.#running?.runtime;
   }
 
   /**
@@ -143,6 +146,10 @@ export class HostSync {
 
   #sync(secure: SecureLink | undefined): void {
     if (this.#stopped) return;
+    if (this.#leaving) {
+      if (secure !== undefined) this.#joined.push(secure);
+      return;
+    }
     const file = this.#options.mesh.read();
     if (file === undefined) {
       if (secure !== undefined) {
@@ -209,6 +216,23 @@ export class HostSync {
   presence(secure: SecureLink): void {
     const member = this.#memberOf(secure);
     if (member !== undefined) this.#running?.runtime.presence(member.signPub);
+  }
+
+  /**
+   * This host left its mesh (mesh.json is gone): `remove` takes that mesh's machines out of the core, then what ran for
+   * it ends. A join that lands meanwhile starts its sync only then: `remove` takes out every mesh machine it finds.
+   */
+  leave(remove: () => Promise<void>): Promise<void> {
+    this.#leaving = true;
+    return remove()
+      .finally(() => this.#running?.stop())
+      .finally(() => {
+        this.#running = undefined;
+        this.#seen.clear();
+        this.#leaving = false;
+        for (const secure of this.#joined.splice(0)) this.#sync(secure);
+        this.#sync(undefined);
+      });
   }
 
   async stop(): Promise<void> {

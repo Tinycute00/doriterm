@@ -92,6 +92,69 @@ describe("a join's kept session (section 4.4, M-D1)", () => {
   });
 });
 
+/** b in a mesh with a, whose store then holds the mesh it joins next, with c. */
+function leavingHost() {
+  const [a, b, c] = [peer("a"), peer("b"), peer("c")];
+  const next = storeOf(b, meshOf([b, c]).records);
+  let current: MeshStore | undefined = storeOf(b, meshOf([a, b]).records);
+  const store = new MeshStore(mkdtempSync(join(tmpdir(), "dh-leaving-")), { log: () => undefined, durable: false });
+  store.read = () => current?.read();
+  store.transact = (run) => (current ?? next).transact(run);
+  store.authorizeIndex = () => current?.authorizeIndex();
+  const { sync } = hostSyncOver(b, store);
+  sync.changed();
+  const meshOfSync = (): string | undefined => sync.runtime?.gossip.meshId;
+  return {
+    c,
+    sync,
+    meshOfSync,
+    nextMesh: next.read()?.meshId,
+    left: () => (current = undefined),
+    joined: () => (current = next),
+  };
+}
+
+describe("a join after this host left its mesh (#4840)", () => {
+  test("starts sync for the new mesh, over the join's session", async () => {
+    const { c, sync, meshOfSync, nextMesh, left, joined } = leavingHost();
+    left();
+    await sync.leave(() => Promise.resolve());
+    joined();
+    sync.adopt(keptSession(c.machine.identity.noise.publicKey, false));
+    expect(meshOfSync()).toBe(nextMesh);
+    expect(sync.gossip?.session(c.signPub)).toBeDefined();
+    await sync.stop();
+  });
+
+  test("waits while the old mesh's machines are removed, which would take the new ones too", async () => {
+    const { c, sync, meshOfSync, nextMesh, left, joined } = leavingHost();
+    const removed = Promise.withResolvers<void>();
+    left();
+    const leaving = sync.leave(() => removed.promise);
+    joined();
+    sync.adopt(keptSession(c.machine.identity.noise.publicKey, false));
+    expect(meshOfSync()).toBeUndefined();
+    removed.reject(new Error("herdr kept one"));
+    await expect(leaving).rejects.toThrow("herdr kept one");
+    expect(meshOfSync()).toBe(nextMesh);
+    expect(sync.gossip?.session(c.signPub)).toBeDefined();
+    await sync.stop();
+  });
+
+  test("starts nothing once the host stops", async () => {
+    const { sync, meshOfSync, left, joined } = leavingHost();
+    const removed = Promise.withResolvers<void>();
+    left();
+    const leaving = sync.leave(() => removed.promise);
+    joined();
+    sync.changed();
+    const stopping = sync.stop();
+    removed.resolve();
+    await Promise.all([leaving, stopping]);
+    expect(meshOfSync()).toBeUndefined();
+  });
+});
+
 describe("this host's own uplink returning (section 5.1)", () => {
   test("after a drop of more than 2 minutes the host sweeps with a member; after a short one it does not", async () => {
     const { a, clock, dialed, sync } = hostSyncAtB();
