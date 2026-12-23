@@ -38,7 +38,8 @@ jobs:
           bun run build:host win-x64
           bun x electron-builder --win nsis --x64 --publish never "-c.extraMetadata.version=$version"
           sha256sum dist/release/*-setup.exe
-          grep -l '"Process"' ../web/dist/assets/*.js
+          # the fix is in the packed page: its key name, in whatever quotes the minifier picks
+          grep -lE 'key ?!==? ?["`]Process["`]' ../web/dist/assets/*.js
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-x64-748
