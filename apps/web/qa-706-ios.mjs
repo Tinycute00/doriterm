@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
+import { request } from "node:http";
 
 // Temporary, never merged (#706): drives the debug app in an iOS simulator through a local Appium server.
 const { OUT, UDID, APP, APPIUM, DORIFACE_HOST_TOKEN } = process.env;
@@ -23,15 +24,24 @@ const attempt = async (name, run) => {
   }
 };
 
+// Not fetch: it gives up after 5 minutes without headers, and a first session takes longer.
 const call = async (method, path, body, limit = 90_000) => {
-  const answer = await fetch(APPIUM + path, {
-    method,
-    headers: { "content-type": "application/json" },
-    ...(method === "POST" ? { body: JSON.stringify(body ?? {}) } : {}),
-    signal: AbortSignal.timeout(limit),
+  const { status, text } = await new Promise((resolve, reject) => {
+    const sent = request(
+      APPIUM + path,
+      { method, headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(limit) },
+      (answer) => {
+        const chunks = [];
+        answer.on("data", (chunk) => chunks.push(chunk));
+        answer.on("error", reject);
+        answer.on("end", () => resolve({ status: answer.statusCode, text: Buffer.concat(chunks).toString() }));
+      },
+    );
+    sent.on("error", reject);
+    sent.end(method === "POST" ? JSON.stringify(body ?? {}) : undefined);
   });
-  const { value } = await answer.json();
-  if (!answer.ok) throw new Error(`${path}: ${value?.error} ${String(value?.message).slice(0, 400)}`);
+  const { value } = JSON.parse(text);
+  if (status < 200 || status > 299) throw new Error(`${path}: ${value?.error} ${String(value?.message).slice(0, 400)}`);
   return value;
 };
 const { sessionId } = await call(
