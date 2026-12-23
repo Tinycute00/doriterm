@@ -36,7 +36,7 @@ const programs = join(local, "Programs");
 const folder = readdirSync(programs).find((name) => existsSync(join(programs, name, "Doriterm.exe")));
 if (folder === undefined) throw new Error(`no Doriterm.exe under ${programs}`);
 const app = installedApp("nsis", join(programs, folder, "Doriterm.exe"), []);
-const cacheName = /updaterCacheDirName: (\S+)/.exec(
+const cacheName = /updaterCacheDirName: ['"]?([^'"\s]+)/.exec(
   readFileSync(join(programs, folder, "resources", "app-update.yml"), "utf8"),
 )?.[1];
 if (cacheName === undefined) throw new Error("app-update.yml names no cache folder");

@@ -30,7 +30,7 @@ const [oldApp, zip] = process.argv.slice(2);
 if (oldApp === undefined || zip === undefined) throw new Error("proof-refused-mac.ts <old app> <new zip>");
 const SHIPIT = join(homedir(), "Library", "Caches", "dev.omo.doriface.ShipIt");
 const cacheName =
-  /updaterCacheDirName: (\S+)/.exec(
+  /updaterCacheDirName: ['"]?([^'"\s]+)/.exec(
     readFileSync(join(oldApp, "Contents", "Resources", "app-update.yml"), "utf8"),
   )?.[1] ?? "";
 if (cacheName === "") throw new Error("app-update.yml names no cache folder");
