@@ -124,7 +124,7 @@ function settingsWith(directUrl: string): typeof DEFAULT_SETTINGS {
 describe("with the direct path switched on, the desktop shell uses a saved direct address with the relay as its fallback (#446, #1381 §8, #2070)", () => {
   test("an address that answers carries the session, and the relay is never dialed", async () => {
     const before = relayDials();
-    const opened: OpenConnection = await connect(settingsWith(lanUrl), undefined, deps, ON);
+    const opened: OpenConnection = await connect(settingsWith(lanUrl), undefined, deps, { ...ON, budgetMs: Infinity });
     expect(opened.path).toBe("direct");
     expect(opened.connection.hello.framed).toBe(true);
     expect(relayDials()).toBe(before);

@@ -102,26 +102,48 @@ export function MachineHeader({
         )}
       </button>
       {rail ? null : (
-        <IconButton
-          label={`New space on ${name}`}
-          icon={<Plus />}
-          disabled={!connected}
-          onClick={onNewSpace}
-          className="size-6 text-muted-foreground"
+        <MachineActions
+          name={name}
+          connected={connected}
+          alarm={alarm}
+          collapsed={collapsed}
+          onToggle={onToggle}
+          onNewSpace={onNewSpace}
         />
       )}
-      {rail ? null : (
-        <span
-          aria-hidden
-          data-machine-dot={connected ? "online" : "offline"}
-          className={cn(
-            // On a coarse pointer the dot keeps the buttons on its sides 20 px apart, so their 44 px hit areas do not meet.
-            "mx-1.5 size-1.5 shrink-0 rounded-full coarse:mx-2",
-            connected ? "bg-online" : alarm ? "bg-status-blocked" : "bg-status-unknown",
-          )}
-        />
-      )}
-      {rail ? null : onToggle === undefined ? (
+    </div>
+  );
+}
+
+function MachineActions({
+  name,
+  connected,
+  alarm,
+  collapsed,
+  onToggle,
+  onNewSpace,
+}: Pick<MachineHeaderProps, "name" | "connected" | "alarm" | "collapsed" | "onNewSpace"> & {
+  readonly onToggle: MachineHeaderProps["onToggle"];
+}) {
+  return (
+    <>
+      <IconButton
+        label={`New space on ${name}`}
+        icon={<Plus />}
+        disabled={!connected}
+        onClick={onNewSpace}
+        className="size-6 text-muted-foreground"
+      />
+      <span
+        aria-hidden
+        data-machine-dot={connected ? "online" : "offline"}
+        className={cn(
+          // On a coarse pointer the dot keeps the buttons on its sides 20 px apart, so their 44 px hit areas do not meet.
+          "mx-1.5 size-1.5 shrink-0 rounded-full coarse:mx-2",
+          connected ? "bg-online" : alarm ? "bg-status-blocked" : "bg-status-unknown",
+        )}
+      />
+      {onToggle === undefined ? (
         // A filter takes the toggle away (#850); its slot stays reserved so New space and the dot beside it do not move
         // by its width (#1158).
         <span aria-hidden className="mr-1 size-6 shrink-0" />
@@ -141,6 +163,6 @@ export function MachineHeader({
           className="mr-1 size-6 text-muted-foreground"
         />
       )}
-    </div>
+    </>
   );
 }

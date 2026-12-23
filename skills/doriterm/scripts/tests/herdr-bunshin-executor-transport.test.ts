@@ -206,7 +206,7 @@ describe("the endpoint transport", () => {
     const thrown = await factory(remote, "core-box")(ping).catch((error: unknown) => error);
 
     expect(thrown).toBeInstanceOf(CapabilityUnavailableError);
-    expect(thrown instanceof Error ? thrown.message : "").toContain("box has no Bun 1.4");
+    expect(thrown instanceof Error ? thrown.message : "").toContain("box has no Bun 1.5");
     expect(pushes()).toBe(0);
   });
 

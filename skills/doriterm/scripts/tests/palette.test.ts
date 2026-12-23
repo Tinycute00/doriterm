@@ -25,11 +25,11 @@ test("actions lists the desktop palette; what changes one device's own view says
   expect(
     palette.actions().find((action) => action.id === "pane.split:right")?.instead,
   ).toBeUndefined();
-  expect(palette.run("app.zoom_in")).rejects.toMatchObject({ code: "unsupported" });
-  expect(palette.run("pane.swap:left", { pane: "t2" })).rejects.toMatchObject({
+  await expect(palette.run("app.zoom_in")).rejects.toMatchObject({ code: "unsupported" });
+  await expect(palette.run("pane.swap:left", { pane: "t2" })).rejects.toMatchObject({
     hint: "name both panes: dt.workspace.swapPanes(a, b)",
   });
-  expect(palette.run("no.such")).rejects.toMatchObject({ code: "usage" });
+  await expect(palette.run("no.such")).rejects.toMatchObject({ code: "usage" });
 });
 
 test("New tab and Split start a shell in the folder and show it, as the app does", async () => {
@@ -47,7 +47,7 @@ test("New tab and Split start a shell in the folder and show it, as the app does
     "web",
     "t101",
   ]);
-  expect(palette.run("tab.new", { dryRun: true })).rejects.toMatchObject({ code: "usage" });
+  await expect(palette.run("tab.new", { dryRun: true })).rejects.toMatchObject({ code: "usage" });
 });
 
 test("Open file, Devices, Sessions, Close pane and New space change the shared layout", async () => {
@@ -61,5 +61,5 @@ test("Open file, Devices, Sessions, Close pane and New space change the shared l
   const viewer = (await panes.list()).find((row) => row.kind === "pdf");
   await palette.run("pane.close", { pane: viewer?.pane ?? "" });
   expect((await panes.list()).map((row) => row.kind)).toEqual(["terminal", "devices", "sessions"]);
-  expect(palette.run("app.open_file", {})).rejects.toMatchObject({ code: "usage" });
+  await expect(palette.run("app.open_file", {})).rejects.toMatchObject({ code: "usage" });
 });

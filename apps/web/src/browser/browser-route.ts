@@ -5,8 +5,7 @@
  * never shown under another machine's name.
  */
 export type BrowserRoute =
-  | { readonly kind: "direct" }
-  | { readonly kind: "remote-loopback"; readonly machine: string; readonly port: number };
+  { readonly kind: "direct" } | { readonly kind: "remote-loopback"; readonly machine: string; readonly port: number };
 
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]", "0.0.0.0"]);
 
@@ -25,6 +24,18 @@ export function browserRoute(url: string, via: string | null): BrowserRoute {
   if (via === null || page === null) return { kind: "direct" };
   const port = page.port === "" ? (page.protocol === "https:" ? 443 : 80) : Number(page.port);
   return { kind: "remote-loopback", machine: via, port };
+}
+
+/** Rewrites a remote loopback page to the ephemeral local listener owned by the forward manager. */
+export function forwardedUrl(url: string, via: string | null, localPort: number): string | null {
+  const route = browserRoute(url, via);
+  if (route.kind !== "remote-loopback" || !Number.isInteger(localPort) || localPort < 1 || localPort > 65535)
+    return null;
+  const page = URL.parse(url);
+  if (page === null) return null;
+  page.hostname = "127.0.0.1";
+  page.port = String(localPort);
+  return page.href;
 }
 
 /**

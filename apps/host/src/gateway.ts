@@ -9,7 +9,7 @@ import {
 import { requireWithin } from "@doriface/policy";
 import type { WebSocketHandler } from "bun";
 import { type Context, Hono, type Next } from "hono";
-import { type BunWebSocketData, upgradeWebSocket } from "hono/bun";
+import { type BunWebSocketData, upgradeWebSocket } from "@hono/bun";
 import type { WSEvents } from "hono/ws";
 import { attachAfterRun } from "./attach-after-run.ts";
 import { auditCallerOf } from "./audit/audit-caller.ts";
@@ -38,6 +38,7 @@ export type { ChildLink, Gateway, GatewayOptions, MeshStreamHandler } from "./ga
 export function createGateway(options: GatewayOptions): Gateway {
   const links = new WeakMap<WSEvents, WsLink<BunWebSocketData>>();
   const sockets = new Set<WsLink<BunWebSocketData>>();
+  const relayIdleWindow = { deadline: 0 };
   const children = new Set<Promise<unknown>>();
   const e2eeEvents = new WeakSet<WSEvents>();
   const pushEvents = new WeakSet<WSEvents>();
@@ -112,7 +113,8 @@ export function createGateway(options: GatewayOptions): Gateway {
   ): void => {
     let pipe: ChildLink;
     try {
-      pipe = options.openPipe(maxOutputBytes === undefined ? undefined : { maxOutputBytes });
+      const idleWindow = audited?.via === "relay" ? relayIdleWindow : undefined;
+      pipe = options.openPipe(maxOutputBytes === undefined && !idleWindow ? undefined : { maxOutputBytes, idleWindow });
     } catch (error) {
       log(`cannot start hc connect: ${String(error)}`);
       closeClient(1011, "hc connect failed to start");

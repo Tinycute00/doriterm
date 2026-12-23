@@ -29,6 +29,8 @@ import { useForgetEndedNotes } from "../terminal/terminal-notes.ts";
 import { unsentInput } from "../terminal/unsent-notice.ts";
 import { useStableCallback } from "./use-stable-callback.ts";
 
+type WorkspaceToasts = Pick<ReturnType<typeof useToastManager>, "add" | "close">;
+
 /** The terminals' own notes, dropped with the terminal they were raised for (#2292). */
 const TERMINAL_NOTES = [historyGaps, unsentInput];
 
@@ -47,7 +49,7 @@ export function useWorkspaceState(connection: HcConnection) {
   const todoOf = useTodoProgress(connection, fed.terminals);
   const order = useMachineOrder(connection, listed);
   const entries = order.entries;
-  const toasts = useToastManager();
+  const toasts: WorkspaceToasts = useToastManager();
   const { move: saveMove } = order;
   const moveMachine = useCallback(
     function move(core: string, to: number): Promise<boolean> {

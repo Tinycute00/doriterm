@@ -182,11 +182,13 @@ test("kind viewer picks the file's viewer by its extension, and a bad target is 
   const { panes } = setup();
   const opened = await panes.open({ kind: "viewer", path: "/srv/report.PDF" });
   expect((await panes.list()).find((row) => row.pane === opened.pane)?.kind).toBe("pdf");
-  expect(panes.open({ kind: "file", path: "notes.md" })).rejects.toMatchObject({ code: "usage" });
-  expect(panes.open({ kind: "browser", url: "file:///etc/passwd" })).rejects.toMatchObject({
+  await expect(panes.open({ kind: "file", path: "notes.md" })).rejects.toMatchObject({
     code: "usage",
   });
-  expect(panes.open({ kind: "terminal", terminal: "t404" })).rejects.toMatchObject({
+  await expect(panes.open({ kind: "browser", url: "file:///etc/passwd" })).rejects.toMatchObject({
+    code: "usage",
+  });
+  await expect(panes.open({ kind: "terminal", terminal: "t404" })).rejects.toMatchObject({
     kind: "not_found",
   });
 });

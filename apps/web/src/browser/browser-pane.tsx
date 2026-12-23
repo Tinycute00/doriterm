@@ -11,10 +11,10 @@ import {
   type FormEvent,
   type RefObject,
 } from "react";
-import { openTerminalLink } from "../desktop/bridge.ts";
+import { openTerminalLink, remoteForwardBridge } from "../desktop/bridge.ts";
 import { BrowserBar } from "./browser-bar.tsx";
 import { addressToUrl, desktopBrowser, shownAddress, type PageState } from "./browser-bridge.ts";
-import { browserRoute, paneBody, type PaneBody } from "./browser-route.ts";
+import { browserRoute, forwardedUrl, paneBody, type PaneBody } from "./browser-route.ts";
 import { useAgentGrant, type PaneGrant } from "./use-agent-grant.ts";
 import { isPaneResizing, onPaneResizing, usePaneResizing } from "../layout/pane-resizing.ts";
 import { placementOf, ViewPlacer } from "./view-placement.ts";
@@ -160,11 +160,13 @@ export function BrowserPane({
   const browser = useMemo(() => desktopBrowser(), []);
   const [page, setPage] = useState<PageState | null>(null);
   const [typed, setTyped] = useState(() => shownAddress(url));
+  const [forwarded, setForwarded] = useState<{ readonly remote: string; readonly local: string } | null>(null);
   const current = page?.url ?? url;
   const route = browserRoute(current, via);
-  const body = paneBody(current, via, browser !== null);
+  const loadUrl = forwarded?.remote === current ? forwarded.local : null;
+  const body = loadUrl === null ? paneBody(current, via, browser !== null) : { kind: "page" as const };
   const loads = browser !== null && body.kind === "page";
-  const { box, placed, still } = useViewOverBox(id, url, shown && loads);
+  const { box, placed, still } = useViewOverBox(id, loadUrl ?? current, shown && loads);
   useAgentGrant(browser, id, grant, placed, onGranted);
   useEffect(() => {
     if (loads) void browser.command(id, { kind: "zoom", factor: zoom ?? 1 });
@@ -175,13 +177,14 @@ export function BrowserPane({
     let loading = false;
     return browser.onState((state) => {
       if (state.id !== id) return;
-      setPage(state);
-      setTyped(shownAddress(state.url));
-      if (!state.loading) onNavigated(state.url);
+      const remote = forwarded?.local === state.url ? forwarded.remote : state.url;
+      setPage({ ...state, url: remote });
+      setTyped(shownAddress(remote));
+      if (!state.loading) onNavigated(remote);
       if (loading && !state.loading) trackBrowserLoad();
       loading = state.loading;
     });
-  }, [browser, id, onNavigated]);
+  }, [browser, forwarded, id, onNavigated]);
   const focus = useEffectEvent(onFocus);
   useEffect(() => browser?.onFocus?.((focused) => (focused === id ? focus() : undefined)), [browser, id]);
   const keys = useBrowserKeys(browser, id, loads, zoom, onZoom);
@@ -194,6 +197,27 @@ export function BrowserPane({
     if (loads && browserRoute(next, via).kind === "direct") void browser.command(id, { kind: "navigate", url: next });
     else onNavigated(next);
   };
+  const openForward = async (): Promise<void> => {
+    if (body.kind !== "needs-forward") return;
+    const bridge = remoteForwardBridge();
+    if (bridge === null) return;
+    const answer = await bridge.forward(body.machine, body.port);
+    if ("refused" in answer) return;
+    const target = forwardedUrl(current, body.machine, answer.localPort);
+    if (target === null) return;
+    setForwarded({ remote: current, local: target });
+    await browser?.command(id, { kind: "navigate", url: target });
+  };
+  useEffect(() => {
+    if (forwarded === null) return undefined;
+    const bridge = remoteForwardBridge();
+    if (bridge === null) return undefined;
+    const remote = browserRoute(forwarded.remote, via);
+    if (remote.kind !== "remote-loopback") return undefined;
+    return () => {
+      void bridge.close(remote.machine, Number(new URL(forwarded.local).port));
+    };
+  }, [forwarded, via]);
   const loading = page?.loading === true;
   return (
     <section
@@ -226,7 +250,7 @@ export function BrowserPane({
         />
       )}
       {body.kind !== "page" ? (
-        <BrowserPlaceholder body={body} current={current} desktop={browser !== null} />
+        <BrowserPlaceholder body={body} current={current} desktop={browser !== null} onForward={openForward} />
       ) : (
         <div ref={box} data-slot="browser-view" className="relative min-h-0 flex-1 overflow-hidden bg-card">
           {still === null ? null : (
@@ -250,21 +274,30 @@ function BrowserPlaceholder({
   body,
   current,
   desktop,
+  onForward,
 }: {
   readonly body: Exclude<PaneBody, { kind: "page" }>;
   readonly current: string;
   readonly desktop: boolean;
+  readonly onForward?: () => void;
 }) {
   if (body.kind === "needs-forward")
     return (
       <EmptyState
         icon={<Unplug aria-hidden />}
-        title="Needs a newer core"
-        description={`Showing ${body.machine}'s localhost:${body.port} here needs herdr-core with port forwarding on ${body.machine}.`}
+        title="Remote localhost needs a forward"
+        description={`Doriterm will open ${body.machine}'s localhost:${body.port} here through its encrypted mesh forward when one is available.`}
         actions={
-          <Button variant="secondary" onClick={() => void navigator.clipboard.writeText(current)}>
-            Copy address
-          </Button>
+          <>
+            {onForward === undefined ? null : (
+              <Button variant="primary" onClick={() => void onForward()}>
+                Open through mesh
+              </Button>
+            )}
+            <Button variant="secondary" onClick={() => void navigator.clipboard.writeText(current)}>
+              Copy address
+            </Button>
+          </>
         }
       />
     );

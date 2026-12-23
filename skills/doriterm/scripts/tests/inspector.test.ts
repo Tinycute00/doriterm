@@ -70,11 +70,11 @@ test("a write made by another client meanwhile is kept, and the edit is made aga
 
 test("a space by name, a folder given for a space that has none, and paths outside it refused", async () => {
   const api = inspectorApi(window().rpc);
-  expect(api.files.state({ space: "notes" })).rejects.toMatchObject({ code: "usage" });
+  await expect(api.files.state({ space: "notes" })).rejects.toMatchObject({ code: "usage" });
   expect(
     (await api.files.expand("a", { space: "notes", folder: "/home/me/notes" })).files.expanded,
   ).toEqual(["a"]);
   expect(() => relativePath("/srv/site", "/etc/passwd")).toThrow("not under");
   expect(() => relativePath("/srv/site", "../x")).toThrow("not under");
-  expect(api.inspector.state({ space: "nope" })).rejects.toMatchObject({ code: "usage" });
+  await expect(api.inspector.state({ space: "nope" })).rejects.toMatchObject({ code: "usage" });
 });

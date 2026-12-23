@@ -8,7 +8,7 @@ import type { ListedSpace, Session } from "./model.ts";
 import { TabPanel } from "./phone-bottom-bar.tsx";
 import type { PhoneSection } from "./phone-route.ts";
 import { PhoneSpace, useSpaceLine } from "./phone-space.tsx";
-import { needsYouCount } from "./phone-tab-bar.tsx";
+import { needsYouCount } from "./attention.ts";
 import { PushedScreen } from "./pushed-screen.tsx";
 import { useSpaceClosing } from "./space-close-context.ts";
 import { SpaceMore } from "./space-more.tsx";

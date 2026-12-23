@@ -52,6 +52,7 @@ const STDERR_TAIL = 20;
  */
 export class LocalHost {
   readonly #options: LocalHostOptions;
+  #spawning: Promise<LocalHostEndpoint> | undefined;
   #starting: Promise<LocalHostEndpoint> | undefined;
   #endpoint: LocalHostEndpoint | undefined;
   #child: ChildProcess | undefined;
@@ -65,15 +66,35 @@ export class LocalHost {
     return this.#endpoint;
   }
 
+  /** The state directory this host uses, where an already-running service listens on `host.sock`. */
+  stateDir(): string | undefined {
+    return this.#options.stateDir?.();
+  }
+
   start(): Promise<LocalHostEndpoint> {
     if (this.#starting !== undefined) return this.#starting;
-    const starting: Promise<LocalHostEndpoint> = this.#spawn().catch(async (error: unknown) => {
+    const starting: Promise<LocalHostEndpoint> = this.#spawnShared().catch(async (error: unknown) => {
       // A stop() followed by a new start() may already have replaced this attempt.
       if (this.#starting === starting) this.#starting = undefined;
       throw await this.#withRunningOffer(error);
     });
     this.#starting = starting;
     return starting;
+  }
+
+  /** Starts the bundled host without opening a single-use `pair-offer` if a service already runs on `stateDir`. */
+  startWithoutOffer(): Promise<LocalHostEndpoint> {
+    return this.#spawnShared();
+  }
+
+  #spawnShared(): Promise<LocalHostEndpoint> {
+    if (this.#spawning !== undefined) return this.#spawning;
+    const spawning: Promise<LocalHostEndpoint> = this.#spawn().catch((error: unknown) => {
+      if (this.#spawning === spawning) this.#spawning = undefined;
+      throw error;
+    });
+    this.#spawning = spawning;
+    return spawning;
   }
 
   /**
@@ -95,6 +116,7 @@ export class LocalHost {
   stop(): Promise<void> {
     const child = this.#child;
     this.#child = undefined;
+    this.#spawning = undefined;
     this.#starting = undefined;
     this.#endpoint = undefined;
     if (child === undefined || child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
@@ -172,6 +194,7 @@ export class LocalHost {
         failOnExit();
         if (this.#child === child) {
           this.#child = undefined;
+          this.#spawning = undefined;
           this.#starting = undefined;
           this.#endpoint = undefined;
         }

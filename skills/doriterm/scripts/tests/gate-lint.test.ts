@@ -115,7 +115,7 @@ const lintAsSdk = async (files: Readonly<Record<string, string>>, setup: LintSet
   for (const [link, target] of Object.entries(links)) symlinkSync(target, join(project, link));
   // The JSON report is read, not the text one: the text format differs between terminals.
   const lint = Bun.spawn(
-    [join(ROOT, "node_modules", ".bin", "oxlint"), "--deny-warnings", "--format", "json", folder],
+    [process.execPath, "lint", "--no-script", "--deny-warnings", "--format", "json", folder],
     { cwd: project, stdout: "pipe", stderr: "pipe" },
   );
   const [said, code] = await Promise.all([new Response(lint.stdout).text(), lint.exited]);

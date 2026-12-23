@@ -172,6 +172,10 @@ export class HostSize {
   }
 
   #followPty(view: ViewGrid, size: GridSize): void {
+    // Another viewer leads now: a fit a hold kept or the background deferred is for a box this grid no longer draws at,
+    // and sent at a release it would take the pty back. Gaining focus sends the box's fit as it is then.
+    this.#held = null;
+    this.#unsent = null;
     view.autoResize = false;
     if (view.cols !== size.cols || view.rows !== size.rows) {
       this.#withMatchingPty(() => view.resize(size.cols, size.rows));

@@ -58,13 +58,19 @@ const RUN_REPLY = encodeFrame(
   encoder.encode(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { address: "t1", name: NAME } })),
 );
 
-/** A link past the framed hello, with a run sent and the attach behind it held for the run's answer. */
-async function heldAttach(): Promise<{ readonly core: FakeCore; readonly link: Link }> {
+/** A link past the framed hello. */
+async function framedLink(): Promise<{ readonly core: FakeCore; readonly link: Link }> {
   const core = new FakeCore();
   const link = attachAfterRun(core);
   link.onData(() => undefined);
   await link.send(HELLO);
   await core.reply(HELLO_REPLY);
+  return { core, link };
+}
+
+/** That link, with a run sent and the attach behind it held for the run's answer. */
+async function heldAttach(): Promise<{ readonly core: FakeCore; readonly link: Link }> {
+  const { core, link } = await framedLink();
   await link.send(new Uint8Array([...RUN, ...ATTACH]));
   return { core, link };
 }
@@ -98,6 +104,36 @@ describe("an attach held for its run goes to the core between frames, never insi
     expect(core.frames().map(methodOf)).toEqual(["terminal.run"]);
     await core.reply(RUN_REPLY);
     expect(core.frames().map(methodOf)).toEqual(["terminal.run", "terminal.attach"]);
+  });
+});
+
+/** The core's answer to request `id`: a result or an error. */
+const answer = (id: number, body: object): Uint8Array =>
+  encodeFrame(RPC_CHANNEL, FrameKind.Data, encoder.encode(JSON.stringify({ jsonrpc: "2.0", id, ...body })));
+
+describe("a removal sent right behind the kill of its terminal (#1271)", () => {
+  const KILL = rpc(4, "terminal.kill", { terminal: "t1" });
+  const RM = rpc(5, "terminal.rm", { terminal: "t1" });
+  const outcomes = [
+    ["finished", { result: { address: "t1", state: "finished" } }],
+    ["refused", { error: { code: -32000, message: "busy", data: { kind: "busy" } } }],
+  ] as const;
+  for (const [what, body] of outcomes) {
+    test(`waits for the kill's answer and then goes to the core (kill ${what})`, async () => {
+      const { core, link } = await framedLink();
+      await link.send(new Uint8Array([...KILL, ...RM]));
+      expect(core.frames().map(methodOf)).toEqual(["terminal.kill"]);
+      await core.reply(answer(4, body));
+      expect(core.frames().map(methodOf)).toEqual(["terminal.kill", "terminal.rm"]);
+    });
+  }
+
+  test("another terminal's removal, and an attach to the one being killed, pass at once", async () => {
+    const { core, link } = await framedLink();
+    const other = rpc(6, "terminal.rm", { terminal: "t2" });
+    const attach = rpc(7, "terminal.attach", { terminal: "t1", cols: 80, rows: 24 });
+    await link.send(new Uint8Array([...KILL, ...other, ...attach]));
+    expect(core.frames().map(methodOf)).toEqual(["terminal.kill", "terminal.rm", "terminal.attach"]);
   });
 });
 

@@ -20,6 +20,8 @@ export interface SkillBundle {
   readonly name: string;
   readonly version: string;
   readonly files: readonly SkillFile[];
+  /** An omo extension goes under omo's `extensions/` directory instead of an agent skill directory. */
+  readonly kind?: "omo-extension";
 }
 
 /** One agent skill directory: where it is, and how the host shows it (`~/.agents/skills`). */

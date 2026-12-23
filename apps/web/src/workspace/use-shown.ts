@@ -51,5 +51,5 @@ export function useShown<T extends Terminal>(
     last.current = { sessions, keys, shown: now };
     return now;
   };
-  return useSyncExternalStore(live?.subscribe ?? nothing, read);
+  return useSyncExternalStore(live?.subscribeDisplay ?? nothing, read);
 }

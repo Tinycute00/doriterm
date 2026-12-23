@@ -10,7 +10,7 @@ import { eventAddress, type HcEvent, type Terminal } from "@doriface/protocol";
 import { type HcTarget, type KillableLink, openOnCore, spawnHcLink } from "../mesh/hc-machines.ts";
 import { takeReport } from "./intake.ts";
 import { Osc7577Scanner } from "./osc7577.ts";
-import { type FactsOf, processFacts } from "./process-facts.ts";
+import { type FactsOf, processFacts, processStarts } from "./process-facts.ts";
 import { ResumeStore } from "./records.ts";
 import { relaunch } from "./relaunch.ts";
 import type { RunStarted } from "./run-tokens.ts";
@@ -232,10 +232,16 @@ export function resumeWatch(options: ResumeWatchOptions): ResumeWatch {
       const record = store.entry(address)?.record;
       return record === undefined ? [] : [{ address, record }];
     });
-    const facts = await Promise.all(owners.map(({ record }) => factsOf(record.pid)));
+    if (owners.length === 0) return;
+    const startedByPid =
+      options.factsOf === undefined ? await processStarts(owners.map(({ record }) => record.pid)) : undefined;
+    const facts =
+      startedByPid === undefined
+        ? await Promise.all(owners.map(({ record }) => factsOf(record.pid, { cwd: false })))
+        : undefined;
     owners.forEach(({ address, record }, index) => {
-      const owner = facts[index];
-      if (owner !== undefined && owner.started === record.started) gone.delete(address);
+      const ownerStarted = startedByPid !== undefined ? startedByPid.get(record.pid) : facts?.[index]?.started;
+      if (ownerStarted !== undefined && ownerStarted === record.started) gone.delete(address);
       else if (!gone.has(address)) gone.set(address, Date.now());
       else if (Date.now() - (gone.get(address) ?? 0) >= (options.ownerExitGraceMs ?? OWNER_EXIT_GRACE_MS)) {
         gone.delete(address);

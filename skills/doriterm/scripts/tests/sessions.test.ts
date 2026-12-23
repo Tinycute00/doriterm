@@ -97,6 +97,6 @@ test("dismiss removes the records; peek reads the last lines; a terminal no rest
   expect(await sessions.dismiss(["t4", "t6"])).toEqual({ dismissed: ["t4", "t6"] });
   expect(removed).toEqual(["t4", "t6"]);
   expect(await sessions.peek("t6")).toEqual({ address: "t6", text: "last lines of t6" });
-  expect(sessions.restore(["t7"])).rejects.toMatchObject({ code: "missing" });
-  expect(sessions.dismiss(["t7"])).rejects.toMatchObject({ code: "missing" });
+  await expect(sessions.restore(["t7"])).rejects.toMatchObject({ code: "missing" });
+  await expect(sessions.dismiss(["t7"])).rejects.toMatchObject({ code: "missing" });
 });

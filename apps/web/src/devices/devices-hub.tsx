@@ -18,19 +18,16 @@ import { DisconnectMachineDialog } from "../mesh/disconnect-machine.tsx";
 import { useMeshRevoke } from "../mesh/use-mesh-revoke.ts";
 import type { MachineRow } from "./devices-model.ts";
 import { MACHINE_TONE } from "./machine-tone.ts";
-import { machineIcon } from "./map-detail.tsx";
+import { MachineIcon } from "./map-detail.tsx";
 import { machineGroups } from "./machine-groups.ts";
+import { HUB_VIEWS } from "./hub-views.ts";
 import { SegmentView } from "../workspace/segment-view.tsx";
 
 type HubView = "map" | "list";
 
 const VIEW_KEY = "doriterm.devices.view";
 
-/** The hub's two ways to list devices. */
-export const HUB_VIEWS = [
-  { value: "map", label: "Map" },
-  { value: "list", label: "List" },
-] as const;
+export { HUB_VIEWS } from "./hub-views.ts";
 
 /** A phone reads the list first: state before geography (audit F3). */
 const PHONE_VIEWS = [HUB_VIEWS[1], HUB_VIEWS[0]] as const;
@@ -111,14 +108,7 @@ export function DevicesHub({
             onAdd={() => machines.openConnect("computer")}
           />
         )}
-        <SegmentedControl
-          label="Show devices as"
-          options={phone ? PHONE_VIEWS : HUB_VIEWS}
-          value={view}
-          onValueChange={setView}
-          sliding={phone}
-          {...(phone ? {} : { className: "self-start" })}
-        />
+        <HubViewSwitch phone={phone} view={view} setView={setView} />
         <SegmentView activeKey={view} order={phone ? PHONE_ORDER : HUB_ORDER} grow={phone}>
           {view === "map" ? (
             <DevicesMap
@@ -139,7 +129,7 @@ export function DevicesHub({
                   {group.rows.map((row) => (
                     <Row
                       key={row.id}
-                      icon={machineIcon(row)}
+                      icon={<MachineIcon row={row} />}
                       name={row.name}
                       subline={row.subline}
                       detail={row.detail}
@@ -166,5 +156,26 @@ export function DevicesHub({
         />
       )}
     </section>
+  );
+}
+
+function HubViewSwitch({
+  phone,
+  view,
+  setView,
+}: {
+  readonly phone: boolean;
+  readonly view: HubView;
+  readonly setView: (view: HubView) => void;
+}) {
+  return (
+    <SegmentedControl
+      label="Show devices as"
+      options={phone ? PHONE_VIEWS : HUB_VIEWS}
+      value={view}
+      onValueChange={setView}
+      sliding={phone}
+      {...(phone ? {} : { className: "self-start" })}
+    />
   );
 }

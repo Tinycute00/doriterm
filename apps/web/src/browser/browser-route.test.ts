@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { browserRoute, paneBody, viaOf } from "./browser-route.ts";
+import { browserRoute, forwardedUrl, paneBody, viaOf } from "./browser-route.ts";
 
 test("a page from this machine, or a public page, loads straight from this computer", () => {
   expect(browserRoute("http://localhost:5173/", null)).toEqual({ kind: "direct" });
@@ -47,4 +47,9 @@ test("a pane opened with no address loads nothing until one is typed, here or in
   expect(paneBody("", null, true)).toEqual({ kind: "blank" });
   expect(paneBody("", null, false)).toEqual({ kind: "blank" });
   expect(paneBody("https://example.com/", null, true)).toEqual({ kind: "page" });
+});
+
+test("a granted forward rewrites only the remote loopback authority", () => {
+  expect(forwardedUrl("http://localhost:5173/path?q=1", "build-box", 49152)).toBe("http://127.0.0.1:49152/path?q=1");
+  expect(forwardedUrl("https://example.com/", "build-box", 49152)).toBeNull();
 });

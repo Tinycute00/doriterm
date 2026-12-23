@@ -92,8 +92,8 @@ test("closing a viewer that is its tab's only pane removes the tab, and undo bri
 
 test("close refuses a terminal pane, and open refuses a relative path", async () => {
   const viewer = viewerApi(depsFor(home()));
-  expect(viewer.close("local/tb-web/p-tb-web")).rejects.toMatchObject({ code: "usage" });
-  expect(viewer.open("notes.md")).rejects.toMatchObject({ code: "usage" });
+  await expect(viewer.close("local/tb-web/p-tb-web")).rejects.toMatchObject({ code: "usage" });
+  await expect(viewer.open("notes.md")).rejects.toMatchObject({ code: "usage" });
 });
 
 test("a dry run plans the tab and writes nothing; a window with no space gets Home", async () => {

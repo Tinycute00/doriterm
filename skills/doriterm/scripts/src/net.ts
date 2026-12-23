@@ -21,6 +21,8 @@ export type Forward = {
 
 export type ForwardOptions = {
   readonly on?: string;
+  /** Ask the caller's machine to bind this local port instead of an ephemeral one. */
+  readonly localPort?: number;
   /** A 0600 Unix socket instead of 127.0.0.1. */
   readonly socket?: boolean;
   /** Refuse a 127.0.0.1 listener on a machine marked shared_host. */
@@ -72,6 +74,7 @@ export const netApi = (socket: () => string, caller: string | undefined) => ({
     const on = options.on ?? LOCAL;
     const params = {
       port: port(to),
+      ...(options.localPort === undefined ? {} : { localPort: port(options.localPort) }),
       ...onOf(on),
       ...(options.socket === true ? { socket: true } : {}),
       ...(options.private === true ? { private: true } : {}),

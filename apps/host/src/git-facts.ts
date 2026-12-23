@@ -241,71 +241,89 @@ export function writeGitFacts(
 }
 
 export interface GitFactsPublisher {
-  /** Ends the ticks; settles once the current tick's `hc connect` child has exited. */
+  /** Ends the ticks and closes the persistent `hc connect` child; settles once that child has exited. */
   stop(): Promise<void>;
-  /** Kills the current tick's child if it has not exited, and returns the pids it killed. */
+  /** Kills the `hc connect` child if it has not exited, and returns the pids it killed. */
   kill(): readonly number[];
   /**
-   * Settles once the tick in flight (if any) is over and its `hc connect` child has exited. The next tick waits on a
-   * timer, so no child of the publisher's runs between this settling and the caller's next step.
+   * Settles once the tick in flight (if any) is over. The next tick waits on a timer.
    */
   settled(): Promise<void>;
 }
 
 /**
- * Keeps the git facts of this host's terminals on its own core, every few seconds over a `hc connect` child of each
- * tick's own. A client reads them for this machine, or `on` a machine whose own host writes them there.
+ * Keeps the git facts of this host's terminals on its own core, reusing one persistent `hc connect` child across
+ * ticks and reopening it if the core restarts or a call fails (#3664). A client reads them for this machine, or `on` a
+ * machine whose own host writes them there.
  */
 export function publishGitFacts(
   core: HcTarget,
   log: (line: string) => void,
   link: (core: HcTarget) => KillableLink = spawnHcLink,
   run: RunGit = runGit,
+  tickMs: number = TICK_MS,
 ): GitFactsPublisher {
   let stopped = false;
+  let open: HcConnection | undefined;
   let child: KillableLink | undefined;
   let childOpen = false;
   let exited: Promise<void> = Promise.resolve();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let lastError: string | undefined;
+  const stopping = new AbortController();
   const memory: GitFactsMemory = new Map();
   const places: GitPlaces = new Map();
   const watches = new GitWatches();
+
+  const dropConnection = async (): Promise<void> => {
+    const currentOpen = open;
+    const currentChild = child;
+    const currentExited = exited;
+    open = undefined;
+    currentOpen?.close();
+    currentChild?.close();
+    await currentExited;
+  };
+
   const tick = async (): Promise<void> => {
     if (stopped) return;
     try {
-      // Inside the try: a spawn that fails (hc gone, its directory removed) is logged like any other failed tick.
-      const current = link(core);
-      child = current;
-      childOpen = true;
-      exited = new Promise<void>((resolve) =>
-        current.onClose(() => {
-          childOpen = false;
-          resolve();
-        }),
-      );
-      try {
-        const connection = await openOnCore(current, core);
-        try {
-          const listed = await connection.call("terminal.list", {});
-          await writeGitFacts(
-            connection,
-            await collectGitFacts(dirsOf(listed.terminals), run, memory, places, watches),
-          );
-          lastError = undefined;
-        } finally {
+      let connection = open;
+      if (connection === undefined || connection.closed) {
+        if (connection !== undefined || childOpen) await dropConnection();
+        if (stopped) return;
+        // Inside the try: a spawn that fails (hc gone, its directory removed) is logged like any other failed tick.
+        const next = link(core);
+        const closed = Promise.withResolvers<void>();
+        next.onClose(() => {
+          if (child === next) childOpen = false;
+          closed.resolve();
+        });
+        child = next;
+        childOpen = true;
+        exited = closed.promise;
+        connection = await openOnCore(next, core, { signal: stopping.signal });
+        if (stopped) {
           connection.close();
+          next.close();
+          await closed.promise;
+          return;
         }
-      } finally {
-        current.close();
-        await exited;
+        open = connection;
       }
+      const listed = await connection.call("terminal.list", {});
+      if (stopped) return;
+      const doc = await collectGitFacts(dirsOf(listed.terminals), run, memory, places, watches);
+      if (stopped) return;
+      await writeGitFacts(connection, doc);
+      lastError = undefined;
     } catch (error) {
       const line = `host: cannot write the git facts on its core: ${String(error)}`;
       if (!stopped && line !== lastError) log(line);
       lastError = line;
+      await dropConnection();
     }
-    if (!stopped) timer = setTimeout(start, TICK_MS);
+    if (!stopped) timer = setTimeout(start, tickMs);
   };
   let running: Promise<void> = Promise.resolve();
   function start(): void {
@@ -317,7 +335,10 @@ export function publishGitFacts(
     stop() {
       stopped = true;
       clearTimeout(timer);
+      stopping.abort(new Error("the host is stopping"));
       watches.close();
+      open?.close();
+      open = undefined;
       child?.close();
       return exited;
     },

@@ -20,11 +20,14 @@ export function readSaved(file: string, log: Log = console.error): unknown {
   }
 }
 
-export function writeSaved(file: string, value: unknown, log: Log = console.error): void {
+/** Whether `value` was saved in `file`; a failure is reported to `log`. */
+export function writeSaved(file: string, value: unknown, log: Log = console.error): boolean {
   try {
     writeFileSync(file, JSON.stringify(value));
+    return true;
   } catch (error) {
     log(`could not save ${file}: ${String(error)}`);
+    return false;
   }
 }
 

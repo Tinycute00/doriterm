@@ -1,0 +1,226 @@
+// UpdateWatch (apps/desktop/src/main/updater.ts), the class itself, as macOS runs it (a stage option is given), driven
+// by a fake electron-updater that keeps 6.8.11's rules: one check and one download in flight, a second call joining the
+// one in flight; a check emits its answer and then settles; a download reports progress, then emits update-downloaded
+// and resolves, or emits error and rejects; a finished download is forgotten, so a later downloadUpdate reports it
+// again. The feed can answer with either of two releases (a newer one published during a stall, or the other channel's).
+// As in 6.8.11, downloading a release other than the one in the cache empties the cache first, and quitAndInstall
+// installs the file downloaded last. The stall timer and each verify promise are fakes the model holds: a verification
+// settles in its own step, after whatever ran meanwhile, which is the await in #downloaded split into its two halves,
+// and one that fails deletes the file it checked, as update-verify.ts does.
+import { UpdateWatch, isBelow, type AvailableUpdate, type Updater } from "../../apps/desktop/src/main/updater.ts";
+
+type Floor = "none" | "older" | "newer";
+type Release = "first" | "second";
+type Settle = { readonly resolve: () => void; readonly reject: (error: Error) => void };
+type InFlight = Settle & { readonly promise: Promise<unknown> };
+type Heard = {
+  available: ((info: AvailableUpdate) => void) | undefined;
+  notAvailable: (() => void) | undefined;
+  progress: ((progress: { readonly percent: number }) => void) | undefined;
+  downloaded: ((info: { readonly version: string; readonly downloadedFile: string }) => void) | undefined;
+  error: ((error: Error) => void) | undefined;
+};
+
+const CURRENT = "1.5.0";
+const VERSIONS: Record<Release, string> = { first: "2.0.0", second: "2.1.0" };
+const FILES: Record<Release, string> = { first: "/updates/Doriterm-2.0.0.zip", second: "/updates/Doriterm-2.1.0.zip" };
+const releaseOf = (version: string): Release => (version === VERSIONS.first ? "first" : "second");
+const OLDER_FLOOR = "1.4.0";
+const NEWER_FLOOR = "1.6.0";
+const FLOORS: Record<Floor, string | undefined> = { none: undefined, older: OLDER_FLOOR, newer: NEWER_FLOOR };
+const MAX_CHECKS = 2;
+
+let heard: Heard = {
+  available: undefined,
+  notAvailable: undefined,
+  progress: undefined,
+  downloaded: undefined,
+  error: undefined,
+};
+let check: InFlight | undefined;
+let transfer: (InFlight & { readonly release: Release }) | undefined;
+let checksAsked = 0;
+let offered: Floor | undefined = undefined;
+let offeredRelease: Release = "first";
+let stallTimers: { readonly run: () => void }[] = [];
+let verifications: (Settle & { readonly release: Release })[] = [];
+let staged = false;
+let installs = 0;
+let downloadedBelowFloor = false;
+// The update cache: the files on disk, those that passed their check, and the one quitAndInstall installs.
+let onDisk: readonly Release[] = [];
+let passed: readonly Release[] = [];
+let installer: Release | undefined = undefined;
+let installedUnverified = false;
+let installedMissing = false;
+
+const inFlight = (): InFlight => {
+  let settle: Settle = { resolve: () => undefined, reject: () => undefined };
+  const promise = new Promise<unknown>((resolve, reject) => {
+    settle = { resolve: () => resolve(undefined), reject };
+  });
+  return { promise, resolve: settle.resolve, reject: settle.reject };
+};
+
+let updater: Updater = {
+  autoDownload: true,
+  autoInstallOnAppQuit: true,
+  disableWebInstaller: false,
+  on: (event: string, listener: (value: never) => void) => {
+    if (event === "update-available") heard.available = listener as (info: AvailableUpdate) => void;
+    else if (event === "update-not-available") heard.notAvailable = listener as () => void;
+    else if (event === "download-progress") heard.progress = listener as Heard["progress"];
+    else if (event === "update-downloaded") heard.downloaded = listener as Heard["downloaded"];
+    else if (event === "error") heard.error = listener as (error: Error) => void;
+  },
+  setFeedURL: () => undefined,
+  checkForUpdates: () => {
+    if (check === undefined) {
+      check = inFlight();
+      checksAsked += 1;
+    }
+    return check.promise;
+  },
+  downloadUpdate: () => {
+    if (offered === "newer") downloadedBelowFloor = true;
+    if (transfer === undefined) {
+      const release = offeredRelease;
+      transfer = { ...inFlight(), release };
+      onDisk = onDisk.filter((held) => held === release);
+      passed = passed.filter((held) => held === release);
+    }
+    return transfer.promise;
+  },
+  quitAndInstall: () => {
+    installs += 1;
+    if (installer === undefined || !onDisk.includes(installer)) installedMissing = true;
+    else if (!passed.includes(installer)) installedUnverified = true;
+  },
+};
+
+let watch = new UpdateWatch(updater, {
+  currentVersion: CURRENT,
+  channel: "stable",
+  onReady: () => undefined,
+  onStatus: () => undefined,
+  log: () => undefined,
+  timer: (run) => {
+    const timer = { run };
+    stallTimers = [...stallTimers, timer];
+    return () => {
+      stallTimers = stallTimers.filter((other) => other !== timer);
+    };
+  },
+  verify: (update) =>
+    new Promise<void>((resolve, reject) => {
+      verifications = [...verifications, { resolve, reject, release: releaseOf(update.version) }];
+    }),
+  stage: () => {
+    staged = true;
+  },
+});
+watch.start();
+
+const answered = (answer: () => void, fails: boolean) => {
+  const asked = check;
+  if (asked === undefined) return;
+  answer();
+  check = undefined;
+  if (fails) asked.reject(new Error("check"));
+  else asked.resolve();
+};
+
+export const notAvailable = () => answered(() => heard.notAvailable?.(), false);
+export const available = (floor: Floor, release: Release) =>
+  answered(() => {
+    offered = floor;
+    offeredRelease = release;
+    heard.available?.({ version: VERSIONS[release], minimumVersion: FLOORS[floor] });
+  }, false);
+export const checkFails = () => answered(() => heard.error?.(new Error("check")), true);
+// A check that settles with no answer event: no feed configured.
+export const noFeed = () => answered(() => undefined, false);
+export const progress = () => {
+  if (transfer !== undefined) heard.progress?.({ percent: 50 });
+};
+export const downloaded = (file: "named" | "missing") => {
+  const done = transfer;
+  if (done === undefined) return;
+  if (file === "named") {
+    if (!onDisk.includes(done.release)) onDisk = [...onDisk, done.release];
+    installer = done.release;
+  }
+  heard.downloaded?.({
+    version: VERSIONS[done.release],
+    downloadedFile: file === "named" ? FILES[done.release] : "",
+  });
+  transfer = undefined;
+  done.resolve();
+};
+export const downloadFails = () => {
+  const failed = transfer;
+  if (failed === undefined) return;
+  heard.error?.(new Error("download"));
+  transfer = undefined;
+  failed.reject(new Error("download"));
+};
+export const stall = () => {
+  const timer = stallTimers[0];
+  if (timer === undefined) return;
+  stallTimers = stallTimers.slice(1);
+  timer.run();
+};
+// A file that is gone cannot match its checksum: only verifyFails settles its verification.
+export const verified = () => {
+  const first = verifications[0];
+  if (first === undefined || !onDisk.includes(first.release)) return;
+  verifications = verifications.slice(1);
+  if (!passed.includes(first.release)) passed = [...passed, first.release];
+  first.resolve();
+};
+export const verifyFails = () => {
+  const first = verifications[0];
+  if (first === undefined) return;
+  verifications = verifications.slice(1);
+  onDisk = onDisk.filter((held) => held !== first.release);
+  passed = passed.filter((held) => held !== first.release);
+  first.reject(new Error("checksum"));
+};
+export const recheck = () => {
+  if (checksAsked < MAX_CHECKS) watch.check();
+};
+export const switchChannel = () => {
+  if (checksAsked < MAX_CHECKS) watch.setChannel(watch.channel === "stable" ? "beta" : "stable");
+};
+export const restartToUpdate = () => {
+  watch.install();
+};
+// AutoInstall's restart after time away (apps/desktop/src/main/auto-install.ts): the same entry, asked to be quiet.
+export const autoRestart = () => {
+  watch.install(true);
+};
+export const quit = (exitCode: 0 | 1) => {
+  watch.quitting(exitCode);
+};
+
+const state = () => watch.status.state;
+
+export const installsAtMostOnce = () => installs <= 1;
+// What quitAndInstall hands the installer is a file that is there and passed its check.
+export const installsOnlyAVerifiedFile = () => !installedUnverified && !installedMissing;
+export const readyReleaseIsTheVerifiedFileOnDisk = () =>
+  state() !== "ready" ||
+  (installer !== undefined &&
+    onDisk.includes(installer) &&
+    passed.includes(installer) &&
+    watch.ready?.version === VERSIONS[installer]);
+export const oneVerificationAtATime = () => verifications.length <= 1;
+export const installsOnlyStaged = () => installs === 0 || staged;
+export const readyOnlyWhenStaged = () => state() !== "ready" || staged;
+export const stagedReleaseStaysOffered = () => !staged || state() === "ready";
+// electron-updater installs on quit whenever autoInstallOnAppQuit is set: only a verified, staged release may be.
+export const quitInstallsOnlyStaged = () => !updater.autoInstallOnAppQuit || staged;
+export const neverDownloadsBelowFloor = () => !downloadedBelowFloor;
+export const stallTimerOnlyWhileDownloading = () =>
+  stallTimers.length === 0 || (stallTimers.length === 1 && state() === "downloading");
+export const floorsBracketTheRunningVersion = () => isBelow(CURRENT, NEWER_FLOOR) && !isBelow(CURRENT, OLDER_FLOOR);

@@ -49,13 +49,13 @@ test("paths outside the work tree and branches that read as flags are refused be
   const dir = repo();
   const box = gitCalls(localExec, {});
   for (const bad of ["/etc/passwd", "../x", "a/../../x", ""]) {
-    expect(box.stage(dir, [bad])).rejects.toMatchObject({ code: "usage" });
+    await expect(box.stage(dir, [bad])).rejects.toMatchObject({ code: "usage" });
   }
-  expect(box.stage(dir, [])).rejects.toMatchObject({ code: "usage" });
-  expect(box.worktrees.add(dir, "../wt", { branch: "-x" })).rejects.toMatchObject({
+  await expect(box.stage(dir, [])).rejects.toMatchObject({ code: "usage" });
+  await expect(box.worktrees.add(dir, "../wt", { branch: "-x" })).rejects.toMatchObject({
     code: "usage",
   });
-  expect(box.worktrees.add(dir, "../wt", { branch: "a..b" })).rejects.toMatchObject({
+  await expect(box.worktrees.add(dir, "../wt", { branch: "a..b" })).rejects.toMatchObject({
     kind: "usage",
   });
 });
@@ -64,9 +64,9 @@ test("commit, checkout and worktree removal need hc's grant check; without it th
   const box = gitCalls(localExec, {});
   const dir = repo();
   const refused = { code: "needs_hc", kind: "unsupported" };
-  expect(box.commit(dir, { message: "m" })).rejects.toMatchObject(refused);
-  expect(box.checkout(dir, "main")).rejects.toMatchObject(refused);
-  expect(box.worktrees.remove(dir, "../wt")).rejects.toMatchObject(refused);
+  await expect(box.commit(dir, { message: "m" })).rejects.toMatchObject(refused);
+  await expect(box.checkout(dir, "main")).rejects.toMatchObject(refused);
+  await expect(box.worktrees.remove(dir, "../wt")).rejects.toMatchObject(refused);
 });
 
 test("a core with git methods gets each write with the folder, the machine and the calling terminal", async () => {

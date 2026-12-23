@@ -11,7 +11,7 @@ const DARWIN = [
   "diskTotalKb=1948404040",
   "diskAvailKb=296439744",
   "containers=1",
-  "bun=1.4.5",
+  "bun=1.5.0",
   "omo=omo 5.1.83 (engine: senpi 2026.11.23)",
   "os=Darwin",
   "cores=18",
@@ -60,7 +60,7 @@ describe("box.stats", () => {
       memory: { totalBytes: 134217728 * 1024, availableBytes: 75412048 * 1024 },
       disk: { totalBytes: 1948404040 * 1024, availableBytes: 296439744 * 1024 },
       containers: 1,
-      bun: "1.4.5",
+      bun: "1.5.0",
       omo: "omo 5.1.83 (engine: senpi 2026.11.23)",
     });
   });

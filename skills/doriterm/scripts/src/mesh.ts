@@ -7,11 +7,15 @@ import {
   writeInvite,
   type Invite,
   type Joined,
+  type OneLineInvite,
+  joinFromToken,
   type Offer,
+  oneLineInvite,
 } from "./mesh-pairing.ts";
 
 export { fingerprintOf, hostIdOf } from "./pairing.ts";
-export type { Invite, Joined, Offer } from "./mesh-pairing.ts";
+export type { Invite, Joined, OneLineInvite, Offer } from "./mesh-pairing.ts";
+export type InviteOptions = { readonly ttl?: number; readonly scope?: string };
 
 export type Member = {
   readonly hostId: string;
@@ -128,7 +132,11 @@ export const meshApi = (control: Control, stateDir: () => string, relay = DEFAUL
   const status = async (): Promise<MeshStatus> => {
     return parseMeshStatus(inMesh(await control({ op: "mesh-status" })));
   };
-  const offer = (): Promise<Offer> => openOffer(control, stateDir(), relay);
+  const offer = (options: InviteOptions = {}): Promise<Offer> =>
+    openOffer(control, stateDir(), relay, {
+      ...(options.ttl === undefined ? {} : { ttlMs: options.ttl }),
+      ...(options.scope === undefined ? {} : { scope: options.scope }),
+    });
   const revokeRequest = (member: string, options: { readonly compromised?: boolean }): Raw => ({
     op: "mesh-revoke",
     member,
@@ -165,12 +173,37 @@ export const meshApi = (control: Control, stateDir: () => string, relay = DEFAUL
       );
     return hit;
   };
+  function invite(file: string): Promise<Invite>;
+  function invite(options?: InviteOptions): Promise<OneLineInvite>;
+  function invite(fileOrOptions?: string | InviteOptions): Promise<Invite | OneLineInvite> {
+    if (typeof fileOrOptions === "string") return writeInvite(() => offer(), fileOrOptions);
+    const ttl = fileOrOptions?.ttl;
+    if (ttl !== undefined && (!Number.isSafeInteger(ttl) || ttl < 1 || ttl > 600_000))
+      throw new DoritermError(
+        "usage",
+        "invite ttl must be between 1 and 600000 milliseconds",
+        "omit ttl for the 10-minute default",
+      );
+    if (
+      fileOrOptions?.scope !== undefined &&
+      (fileOrOptions.scope === "" || fileOrOptions.scope.length > 128)
+    )
+      throw new DoritermError(
+        "usage",
+        "invite scope must be 1 to 128 characters",
+        "use a short capability label",
+      );
+    return oneLineInvite(() => offer(fileOrOptions));
+  }
   return {
     status,
     offer,
     member: memberNamed,
-    invite: (file: string): Promise<Invite> => writeInvite(offer, file),
-    join: (file: string): Promise<Joined> => joinFromFile(control, file),
+    invite,
+    join: (fileOrToken: string): Promise<Joined> =>
+      fileOrToken.startsWith("doriface://")
+        ? joinFromToken(control, fileOrToken)
+        : joinFromFile(control, fileOrToken),
     previewRevoke: async (
       member: string,
       options: { readonly compromised?: boolean } = {},

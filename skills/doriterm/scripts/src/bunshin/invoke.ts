@@ -66,7 +66,7 @@ const timeoutOf = (args: Raw): { readonly timeoutMs?: number } => {
 const needsExecutor = (operation: string): CapabilityUnavailableError =>
   new CapabilityUnavailableError(
     operation,
-    "it needs the executor's artifact store, which runs only where Bun 1.4 or newer is installed",
+    "it needs the executor's artifact store, which runs only where Bun 1.5 or newer is installed",
   );
 
 // bunshin's fs.write wire: base64 `bytes`, or an artifact reference the executor resolves.

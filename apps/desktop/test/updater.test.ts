@@ -15,6 +15,8 @@ function fakeUpdater(check: () => Promise<unknown> = async () => null) {
     autoDownload: true,
     // electron-updater's default.
     autoInstallOnAppQuit: true,
+    // electron-updater's default, which makes it warn on every Windows update (#4089).
+    disableWebInstaller: false,
     on(event: string, listener: (value: never) => void) {
       listeners.set(event, [...(listeners.get(event) ?? []), listener]);
       return updater;
@@ -103,6 +105,8 @@ describe("UpdateWatch", () => {
     const w = watch();
     w.updates.start();
     expect(w.updater.autoDownload).toBe(false);
+    // Releases are whole NSIS installers, never a web installer (#4089).
+    expect(w.updater.disableWebInstaller).toBe(true);
     expect(w.calls.feeds).toEqual(["generic https://get.doriterm.com/desktop/stable"]);
     expect(w.calls.checks).toBe(1);
     expect(w.updates.install()).toBe(false);
@@ -124,6 +128,49 @@ describe("UpdateWatch", () => {
     expect(w.calls.checks).toBe(1);
     expect(w.updates.install()).toBe(true);
     expect(w.calls.installs).toBe(1);
+  });
+
+  test("an automatic install skips the Windows installer's window and relaunches into the release", async () => {
+    const w = watch();
+    w.updates.start();
+    w.emit("update-available", { version: "0.1.17" });
+    const ready = w.entered("ready");
+    w.emit("update-downloaded", DOWNLOADED);
+    await ready;
+    expect(w.updates.install(true)).toBe(true);
+    expect(w.calls.installArgs).toEqual([[true, true]]);
+  });
+
+  test("a staged release stays ready when the stalled transfer it came from finishes again and fails its check", async () => {
+    const again = Promise.withResolvers<void>();
+    let downloads = 0;
+    const w = watch("0.1.16", undefined, () => (++downloads === 1 ? Promise.resolve() : again.promise));
+    w.updates.start();
+    w.emit("update-available", { version: "0.1.17" });
+    w.timer.fire();
+    w.updates.check();
+    w.emit("update-available", { version: "0.1.17" });
+    const ready = w.entered("ready");
+    w.emit("update-downloaded", DOWNLOADED);
+    await ready;
+    w.emit("update-downloaded", DOWNLOADED);
+    again.reject(new Error("SHA256SUMS.txt: HTTP 503"));
+    await again.promise.catch(() => undefined);
+    expect(w.statuses.at(-1)).toEqual({ state: "ready", version: "0.1.17" });
+    expect(w.updates.install()).toBe(true);
+  });
+
+  test("a second Restart to update while the first installs is refused: one install, one installed report", async () => {
+    const w = watch();
+    w.updates.start();
+    w.emit("update-available", { version: "0.1.17" });
+    const ready = w.entered("ready");
+    w.emit("update-downloaded", DOWNLOADED);
+    await ready;
+    expect(w.updates.install()).toBe(true);
+    expect(w.updates.install()).toBe(false);
+    expect(w.calls.installs).toBe(1);
+    expect(w.reports.filter((report) => report.endsWith("installed"))).toEqual(["stable installed"]);
   });
 
   test("a check that fails has its own line, once, and the next check runs again", async () => {

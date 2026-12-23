@@ -61,7 +61,7 @@ export function Pane(props: PaneProps) {
   const sessionMenuFocus = useSessionMenuFocus();
   // The title as it stands: the list this pane came from changes only with the terminals' shape (#2607). A pane in a
   // hidden tab or behind a zoom draws nothing for a new title, and shows the title it has now when it is shown.
-  const title = terminalTitle(useTerminal(connection, terminal.address, shown) ?? terminal);
+  const title = useTerminal(connection, terminal.address, terminalTitle, shown) ?? terminalTitle(terminal);
   const machine = machineOf(terminal.address);
   // A restarted program (a kept terminal's loss) has a new pid: its view attaches to it afresh.
   const view = (below: ReactNode) => (

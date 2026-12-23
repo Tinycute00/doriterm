@@ -70,7 +70,7 @@ export function DirectionPad({
       onMouseDown={keepFocus}
       style={moved ? { ...style, translate: `${at.x}px ${at.y}px` } : style}
       className={cn(
-        "relative grid grid-cols-3 gap-1 rounded-2xl border border-border bg-popover p-1.5 shadow-lg",
+        "relative grid grid-cols-3 gap-1 rounded-[calc(var(--radius-xl)+0.375rem+1px)] border border-border bg-popover p-1.5 shadow-lg",
         "transition-[opacity,scale] duration-(--duration-standard) ease-out starting:scale-95 starting:opacity-0 motion-reduce:transition-none",
         className,
       )}

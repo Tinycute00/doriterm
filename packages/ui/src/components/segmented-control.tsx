@@ -2,6 +2,7 @@ import { Toggle } from "@base-ui/react/toggle";
 import { ToggleGroup } from "@base-ui/react/toggle-group";
 import type { ReactNode } from "react";
 import { cn } from "../lib/cn.ts";
+import { useSegmentHighlight } from "./segment-highlight.tsx";
 
 export interface SegmentOption<T extends string> {
   readonly value: T;
@@ -39,6 +40,7 @@ export function SegmentedControl<T extends string>({
   sliding = false,
   className,
 }: SegmentedControlProps<T>) {
+  const highlight = useSegmentHighlight(value);
   const at = Math.max(
     0,
     options.findIndex((option) => option.value === value),
@@ -55,8 +57,8 @@ export function SegmentedControl<T extends string>({
       }}
       // Never wider than where it sits: choices that cannot share one line take a second (a narrow Settings card, #2914).
       className={cn(
-        "inline-flex max-w-full gap-0 rounded-md border border-border bg-chrome p-0.5",
-        sliding ? "relative isolate flex w-full flex-nowrap" : "flex-wrap",
+        "inline-flex max-w-full gap-0 rounded-md border border-border bg-chrome p-0.5 [--segment-radius:calc(var(--radius-md)-1px-0.125rem)]",
+        sliding ? "relative isolate flex w-full flex-nowrap" : "isolate flex-wrap",
         className,
       )}
     >
@@ -67,7 +69,7 @@ export function SegmentedControl<T extends string>({
           data-at={at}
           // One segment wide, moved by whole segments: the thumb's own width is the step, so no layout is read.
           style={{ width: `calc((100% - 4px) / ${options.length})`, transform: `translateX(${at * 100}%)` }}
-          className="pointer-events-none absolute inset-y-0.5 left-0.5 -z-10 rounded-sm bg-popover shadow-[0_0_0_1px_var(--border)] transition-transform duration-(--duration-layout) ease-(--ease-layout) motion-reduce:transition-none"
+          className="pointer-events-none absolute inset-y-0.5 left-0.5 -z-10 rounded-(--segment-radius) bg-popover shadow-[0_0_0_1px_var(--border)] transition-transform duration-(--duration-layout) ease-(--ease-layout) motion-reduce:transition-none"
         />
       ) : null}
       {options.map((option) => (
@@ -75,15 +77,19 @@ export function SegmentedControl<T extends string>({
           key={option.value}
           value={option.value}
           className={cn(
-            // Neighbours meet on their own 1 px transparent edge rather than across the group's gap, so a pointer
-            // between two choices always lands on one of them (#1530).
-            "inline-flex h-[calc(var(--control)-6px)] flex-1 border-x border-transparent first:border-l-0 last:border-r-0 coarse:h-(--control) items-center justify-center gap-1.5 rounded-sm text-sm whitespace-nowrap text-muted-foreground",
+            // Keep neighbours touching (#1530). An inset highlight must stay inside the padding box:
+            // expanding it over a transparent border makes the button scrollable by a pixel.
+            "inline-flex h-[calc(var(--control)-6px)] flex-1 coarse:h-(--control) items-center justify-center gap-1.5 rounded-(--segment-radius) text-sm whitespace-nowrap text-muted-foreground",
             compact ? "px-1.5 coarse:min-w-[max(var(--hit),min-content)]" : "px-3",
             "outline-none transition-colors duration-(--duration-color) hover:text-foreground",
             "focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring data-pressed:text-foreground",
-            !sliding && "data-pressed:bg-popover data-pressed:shadow-[0_0_0_1px_var(--border)]",
+            sliding
+              ? "border-x border-transparent first:border-l-0 last:border-r-0"
+              : "relative transition-[color] data-pressed:bg-popover has-[[data-sliding]]:bg-transparent",
           )}
         >
+          {!sliding &&
+            highlight(option.value, "rounded-(--segment-radius) bg-popover shadow-[0_0_0_1px_var(--border)]")}
           {option.label}
         </Toggle>
       ))}

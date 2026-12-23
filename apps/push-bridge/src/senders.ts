@@ -4,9 +4,7 @@ export type UpstreamFetch = (url: string, init: RequestInit) => Promise<Response
 
 /** What the bridge answers the host with: `sent` is 201, `gone` is 410 (the host drops the subscription). */
 export type Outcome =
-  | { readonly kind: "sent" }
-  | { readonly kind: "gone" }
-  | { readonly kind: "failed"; readonly status: number };
+  { readonly kind: "sent" } | { readonly kind: "gone" } | { readonly kind: "failed"; readonly status: number };
 
 export interface ApnsCredentials {
   readonly teamId: string;

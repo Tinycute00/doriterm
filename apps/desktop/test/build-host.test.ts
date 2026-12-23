@@ -81,17 +81,27 @@ describe("release host", () => {
     // The skill is read when the host is compiled (a macro): the binary carries it, SDK included, at its own version
     // (#2653, #4339), and a copy it installs names that version in its SKILL.md (#3438).
     const home = join(dir, "home");
+    // omo's agent directory is this home's, never the one the machine running the test names.
+    const { OMO_CODING_AGENT_DIR: _machinesOmo, ...machineEnv } = process.env;
     const skill = (args: readonly string[]) =>
-      Bun.spawnSync([outfile, "skill", ...args], { env: { ...process.env, HOME: home }, stdout: "pipe" });
+      Bun.spawnSync([outfile, "skill", ...args], { env: { ...machineEnv, HOME: home }, stdout: "pipe" });
     const missing = [{ dir: "~/.agents/skills", state: "missing" }];
     expect(JSON.parse(skill(["status", "--json"]).stdout.toString())).toEqual({
       bundled: "9.8.7-rc.1",
       dirs: missing,
-      skills: [{ name: "doriterm", bundled: "9.8.7-rc.1", dirs: missing }],
+      skills: [
+        { name: "doriterm", bundled: "9.8.7-rc.1", dirs: missing },
+        // The omo extension is carried too, and has no directory while omo is not set up here.
+        { name: "doriterm-dsp", bundled: "9.8.7-rc.1", dirs: [] },
+      ],
     });
+    mkdirSync(join(home, ".omo", "agent"), { recursive: true });
     expect(skill(["install", "--state-dir", join(dir, "state")]).exitCode).toBe(0);
     const installed = join(home, ".agents", "skills", "doriterm");
     expect(await Bun.file(join(installed, "SKILL.md")).text()).toContain('metadata:\n  version: "9.8.7-rc.1"');
     expect(await Bun.file(join(installed, "scripts", "sdk.ts")).exists()).toBe(true);
+    const extension = join(home, ".omo", "agent", "extensions", "doriterm-dsp");
+    expect(await Bun.file(join(extension, "index.ts")).exists()).toBe(true);
+    expect(await Bun.file(join(extension, ".doriface-host.json")).text()).toContain('"version": "9.8.7-rc.1"');
   });
 });

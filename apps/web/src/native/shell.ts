@@ -18,15 +18,18 @@ export interface NoticeTap {
   readonly url: string;
 }
 
-/** `DorifacePush`, the plugin both apps carry (`apps/mobile`). */
+/**
+ * `DorifacePush`, the plugin both apps carry (`apps/mobile`). Where there is no registration or tap, iOS answers null and
+ * Android leaves the entry out, as its JSON objects hold no null.
+ */
 export interface NativePushPlugin {
   checkPermissions(): Promise<{ readonly receive: NotificationPermission }>;
   requestPermissions(): Promise<{ readonly receive: NotificationPermission }>;
   register(): Promise<NativeRegistration>;
-  current(): Promise<{ readonly registration: NativeRegistration | null }>;
+  current(): Promise<{ readonly registration?: NativeRegistration | null }>;
   unregister(): Promise<void>;
-  /** The tap that launched the app, once; later calls answer null. */
-  takeLaunchTap(): Promise<{ readonly tap: NoticeTap | null }>;
+  /** The tap that launched the app, once; later calls answer none. */
+  takeLaunchTap(): Promise<{ readonly tap?: NoticeTap | null }>;
   addListener(event: "noticeTap", listener: (tap: NoticeTap) => void): Promise<PluginListenerHandle>;
 }
 
