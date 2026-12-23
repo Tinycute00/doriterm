@@ -1,64 +1,82 @@
 name: Windows dictation
 
-# The SAPI 5 addon (apps/desktop/native/speech/speech-win.cc, #749) compiles with MSVC on both release CPUs, loads in the
-# Electron the app ships and recognizes a synthesized WAV. A real microphone still needs a person with a Windows PC.
-# A draft pull request skips it, and leaving draft runs it.
+# Evidence for #749, never merged: does speech.node of v0.1.137, and of the installer built from #4758, load on a Windows
+# without the Visual C++ runtime? Each installer is really installed on the runner, which has the runtime; its addon is
+# then loaded in a fresh Windows Server Core container of its own, which first proves that it has none.
 on:
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
-    paths:
-      - .github/workflows/windows-dictation.yml
-      - apps/desktop/native/speech/*win*
-      - apps/desktop/src/main/dictation.ts
-      - apps/desktop/src/shared/bridge.ts
-      - apps/desktop/scripts/build-speech.ts
-      - apps/desktop/scripts/build-speech-win.*
-      - apps/desktop/scripts/speech-smoke-win.mjs
-      - apps/desktop/scripts/speech-wav.ps1
-      - apps/desktop/package.json
   workflow_dispatch:
 
 permissions:
   contents: read
-
-concurrency:
-  group: windows-dictation-${{ github.ref }}
-  cancel-in-progress: true
+  actions: read
 
 jobs:
-  addon:
-    name: Addon (${{ matrix.arch }})
-    if: ${{ !github.event.pull_request.draft }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { arch: x64, runner: windows-2025 }
-          - { arch: arm64, runner: windows-11-arm }
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
+  container:
+    name: speech.node without the Visual C++ runtime (x64)
+    runs-on: windows-2022
+    timeout-minutes: 30
     defaults:
       run:
-        shell: bash
+        shell: pwsh
+    env:
+      GH_TOKEN: ${{ github.token }}
+      IMAGE: mcr.microsoft.com/windows/servercore:ltsc2022
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.5.0
-          # setup-bun's cache restore on windows-11-arm comes back without bun.exe (ci.yml's windows-private-state)
-          no-cache: ${{ matrix.arch == 'arm64' }}
-      - run: bun install --frozen-lockfile
-      - name: Build the app and its addon
-        working-directory: apps/desktop
-        run: bun run build
-      - name: The addon loads in Electron and recognizes a WAV
-        working-directory: apps/desktop
-        env:
-          ELECTRON_RUN_AS_NODE: "1"
+      - name: Install both builds and take their addons
         run: |
-          # The first require downloads Electron and prints to stdout; the second only names its path.
-          bun -e 'require("electron")'
-          electron=$(bun -e 'console.log(require("electron"))')
-          "$electron" scripts/speech-smoke-win.mjs "$(cygpath -m "$PWD/dist/native/speech.node")"
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          gh release download v0.1.137 --pattern "Doriterm-0.1.137-x64-setup.exe" --dir C:\setup\before
+          gh run download 51207968636 --name windows-x64-runtime --dir C:\setup\after
+          curl.exe -fsSL -o C:\setup\node.zip https://nodejs.org/dist/v24.24.0/node-v24.24.0-win-x64.zip
+          if ((Get-FileHash C:\setup\node.zip).Hash -ne "97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc") { throw "node.zip has another hash" }
+          Expand-Archive C:\setup\node.zip C:\setup\node
+          $expected = @{
+            before = "e99bb920638a3232d270f48fca28c3fad60faade4ef2b3278b9cff900937da07"
+            after  = "38e8dc52eedd971504772cdfda02c145d3776b4a5742ffc6828d99b85018f437"
+          }
+          foreach ($side in "before", "after") {
+            $setup = (Get-ChildItem C:\setup\$side -Recurse -Filter "*-setup.exe").FullName
+            $hash = (Get-FileHash $setup).Hash.ToLower()
+            "[$side] installer sha256 $hash"
+            if ($hash -ne $expected[$side]) { throw "[$side] is not the expected installer" }
+            $done = Start-Process $setup -ArgumentList "/S" -Wait -PassThru
+            if ($done.ExitCode -ne 0) { throw "[$side] installer exit $($done.ExitCode)" }
+            $addon = "$env:LOCALAPPDATA\Programs\@dorifacedesktop\resources\native\speech.node"
+            New-Item -ItemType Directory C:\case\$side | Out-Null
+            Copy-Item -LiteralPath $addon C:\case\$side\speech.node
+            "[$side] installed speech.node sha256 $((Get-FileHash C:\case\$side\speech.node).Hash.ToLower())"
+          }
+          # The control: the published addon again, with the three missing files beside it. If only this one loads,
+          # the runtime alone is what the published build lacks.
+          New-Item -ItemType Directory C:\case\control | Out-Null
+          Copy-Item C:\case\before\speech.node C:\case\control
+          Copy-Item C:\Windows\System32\msvcp140.dll, C:\Windows\System32\vcruntime140.dll, C:\Windows\System32\vcruntime140_1.dll C:\case\control
+          foreach ($case in "before", "after", "control") {
+            Copy-Item C:\setup\node\node-v24.24.0-win-x64\node.exe, tests\qa\speech-container\probe.ps1, tests\qa\speech-container\start.mjs C:\case\$case
+          }
+      - name: Load each addon in its own container
+        run: |
+          $ErrorActionPreference = "Stop"
+          docker pull $env:IMAGE
+          if ($LASTEXITCODE -ne 0) { throw "docker pull failed" }
+          docker image inspect $env:IMAGE --format "{{index .RepoDigests 0}} {{.OsVersion}}"
+          $exit = @{}
+          $text = @{}
+          foreach ($case in "before", "after", "control") {
+            "===== $case"
+            docker run --rm -v "C:\case\$($case):C:\t:ro" $env:IMAGE powershell -NoProfile -ExecutionPolicy Bypass -File C:\t\probe.ps1 2>&1 | Tee-Object -Variable out | ForEach-Object { "$_" }
+            $exit[$case] = $LASTEXITCODE
+            $text[$case] = $out -join [Environment]::NewLine
+            "exit $($exit[$case])"
+          }
+          $problems = @()
+          if ($exit.before -ne 3 -or $text.before -notmatch "The specified module could not be found") { $problems += "v0.1.137 did not fail with 'module not found' (exit $($exit.before))" }
+          if ($exit.after -ne 0) { $problems += "#4758 did not load and start (exit $($exit.after))" }
+          if ($exit.control -ne 0) { $problems += "v0.1.137 with the runtime beside it did not load and start (exit $($exit.control))" }
+          "===== verdict"
+          if ($problems) { $problems; exit 1 }
+          "v0.1.137: module not found. #4758: loads and starts. v0.1.137 with the three runtime files beside it: loads and starts."
