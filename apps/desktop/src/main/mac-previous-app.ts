@@ -80,9 +80,49 @@ function putBack(copy: string, original: string, files: BundleFiles): void {
   }
 }
 
+export interface ShownOptions {
+  /** The kept version, which the app removes once it has shown its page. */
+  readonly copy: string;
+  /** Whether the app runs. */
+  readonly running: () => Promise<boolean>;
+  readonly exists?: (path: string) => boolean;
+  readonly sleep?: (ms: number) => Promise<void>;
+  readonly now?: () => number;
+}
+
+/**
+ * Waits for the page of the app that was opened: macOS looks through an app it has not seen before, which took up to half a
+ * minute on another disk, and meanwhile a person sees only the sign of this version. `ended`: the app ran and is gone.
+ * `slow`: a minute is over, or the kept version stays for another update that waits.
+ */
+export async function untilShown({
+  copy,
+  running,
+  exists = macBundles.exists,
+  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  now = Date.now,
+}: ShownOptions): Promise<"shown" | "ended" | "slow"> {
+  const deadline = now() + GIVE_UP_MS;
+  let ran = false;
+  while (now() < deadline) {
+    if (!exists(copy)) return "shown";
+    // oxlint-disable-next-line no-await-in-loop -- one look after the other
+    const runs = await running();
+    // Looked at again: it may have shown its page, removed the copy and been quit since.
+    if (ran && !runs) return exists(copy) ? "ended" : "shown";
+    ran = runs;
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    await sleep(LOOK_MS);
+  }
+  return "slow";
+}
+
 const succeeds = (program: string, args: readonly string[]): Promise<boolean> =>
   new Promise((resolve) => execFile(program, args, (error) => resolve(error === null)));
 
 export const openWithMacOS = (app: string): Promise<boolean> => succeeds("/usr/bin/open", [app]);
+/** Whether the program of `app` runs; a copy beside it, under another name, does not count. */
+export const appRuns = (app: string): Promise<boolean> =>
+  succeeds("/usr/bin/pgrep", ["-f", `^${app.replaceAll(/[.()[\]{}*+?^$|\\]/g, "\\$&")}/Contents/MacOS/`]);
 export const installerRuns = (bundleId: string): Promise<boolean> =>
   succeeds("/usr/bin/pgrep", ["-f", `${bundleId}.ShipIt`]);

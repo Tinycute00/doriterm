@@ -89,10 +89,11 @@ jobs:
     runs-on: ${{ vars.DORITERM_DEPLOY_E2B == 'on' && github.run_attempt == 1 && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-deploy-gate"]', github.run_id)) || 'ubuntu-latest' }}
     timeout-minutes: 5
     # One per commit (2026-12-18): CI's in_progress event fires once per started job, so a commit started up to 14 Deploy
-    # web runs, each holding an E2B sandbox for this job. The newest run of a commit takes over its older ones' copy of
-    # this job; other commits, a manual run, and the staging and production jobs are never cancelled by it.
+    # web runs, each holding an E2B sandbox for this job. CI's newest run of a commit takes over its older ones' copy of
+    # this job. The push's run, the only one that deploys staging (#5144), a manual run, other commits, and the staging
+    # and production jobs are never cancelled by it.
     concurrency:
-      group: deploy-web-gate-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.event.workflow_run.head_sha || github.sha }}
+      group: deploy-web-gate-${{ github.event.workflow_run.head_sha || github.run_id }}
       cancel-in-progress: true
     permissions:
       contents: read
@@ -129,10 +130,11 @@ jobs:
     runs-on: ${{ vars.DORITERM_DEPLOY_E2B == 'on' && github.run_attempt == 1 && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-deploy-check"]', github.run_id)) || 'ubuntu-latest' }}
     timeout-minutes: 35
     # One per commit (2026-12-18): CI's in_progress event fires once per started job, so a commit started up to 14 Deploy
-    # web runs, each holding an E2B sandbox for this job. The newest run of a commit takes over its older ones' copy of
-    # this job; other commits, a manual run, and the staging and production jobs are never cancelled by it.
+    # web runs, each holding an E2B sandbox for this job. CI's newest run of a commit takes over its older ones' copy of
+    # this job. The push's run, the only one that deploys staging (#5144), a manual run, other commits, and the staging
+    # and production jobs are never cancelled by it.
     concurrency:
-      group: deploy-web-check-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.event.workflow_run.head_sha || github.sha }}
+      group: deploy-web-check-${{ github.event.workflow_run.head_sha || github.run_id }}
       cancel-in-progress: true
     # actions: write starts the production run for dev's head when this run steps aside for it (#3533).
     permissions:
@@ -164,10 +166,11 @@ jobs:
     runs-on: ${{ vars.DORITERM_DEPLOY_E2B == 'on' && github.run_attempt == 1 && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-deploy-build"]', github.run_id)) || 'ubuntu-latest' }}
     timeout-minutes: 15
     # One per commit (2026-12-18): CI's in_progress event fires once per started job, so a commit started up to 14 Deploy
-    # web runs, each holding an E2B sandbox for this job. The newest run of a commit takes over its older ones' copy of
-    # this job; other commits, a manual run, and the staging and production jobs are never cancelled by it.
+    # web runs, each holding an E2B sandbox for this job. CI's newest run of a commit takes over its older ones' copy of
+    # this job. The push's run, the only one that deploys staging (#5144), a manual run, other commits, and the staging
+    # and production jobs are never cancelled by it.
     concurrency:
-      group: deploy-web-build-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.event.workflow_run.head_sha || github.sha }}
+      group: deploy-web-build-${{ github.event.workflow_run.head_sha || github.run_id }}
       cancel-in-progress: true
     permissions:
       contents: read

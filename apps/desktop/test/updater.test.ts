@@ -68,6 +68,7 @@ function watch(
   verify: (update: Downloaded) => Promise<void> = async () => undefined,
   stage?: () => void,
   keeper?: WatchOptions["keeper"],
+  openInstaller?: WatchOptions["openInstaller"],
 ) {
   const fake = fakeUpdater(check);
   const timer = manualTimer();
@@ -98,6 +99,7 @@ function watch(
     },
     ...(stage === undefined ? {} : { stage }),
     keeper,
+    openInstaller,
   });
   return { ...fake, timer, statuses, ready, refused, logged, reports, updates, verified, entered };
 }
@@ -229,6 +231,27 @@ describe("UpdateWatch", () => {
     expect(w.updates.install()).toBe(true);
     expect(w.calls.installs).toBe(4);
     expect(w.reports.filter((report) => report.includes("installed"))).toEqual(["stable installed"]);
+  });
+
+  test("an installer that cannot be opened is refused while the app still runs, and installs once it can", async () => {
+    let locked = true;
+    const opened: string[] = [];
+    const w = watch("0.1.16", undefined, undefined, undefined, undefined, (file) => {
+      opened.push(file);
+      if (locked) throw new Error("the installer is locked");
+    });
+    w.updates.start();
+    w.emit("update-available", { version: "0.1.17" });
+    const ready = w.entered("ready");
+    w.emit("update-downloaded", DOWNLOADED);
+    await ready;
+    expect([w.updates.install(), w.calls.installs]).toEqual([false, 0]);
+    expect(w.refused).toEqual([{ version: "0.1.17", message: "the installer is locked" }]);
+    w.updates.quitting(0);
+    expect(w.calls.installs).toBe(0);
+    locked = false;
+    expect([w.updates.install(), w.calls.installs]).toEqual([true, 1]);
+    expect(opened).toEqual(Array(3).fill(DOWNLOADED.downloadedFile));
   });
 
   test("the installed app is kept before the installer runs and put back when it refuses; one that cannot be kept is not installed (#5055)", async () => {

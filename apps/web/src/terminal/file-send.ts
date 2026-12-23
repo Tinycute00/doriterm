@@ -143,7 +143,9 @@ async function sendOne(
         // Lost after the call went out: the host may have written the file, and only its answer is missing.
         if (sent && connection.closed && !(cause instanceof HcRpcError))
           return `The connection was interrupted while ${ready.name} was being sent. It may have arrived, so check before you send it again.`;
-        return `${ready.name} was not sent (${failure(cause)})`;
+        // The core lost or cannot reach the terminal's machine: its hint says whether the file may be there.
+        const unknown = cause instanceof HcRpcError && cause.kind === "unavailable";
+        return `${ready.name} ${unknown ? "may not have been sent" : "was not sent"} (${failure(cause)})`;
       }
     }
   }

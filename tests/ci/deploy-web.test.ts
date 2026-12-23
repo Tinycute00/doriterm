@@ -627,27 +627,26 @@ test("a deploy job replaced while it waits records no deployment; one that runs 
 });
 
 // 2026-12-18: CI's in_progress event fires once per started job, so one commit started up to 14 Deploy web runs, each
-// with an E2B sandbox for its gate, check and build: with a dev burst they filled the team's 100-sandbox limit.
-test("a commit's newer run takes over its older runs' gate, check and build; other commits and manual runs keep theirs", () => {
+// with an E2B sandbox for its gate, check and build: with a dev burst they filled the team's 100-sandbox limit. The push's
+// own run is the only one that deploys staging: sharing the group, it was cancelled and production went first (#5144).
+test("CI's newer run of a commit takes over its older ones' gate, check and build; the push, manual runs and other commits keep theirs", () => {
   for (const name of ["gate", "check", "build"]) {
     const job = workflow.jobs[name];
     if (job?.concurrency === undefined) throw new Error(`deploy-web.yml's ${name} job has no concurrency group`);
     const { concurrency } = job;
     const groupOf = (event: Event): Value => filled(concurrency.group, event);
-    // Every event of one dev commit lands in one group, which cancels the older copy.
+    // Every event of CI on one dev commit lands in one group, which cancels the older copy.
     const ciSha = String(
       (ciStarted.github["event"] as { workflow_run: { head_sha: string } } | undefined)?.workflow_run.head_sha ?? "",
     );
-    const pushOfThatCommit: Event = { ...push, github: { ...push.github, sha: ciSha } };
-    const sameCommit = [pushOfThatCommit, ciStarted, ciRun("success"), ciRun("failure")].map(groupOf);
+    const sameCommit = [ciStarted, ciRun("success"), ciRun("failure")].map(groupOf);
     expect(ciSha, name).toHaveLength(40);
-    // Another commit is another group.
-    expect(groupOf(push), name).not.toBe(sameCommit[0]);
-    expect(new Set(sameCommit).size, name).toBe(1);
+    expect(new Set(sameCommit), name).toEqual(new Set([`deploy-web-${name}-${ciSha}`]));
     expect(concurrency["cancel-in-progress"], name).toBe(true);
-    // A manual run has a group of its own run.
-    const manual = dispatch("refs/heads/dev", true);
-    expect(groupOf(manual), name).toBe(`deploy-web-${name}-${String(manual.github["run_id"])}`);
+    // The push of that commit and a manual run each have a group of their own run.
+    const pushOfThatCommit: Event = { ...push, github: { ...push.github, sha: ciSha, run_id: 7 } };
+    for (const own of [pushOfThatCommit, dispatch("refs/heads/dev", true)])
+      expect(groupOf(own), name).toBe(`deploy-web-${name}-${String(own.github["run_id"])}`);
   }
   // The deploys themselves are never cancelled by it.
   for (const name of ["staging", "production"])

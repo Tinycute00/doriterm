@@ -13,7 +13,7 @@ import {
   partOf,
   previousOf,
 } from "../src/main/mac-bundles.ts";
-import { openOriginal } from "../src/main/mac-previous-app.ts";
+import { openOriginal, untilShown } from "../src/main/mac-previous-app.ts";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -347,6 +347,48 @@ describe("starting the kept version", () => {
     const started = pc.startCopy();
     expect([await started.done, started.opened]).toEqual([false, []]);
     expect(versionOf(pc.copy)).toBe("1.0.0");
+  });
+});
+
+/** What is there at each half second: whether the kept version is, and whether the app runs. */
+const waited = async (looks: readonly (readonly [copy: boolean, runs: boolean])[]) => {
+  let clock = 0;
+  const at = () => looks[Math.min(clock / 500, looks.length - 1)] ?? [true, false];
+  const end = await untilShown({
+    copy: "/Applications/Doriterm (previous).app",
+    exists: () => at()[0],
+    running: async () => at()[1],
+    sleep: async (ms) => void (clock += ms),
+    now: () => clock,
+  });
+  return [end, clock];
+};
+
+describe("the sign of the kept version stays until the app has shown its page", () => {
+  test("the app removes the kept version once its page is there", async () => {
+    expect(
+      await waited([
+        [true, false],
+        [true, true],
+        [true, true],
+        [false, true],
+      ]),
+    ).toEqual(["shown", 1500]);
+  });
+
+  test("an app that ends before that is not waited for", async () => {
+    expect(
+      await waited([
+        [true, false],
+        [true, true],
+        [true, false],
+      ]),
+    ).toEqual(["ended", 1000]);
+  });
+
+  test("an app that never comes, or a kept version another update needs, ends the wait after a minute", async () => {
+    expect(await waited([[true, false]])).toEqual(["slow", 60_000]);
+    expect(await waited([[true, true]])).toEqual(["slow", 60_000]);
   });
 });
 

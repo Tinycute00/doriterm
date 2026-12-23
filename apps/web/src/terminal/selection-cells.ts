@@ -74,6 +74,17 @@ function rowsBetween(grid: HTMLElement, first: HTMLElement, last: HTMLElement): 
   return from === -1 || to === -1 ? [] : rows.slice(from, to + 1);
 }
 
+/** The box of `row`'s columns `from` up to `to`: whole cells, the row's full height. */
+export const cellRect = (row: HTMLElement, from: number, to: number, cell: number): CellRect => ({
+  row,
+  from,
+  to,
+  top: row.offsetTop,
+  height: row.offsetHeight,
+  left: from * cell,
+  width: (to - from) * cell,
+});
+
 /**
  * The cells `range` selects in `grid`, one rect per row: from its start cell on its first row to its end cell on its
  * last, every cell in between, each the row's full height. A wide character is its two cells whatever font draws it,
@@ -103,15 +114,7 @@ export function selectedCells(range: Range, grid: HTMLElement, cell: number, col
     const from = row === startRow ? startCol : 0;
     const to = row === endRow ? endCol : cols;
     if (to > from) {
-      rects.push({
-        row,
-        from,
-        to,
-        top: row.offsetTop,
-        height: row.offsetHeight,
-        left: from * cell,
-        width: (to - from) * cell,
-      });
+      rects.push(cellRect(row, from, to, cell));
     }
   }
   return rects;

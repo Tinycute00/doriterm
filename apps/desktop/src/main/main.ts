@@ -50,6 +50,7 @@ import { registerMeshRevokeIpc } from "./ipc-mesh-revoke.ts";
 import { registerOpenPathIpc } from "./ipc-open-path.ts";
 import { openVaultKey } from "./vault-key.ts";
 import { vaultPinFile } from "./vault-pin-file.ts";
+import { openInstaller } from "./installer-file.ts";
 import { keyChangeDialog, USE_NEW_KEY } from "./key-change-dialog.ts";
 import { vaultPolicy } from "./vault-policy.ts";
 import { localHostSignPub } from "./local-host-key.ts";
@@ -57,7 +58,8 @@ import { localKeyholder, serveKeyholder } from "@doriface/vault";
 import { LocalHost } from "./local-host.ts";
 import { MacAppKeeper, updateWaits } from "./mac-app-keeper.ts";
 import { bundleOf, bundleValue, originalOf } from "./mac-bundles.ts";
-import { installerRuns, openOriginal, openWithMacOS } from "./mac-previous-app.ts";
+import { appRuns, installerRuns, openOriginal, openWithMacOS, untilShown } from "./mac-previous-app.ts";
+import { showSign } from "./previous-app-sign.ts";
 import { createHostOwner } from "./host-owner.ts";
 import { menuTemplate } from "./menu.ts";
 import { showNotice } from "./notice.ts";
@@ -433,6 +435,7 @@ function ready(): void {
           origin: feedOrigin,
           verify: (update) => verifyDownloadedUpdate({ origin: feedOrigin, update, fetcher: (url) => net.fetch(url) }),
           keeper: appImageKeeper ?? macKeeper,
+          openInstaller: platform === "win32" ? openInstaller : undefined,
           // electron-updater has already pointed Squirrel.Mac at the downloaded file; this starts its fetch.
           ...(platform === "darwin" ? { stage: stageOnMac } : {}),
           onReady: ({ version }) => {
@@ -644,6 +647,7 @@ function ready(): void {
 async function giveWay(copy: string, original: string): Promise<void> {
   app.on("open-url", (event) => event.preventDefault());
   await app.whenReady();
+  await showSign();
   const opened = await openOriginal({
     copy,
     original,
@@ -652,6 +656,8 @@ async function giveWay(copy: string, original: string): Promise<void> {
     installing: () => installerRuns(bundleValue(copy, "CFBundleIdentifier") ?? ""),
     trash: (path) => shell.trashItem(path),
   });
+  // The sign stays until then. This version's own folder goes in that moment; it has nothing more to load from it.
+  if (opened) await untilShown({ copy, running: () => appRuns(original) });
   rmSync(app.getPath("userData"), { recursive: true, force: true });
   if (!opened) app.relaunch({ args: [STAY] });
   app.exit(0);

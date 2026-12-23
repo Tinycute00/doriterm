@@ -92,6 +92,8 @@ export interface WatchOptions {
    * (mac-app-keeper.ts). `keep` throws to refuse one.
    */
   readonly keeper?: { readonly keep: (file: string) => void; readonly restore: () => void } | undefined;
+  /** Windows: throws when the installer cannot be opened (installer-file.ts), while the app can still say so. */
+  readonly openInstaller?: ((file: string) => void) | undefined;
   /** Resolves only for a download that matches its release's signed checksums (update-verify.ts). */
   readonly verify: (update: DownloadedUpdate) => Promise<void>;
   /**
@@ -343,7 +345,10 @@ export class UpdateWatch {
     this.#installing = true;
     this.#starting = true;
     try {
-      if (this.#staged !== undefined) this.#options.keeper?.keep(this.#staged.file);
+      if (this.#staged !== undefined) {
+        this.#options.openInstaller?.(this.#staged.file);
+        this.#options.keeper?.keep(this.#staged.file);
+      }
       quitAndInstall();
     } catch (error) {
       // A refusal it had already told of by its event is not told twice.
