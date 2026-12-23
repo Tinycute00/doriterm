@@ -54,6 +54,11 @@ allow("ci", "windows-11-arm", "windows-private-state");
 // The dictation addon needs MSVC, SAPI and Electron on both Windows architectures (#749).
 allow("windows-dictation", "windows-2025", "addon");
 allow("windows-dictation", "windows-11-arm", "addon");
+// A person's installed release, updated from inside the app on every Windows and Linux package and CPU (#4743, #4744).
+allow("update-check", "windows-2025", "update");
+allow("update-check", "windows-11-arm", "update");
+allow("update-check", "ubuntu-24.04", "update");
+allow("update-check", "ubuntu-24.04-arm", "update");
 // The public release needs Windows ARM hardware and a clean Ubuntu smoke test. Both Macs build on Apple silicon (#3846).
 allow("release", "windows-11-arm", "desktop smoke-windows");
 allow("release", "ubuntu-24.04", "smoke-linux");

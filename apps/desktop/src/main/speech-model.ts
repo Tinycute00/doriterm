@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { createWriteStream, statSync } from "node:fs";
-import { mkdir, rename, rm } from "node:fs/promises";
+import { statSync } from "node:fs";
+import { mkdir, open, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import type { DictationModel } from "../shared/bridge.ts";
@@ -124,7 +124,20 @@ export class SpeechModelStore {
       const received = async function* () {
         for await (const chunk of body) yield receive(chunk);
       };
-      await pipeline(received, createWriteStream(part), { signal: stall.signal });
+      // Open before the first byte and closed before the delete below: a write stream that fails early is still opening
+      // its file then, and the file comes back.
+      const output = await open(part, "w");
+      try {
+        await pipeline(
+          received,
+          async (chunks) => {
+            for await (const chunk of chunks) await output.writeFile(chunk);
+          },
+          { signal: stall.signal },
+        );
+      } finally {
+        await output.close();
+      }
       if (size !== file.bytes) throw new Error(`${file.name} has ${size} bytes, not ${file.bytes}`);
       if (hash.digest("hex") !== file.sha256) throw new Error(`sha256 checksum mismatch for ${file.name}`);
       await rename(part, this.#path(file));

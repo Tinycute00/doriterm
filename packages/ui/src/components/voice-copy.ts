@@ -126,9 +126,9 @@ export const VOICE_ERROR_COPY: Readonly<Record<VoiceError, ErrorCopy>> = {
   },
   "device-windows": {
     tone: "warning",
-    title: (language) => `${language} has no installed SAPI recognizer`,
-    body: () =>
-      "Windows needs an installed SAPI 5 desktop speech recognizer for this language. Pick an installed language in Settings > Voice input, or type instead. Audio never goes to an online speech service.",
+    title: (language) => `Dictation in ${language} doesn't work on this PC`,
+    body: (language) =>
+      `Windows has no offline speech recognizer for ${language} here. You can dictate in English: choose English (United States) in Settings > Voice input. If English is missing too, add its speech pack in Windows Settings. No audio left this PC.`,
     retry: true,
   },
   "model-downloading": {
