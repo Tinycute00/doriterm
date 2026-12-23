@@ -23,6 +23,37 @@ export function withWindowsArm(cmake: string): string {
   return parts.join(WINDOWS_ARM);
 }
 
+const COMPUTE = `            fn_set_n_threads(backend, n_threads);
+        }
+    }
+`;
+/** One set of threads for all the work of the thread that asks for it; it ends with the program. */
+const LASTING_THREADS = `            fn_set_n_threads(backend, n_threads);
+        }
+        if (n_threads > 1 && dev && ggml_backend_dev_type(dev) == GGML_BACKEND_DEVICE_TYPE_CPU) {
+            using new_t = ggml_threadpool * (*)(ggml_threadpool_params *);
+            using set_t = void (*)(ggml_backend_t, ggml_threadpool *);
+            static thread_local ggml_threadpool * pool = nullptr;
+            if (!pool) {
+                ggml_threadpool_params params = ggml_threadpool_params_default(n_threads);
+                pool = ((new_t) ggml_backend_reg_get_proc_address(reg, "ggml_threadpool_new"))(&params);
+            }
+            ((set_t) ggml_backend_reg_get_proc_address(reg, "ggml_backend_cpu_set_threadpool"))(backend, pool);
+        }
+    }
+`;
+
+/**
+ * whisper.cpp starts new threads for every word it writes and offers no way to keep them. On a busy PC they wait for a
+ * core each time: with 2 of 4 arm64 cores taken, 36 of 48 recordings had their words within 2 s, and all 48 this way.
+ */
+export function withLastingThreads(whisper: string): string {
+  const parts = whisper.split(COMPUTE);
+  if (parts.length !== 2)
+    throw new Error("whisper.cpp starts its threads elsewhere; update LASTING_THREADS' place in it");
+  return parts.join(LASTING_THREADS);
+}
+
 /**
  * What configures the build: MSVC on x64, whose headers refuse a clang older than they expect, and clang on arm64, where
  * ggml has no portable build with MSVC.
@@ -63,8 +94,12 @@ async function fetchSource(into: string): Promise<string> {
   const tar = join(process.env["SystemRoot"] ?? "C:\\Windows", "System32", "tar.exe");
   const unpack = Bun.spawn([tar, "-xzf", archive, "-C", into], { stdout: "inherit", stderr: "inherit" });
   if ((await unpack.exited) !== 0) throw new Error("whisper.cpp source: tar failed");
-  const cmake = join(source, "ggml", "src", "CMakeLists.txt");
-  await Bun.write(cmake, withWindowsArm((await Bun.file(cmake).text()).replaceAll("\r\n", "\n")));
+  const change = async (file: string, edit: (text: string) => string): Promise<void> => {
+    const path = join(source, file);
+    await Bun.write(path, edit((await Bun.file(path).text()).replaceAll("\r\n", "\n")));
+  };
+  await change("ggml/src/CMakeLists.txt", withWindowsArm);
+  await change("src/whisper.cpp", withLastingThreads);
   return source;
 }
 

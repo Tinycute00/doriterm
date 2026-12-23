@@ -10,6 +10,7 @@
  */
 import { existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
+import { cpus } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { SPEECH_MODEL_FILES } from "../src/main/speech-model-files.ts";
@@ -136,6 +137,7 @@ const sentences = (await Bun.file(SENTENCES).text())
 const plain = sentences.filter(({ text }) => isPlain(text));
 const every = Math.floor(plain.length / COUNT);
 const chosen = options.all ? sentences : plain.filter((_, index) => index % every === 0).slice(0, COUNT);
+console.log(`processor: ${cpus()[0]?.model.trim()}, ${cpus().length} logical cores`);
 // One at a time, as a person dictates: the times count.
 const results = await Array.fromAsync(chosen, async ({ name, text }) => {
   const result = await dictate(resolve(program), model, detector, join(dir, "test", name));

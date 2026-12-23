@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { configureArguments, withWindowsArm } from "../scripts/build-whisper.ts";
+import { configureArguments, withLastingThreads, withWindowsArm } from "../scripts/build-whisper.ts";
 
 const paths = { project: "C:\\app\\whisper", source: "C:\\app\\source", build: "C:\\app\\build" };
 const refusal = '            message(FATAL_ERROR "Unsupported ARM target OS: ${CMAKE_SYSTEM_NAME}")';
@@ -14,6 +14,15 @@ describe("the speech-whisper build (#749)", () => {
 
   test("a whisper.cpp whose list moved fails the build instead of dropping arm64", () => {
     expect(() => withWindowsArm("before\nafter")).toThrow("arm64");
+  });
+
+  test("the threads that compute outlive a word, and a whisper.cpp that starts them elsewhere fails the build", () => {
+    const compute = "            fn_set_n_threads(backend, n_threads);\n        }\n    }\n";
+    const whisper = withLastingThreads(`before\n${compute}after`);
+    expect(whisper).toStartWith("before\n            fn_set_n_threads(backend, n_threads);\n        }\n");
+    expect(whisper).toContain("static thread_local ggml_threadpool * pool");
+    expect(whisper).toEndWith("        }\n    }\nafter");
+    expect(() => withLastingThreads("before\nafter")).toThrow("threads");
   });
 
   test("arm64 builds with clang and x64 with MSVC, and CMake gets the source with forward slashes", () => {
