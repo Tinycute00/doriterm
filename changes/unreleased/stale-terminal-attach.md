@@ -1,3 +1,0 @@
-### Terminal
-
-- Switching to another mesh that has the same machine no longer draws a terminal's output twice.
