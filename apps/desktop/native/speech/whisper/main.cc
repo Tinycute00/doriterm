@@ -18,6 +18,7 @@
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <iostream>
 #include <map>
 #include <memory>
@@ -147,7 +148,9 @@ int main(int argc, char** argv) {
   const std::vector<std::string> arguments = ProgramArguments(argc, argv);
   for (size_t i = 0; i + 1 < arguments.size(); i += 2) options[arguments[i]] = arguments[i + 1];
   const auto log = [](ggml_log_level level, const char* text, void*) {
-    if (level == GGML_LOG_LEVEL_WARN || level == GGML_LOG_LEVEL_ERROR) std::fputs(text, stderr);
+    // Which CPU backend was picked explains a slow PC.
+    const bool backend = std::strstr(text, "loaded CPU backend") != nullptr;
+    if (backend || level == GGML_LOG_LEVEL_WARN || level == GGML_LOG_LEVEL_ERROR) std::fputs(text, stderr);
   };
   whisper_log_set(log, nullptr);
   std::thread(ReadCommands).detach();
