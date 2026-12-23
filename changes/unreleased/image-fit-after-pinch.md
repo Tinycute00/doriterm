@@ -1,3 +1,0 @@
-### Workspace
-
-- Fit, actual size or a zoom key pressed right after a trackpad pinch on an image is no longer undone.
