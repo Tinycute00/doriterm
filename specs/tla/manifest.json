@@ -8,6 +8,12 @@
       "description": "A layout edit caught by a lost link is applied once, whether its session resumes or a new one opens"
     },
     {
+      "id": "layout-lost-answer",
+      "spec": "specs/tla/layout-lost-answer.tla.ts",
+      "watch": ["packages/protocol/src/layout/sync.ts", "packages/protocol/src/layout/sent-write.ts"],
+      "description": "A layout edit whose answer was lost is never applied twice, also with another device writing"
+    },
+    {
       "id": "usage-day",
       "spec": "specs/tla/usage-day.tla.ts",
       "watch": ["apps/web/src/telemetry/usage-day.ts"],
