@@ -42,6 +42,7 @@ jobs:
       matrix:
         include:
           - { arch: x64, runner: windows-2025 }
+          - { arch: x64-clang, runner: windows-2025, clang: "1" }
           - { arch: arm64, runner: windows-11-arm }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
@@ -60,6 +61,8 @@ jobs:
       - run: bun install --frozen-lockfile
       - name: Build the app and its addon
         working-directory: apps/desktop
+        env:
+          WHISPER_CLANG: ${{ matrix.clang }}
         run: bun run build
       - name: The addon loads in Electron and recognizes a WAV
         working-directory: apps/desktop
@@ -82,7 +85,7 @@ jobs:
           busy() { powershell.exe -NoProfile -Command '$a=@{}; Get-Process | ForEach-Object { $a[$_.Id]=$_.CPU }; Start-Sleep 4; Get-Process | ForEach-Object { [pscustomobject]@{Name=$_.ProcessName; Busy=[math]::Round(($_.CPU-$a[$_.Id])/4,2)} } | Sort-Object Busy -Descending | Select-Object -First 5 | ForEach-Object { "busy cores: $($_.Name) $($_.Busy)" }'; }
           busy
           (for i in $(seq 1 60); do sleep 20; busy; done) & watch=$!
-          for threads in 4; do
+          for threads in 4 "" 4; do
             echo "threads: ${threads:-default}"
             WHISPER_THREADS=$threads bun scripts/whisper-recognition.ts dist/native/speech-whisper.exe "$RUNNER_TEMP/speech"
           done

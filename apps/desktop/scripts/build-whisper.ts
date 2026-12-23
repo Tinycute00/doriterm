@@ -28,8 +28,8 @@ export function withWindowsArm(cmake: string): string {
  * ggml has no portable build with MSVC.
  */
 export function configureArguments(paths: { project: string; source: string; build: string }, arch: string): string[] {
-  const [c, cxx] = arch === "arm64" ? ["clang", "clang++"] : ["cl", "cl"];
-  const target = "aarch64-pc-windows-msvc";
+  const [c, cxx] = arch === "arm64" || process.env["WHISPER_CLANG"] ? ["clang", "clang++"] : ["cl", "cl"];
+  const target = arch === "arm64" ? "aarch64-pc-windows-msvc" : "x86_64-pc-windows-msvc";
   return [
     "-S",
     paths.project,
@@ -42,7 +42,13 @@ export function configureArguments(paths: { project: string; source: string; bui
     `-DWHISPER_SOURCE=${paths.source.replaceAll("\\", "/")}`,
     `-DCMAKE_C_COMPILER=${c}`,
     `-DCMAKE_CXX_COMPILER=${cxx}`,
-    ...(arch === "arm64" ? [`-DCMAKE_C_COMPILER_TARGET=${target}`, `-DCMAKE_CXX_COMPILER_TARGET=${target}`] : []),
+    ...(c === "clang"
+      ? [
+          "-DCMAKE_CXX_FLAGS=-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH",
+          `-DCMAKE_C_COMPILER_TARGET=${target}`,
+          `-DCMAKE_CXX_COMPILER_TARGET=${target}`,
+        ]
+      : []),
   ];
 }
 

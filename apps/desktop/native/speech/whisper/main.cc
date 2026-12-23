@@ -102,7 +102,7 @@ static const char* Dictate(std::map<std::string, std::string>& options) {
   Level level;
   const auto started = Clock::now();
   auto spoken = started;
-  bool heard = false;
+  bool heard = false, paused = false;
   std::vector<float> chunk, raised;
   while (true) {
     if (command.load() == Command::kAbort) return "aborted";
@@ -118,6 +118,10 @@ static const char* Dictate(std::map<std::string, std::string>& options) {
       auto phrase = phrases.Add(chunk.data() + i * kWindow, probabilities[i]);
       if (phrases.Voice()) spoken = now;
       if (phrase) decoder.Add({std::move(*phrase), spoken});
+      if (phrases.Pausing() == paused) continue;
+      paused = !paused;
+      if (paused) decoder.Pause(phrases.SoFar());
+      else if (!phrase) decoder.Resume();
     }
     if (!heard && phrases.Speaking()) {
       heard = true;

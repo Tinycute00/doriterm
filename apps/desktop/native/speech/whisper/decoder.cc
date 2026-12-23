@@ -21,9 +21,24 @@ Decoder::~Decoder() {
   worker_.join();
 }
 
+void Decoder::Pause(std::vector<float> samples) {
+  {
+    std::lock_guard lock(mutex_);
+    paused_ = std::move(samples);
+  }
+  changed_.notify_one();
+}
+
+void Decoder::Resume() {
+  std::lock_guard lock(mutex_);
+  paused_.clear();
+  if (ahead_) resumed_.store(true);
+}
+
 void Decoder::Add(Phrase phrase) {
   {
     std::lock_guard lock(mutex_);
+    paused_.clear(); // it was a pause of this phrase
     phrases_.push_back(std::move(phrase));
   }
   changed_.notify_one();
@@ -37,6 +52,39 @@ void Decoder::Finish() {
   changed_.notify_one();
 }
 
+std::optional<std::string> Decoder::Decode(whisper_context* context, std::vector<float> samples,
+                                          const std::string& before) {
+  const auto started = Clock::now();
+  const int count = static_cast<int>(samples.size());
+  Amplify(samples, GainFor(Peak(samples)));
+  whisper_full_params options = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
+  options.language = options_.language.c_str();
+  options.n_threads = options_.threads;
+  options.no_context = true;
+  options.no_timestamps = true;
+  options.suppress_nst = true;
+  options.print_progress = false;
+  options.initial_prompt = before.c_str(); // a phrase alone lacks the sentence it belongs to
+  // One pass: a second one at a higher temperature doubles the wait. The bound ends a phrase that repeats itself.
+  options.temperature_inc = 0.0f;
+  options.max_tokens = 32 + 12 * count / kSampleRate;
+  // Whisper pads every phrase to 30 s, and most of the time goes into that silence. One unit is 20 ms. On 96 recordings
+  // a margin of 256 costs 0.2 points of wrong characters against the full 1500; a margin of 64 doubles them.
+  options.audio_ctx = std::min(count / (kSampleRate / 50) + 256, 1500);
+  options.abort_callback = [](void* self) {
+    const auto* decoder = static_cast<Decoder*>(self);
+    return decoder->cancelled_.load() || decoder->resumed_.load();
+  };
+  options.abort_callback_user_data = this;
+  if (whisper_full(context, options, samples.data(), count) != 0 || cancelled_.load() || resumed_.load())
+    return std::nullopt;
+  std::fprintf(stderr, "timing phrase_ms=%d decode_ms=%lld\n", count / (kSampleRate / 1000),
+               Milliseconds(Clock::now() - started));
+  std::string text;
+  for (int i = 0; i < whisper_full_n_segments(context); i++) text += whisper_full_get_segment_text(context, i);
+  return text;
+}
+
 Decoder::State Decoder::Run() {
   const auto loading = Clock::now();
   whisper_context_params context_options = whisper_context_default_params();
@@ -46,41 +94,37 @@ Decoder::State Decoder::Run() {
   if (!context) return State::kFailed;
   std::fprintf(stderr, "timing load_ms=%lld\n", Milliseconds(Clock::now() - loading));
 
+  std::string words; // all so far
+  std::optional<std::string> ahead; // the words of a pause, and of the phrase if it is `ahead_size` long when it ends
+  size_t ahead_size = 0;
   while (true) {
     Phrase phrase;
+    bool ended;
     {
       std::unique_lock lock(mutex_);
-      changed_.wait(lock, [this] { return finished_ || !phrases_.empty(); });
-      if (cancelled_.load() || phrases_.empty()) return State::kDone;
-      phrase = std::move(phrases_.front());
-      phrases_.pop_front();
+      changed_.wait(lock, [this] { return finished_ || !phrases_.empty() || !paused_.empty(); });
+      ended = !phrases_.empty();
+      if (cancelled_.load() || (!ended && finished_)) return State::kDone;
+      if (ended) {
+        phrase = std::move(phrases_.front());
+        phrases_.pop_front();
+      } else {
+        phrase.samples = std::move(paused_);
+        paused_.clear();
+      }
+      ahead_ = !ended;
+      resumed_.store(false);
     }
-    const auto started = Clock::now();
-    const int count = static_cast<int>(phrase.samples.size());
-    Amplify(phrase.samples, GainFor(Peak(phrase.samples)));
-    whisper_full_params options = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
-    options.language = options_.language.c_str();
-    options.n_threads = options_.threads;
-    options.no_context = true;
-    options.no_timestamps = true;
-    options.suppress_nst = true;
-    options.print_progress = false;
-    // One pass: a second one at a higher temperature doubles the wait. The bound ends a phrase that repeats itself.
-    options.temperature_inc = 0.0f;
-    options.max_tokens = 32 + 12 * count / kSampleRate;
-    // Whisper pads every phrase to 30 s, and most of the time goes into that silence. One unit is 20 ms. On 96 recordings
-    // a margin of 256 costs 0.2 points of wrong characters against the full 1500; a margin of 64 doubles them.
-    options.audio_ctx = std::min(count / (kSampleRate / 50) + 256, 1500);
-    options.abort_callback = [](void* cancelled) { return static_cast<std::atomic<bool>*>(cancelled)->load(); };
-    options.abort_callback_user_data = &cancelled_;
-    const int result = whisper_full(context.get(), options, phrase.samples.data(), count);
-    if (cancelled_.load()) return State::kDone;
-    if (result != 0) return State::kFailed;
-    std::string text;
-    for (int i = 0; i < whisper_full_n_segments(context.get()); i++)
-      text += whisper_full_get_segment_text(context.get(), i);
-    on_text_(text);
-    std::fprintf(stderr, "timing phrase_ms=%d decode_ms=%lld text_after_speech_ms=%lld\n", count / (kSampleRate / 1000),
-                 Milliseconds(Clock::now() - started), Milliseconds(Clock::now() - phrase.spoken));
+    if (!ended || !ahead || ahead_size != phrase.samples.size()) {
+      ahead_size = phrase.samples.size();
+      ahead = Decode(context.get(), std::move(phrase.samples), words);
+      if (cancelled_.load()) return State::kDone;
+      if (!ahead && !resumed_.load()) return State::kFailed;
+    }
+    if (!ended) continue;
+    words += *ahead;
+    on_text_(*ahead);
+    ahead.reset();
+    std::fprintf(stderr, "timing text_after_speech_ms=%lld\n", Milliseconds(Clock::now() - phrase.spoken));
   }
 }
