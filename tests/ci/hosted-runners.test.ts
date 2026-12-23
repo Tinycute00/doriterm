@@ -55,6 +55,7 @@ allow("ci", "windows-11-arm", "windows-private-state");
 allow("windows-dictation", "windows-2025", "addon");
 allow("windows-dictation", "windows-11-arm", "addon");
 // A person's installed release, updated from inside the app on every Windows and Linux package and CPU (#4743, #4744).
+allow("update-check", "macos-15", "update");
 allow("update-check", "windows-2025", "update");
 allow("update-check", "windows-11-arm", "update");
 allow("update-check", "ubuntu-24.04", "update");
