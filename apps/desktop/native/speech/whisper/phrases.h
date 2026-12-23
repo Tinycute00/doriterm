@@ -33,7 +33,7 @@ class Phrases {
   /** The phrase being spoken, as Add() would return it if the voice stays silent from now on. */
   std::vector<float> SoFar() const { return {samples_.begin(), samples_.begin() + Offset(Spoken())}; }
   /** Whether SoFar() already holds the silence kept after a phrase. */
-  bool Pausing() const { return Speaking() && quiet_ >= kPad; }
+  bool Pausing() const { return Speaking() && quiet_ >= kTail; }
 
   /** What was being said when the audio ended. */
   std::optional<std::vector<float>> Finish() {
@@ -48,12 +48,15 @@ class Phrases {
 
  private:
   static constexpr size_t kMinVoiced = 6;   // 192 ms
-  static constexpr size_t kPad = 9;         // 288 ms kept on both sides
+  static constexpr size_t kPad = 9;         // 288 ms kept before a phrase
+  // 128 ms kept after it. Its recognition starts once this much is quiet, so more delays the words; on 96 recordings
+  // 288 ms had 6.5% wrong characters and 128 ms has 6.6%.
+  static constexpr size_t kTail = 4;
   static constexpr size_t kPause = 19;      // 608 ms
 
   static std::ptrdiff_t Offset(size_t windows) { return static_cast<std::ptrdiff_t>(windows * kWindow); }
-  /** The phrase's windows, with at most kPad of the silence after its last voice. */
-  size_t Spoken() const { return probabilities_.size() - quiet_ + std::min(quiet_, kPad); }
+  /** The phrase's windows, with at most kTail of the silence after its last voice. */
+  size_t Spoken() const { return probabilities_.size() - quiet_ + std::min(quiet_, kTail); }
 
   void Drop(size_t windows) {
     samples_.erase(samples_.begin(), samples_.begin() + Offset(windows));

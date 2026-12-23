@@ -1,15 +1,17 @@
 #!/usr/bin/env bun
 /**
  * Dictates Korean recordings to a built speech-whisper at the speed they were spoken, with the model the app downloads:
- * `bun scripts/whisper-recognition.ts <speech-whisper> <download dir> [--all]`. It uses 24 of the 96 sentences in
+ * `bun scripts/whisper-recognition.ts <speech-whisper> <download dir> [--all] [--threads <n>]`. Without --threads the
+ * program picks their number, as in the app. It uses 24 of the 96 sentences in
  * whisper-sentences.tsv (FLEURS test set, CC BY 4.0), or all of them with --all, which takes about 25 minutes. Prints one
- * line per recording, then the share of wrong characters (of all, and of the 62 sentences without Latin letters or
+ * line per recording, with the pauses it began to recognize in vain because the speaker went on, then the share of wrong characters (of all, and of the 62 sentences without Latin letters or
  * digits), how long after the speech its last words appear, the model's load time and the peak memory. Fails above 12%
  * wrong characters or on any event the app would not accept (#749).
  */
 import { existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { parseArgs } from "node:util";
 import { SPEECH_MODEL_FILES } from "../src/main/speech-model-files.ts";
 
 interface Download {
@@ -73,7 +75,7 @@ interface Dictation {
 
 async function dictate(program: string, model: string, detector: string, recording: string): Promise<Dictation> {
   const child = Bun.spawn(
-    [program, "--model", model, "--vad", detector, "--lang", "ko", "--threads", "4", "--wav", recording],
+    [program, "--model", model, "--vad", detector, "--lang", "ko", "--wav", recording, ...threads],
     { stdin: "pipe", stdout: "pipe", stderr: "pipe" },
   );
   const [out, log, code] = await Promise.all([
@@ -97,14 +99,20 @@ async function dictate(program: string, model: string, detector: string, recordi
     lastWordsMs: all("text_after_speech_ms").at(-1) ?? 0,
     phrases: all("phrase_ms")
       .map((ms, index) => `${(ms / 1000).toFixed(1)}s in ${all("decode_ms")[index]}ms`)
+      .concat(log.includes("dropped_ms=") ? [`${all("dropped_ms").length} dropped`] : [])
       .join(", "),
     peakMb: all("peak_mb")[0] ?? 0,
   };
 }
 
-const [program, into, all] = process.argv.slice(2);
+const { positionals, values: options } = parseArgs({
+  allowPositionals: true,
+  options: { all: { type: "boolean" }, threads: { type: "string" } },
+});
+const [program, into] = positionals;
+const threads = options.threads ? ["--threads", options.threads] : [];
 if (!program || !into) {
-  console.error("usage: bun scripts/whisper-recognition.ts <speech-whisper> <download dir> [--all]");
+  console.error("usage: bun scripts/whisper-recognition.ts <speech-whisper> <download dir> [--all] [--threads <n>]");
   process.exit(2);
 }
 const dir = resolve(into);
@@ -127,7 +135,7 @@ const sentences = (await Bun.file(SENTENCES).text())
   });
 const plain = sentences.filter(({ text }) => isPlain(text));
 const every = Math.floor(plain.length / COUNT);
-const chosen = all === "--all" ? sentences : plain.filter((_, index) => index % every === 0).slice(0, COUNT);
+const chosen = options.all ? sentences : plain.filter((_, index) => index % every === 0).slice(0, COUNT);
 // One at a time, as a person dictates: the times count.
 const results = await Array.fromAsync(chosen, async ({ name, text }) => {
   const result = await dictate(resolve(program), model, detector, join(dir, "test", name));

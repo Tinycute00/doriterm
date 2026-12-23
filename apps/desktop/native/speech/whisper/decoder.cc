@@ -62,22 +62,25 @@ std::optional<std::string> Decoder::Decode(whisper_context* context, std::vector
   options.n_threads = options_.threads;
   options.no_context = true;
   options.no_timestamps = true;
+  options.single_segment = true;
   options.suppress_nst = true;
   options.print_progress = false;
   options.initial_prompt = before.c_str(); // a phrase alone lacks the sentence it belongs to
   // One pass: a second one at a higher temperature doubles the wait. The bound ends a phrase that repeats itself.
   options.temperature_inc = 0.0f;
+  options.greedy.best_of = 1;
   options.max_tokens = 32 + 12 * count / kSampleRate;
   // Whisper pads every phrase to 30 s, and most of the time goes into that silence. One unit is 20 ms. On 96 recordings
-  // a margin of 256 costs 0.2 points of wrong characters against the full 1500; a margin of 64 doubles them.
-  options.audio_ctx = std::min(count / (kSampleRate / 50) + 256, 1500);
+  // a margin of 192 has 6.5% wrong characters like 256 (6.6%) and is 8% faster; a margin of 128 has 8.0%.
+  options.audio_ctx = std::min(count / (kSampleRate / 50) + 192, 1500);
   options.abort_callback = [](void* self) {
     const auto* decoder = static_cast<Decoder*>(self);
     return decoder->cancelled_.load() || decoder->resumed_.load();
   };
   options.abort_callback_user_data = this;
-  if (whisper_full(context, options, samples.data(), count) != 0 || cancelled_.load() || resumed_.load())
-    return std::nullopt;
+  const bool failed = whisper_full(context, options, samples.data(), count) != 0;
+  if (resumed_.load()) std::fprintf(stderr, "timing dropped_ms=%lld\n", Milliseconds(Clock::now() - started));
+  if (failed || cancelled_.load() || resumed_.load()) return std::nullopt;
   std::fprintf(stderr, "timing phrase_ms=%d decode_ms=%lld\n", count / (kSampleRate / 1000),
                Milliseconds(Clock::now() - started));
   std::string text;

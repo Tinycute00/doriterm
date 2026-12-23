@@ -3,7 +3,7 @@
 // model's memory. The app starts it and reads it (src/main).
 //
 //   speech-whisper --model <ggml file> --vad <ggml Silero file> --lang ko [--threads <n>] [--wav <recording>]
-// Without --threads it uses one thread per physical core.
+// Without --threads it picks their number for this PC (Threads).
 //
 // stdin: "stop" (no more audio, finish the words) or "abort"; a closed stdin aborts, so it never outlives the app.
 // stdout: one JSON event per line, the ones speech-win.cc emits, with exactly one "end" last.
@@ -76,9 +76,23 @@ static void ReadCommands() {
   command.store(Command::kAbort);
 }
 
+/**
+ * One thread per physical core, and on arm64 one core stays free for the rest of Windows: every thread waits for the
+ * slowest, so one that has to share its core delays the words. Of 24 recordings on 4 arm64 cores, 3 threads had all
+ * within 2 s and 4 threads 18.
+ */
+static int Threads() {
+  const int cores = PhysicalCores();
+#if defined(_M_ARM64) || defined(__aarch64__)
+  return cores > 3 ? cores - 1 : cores;
+#else
+  return cores;
+#endif
+}
+
 /** Runs one dictation; returns the error code to report, or null when it ended with a final result. */
 static const char* Dictate(std::map<std::string, std::string>& options) {
-  const int threads = options.count("--threads") ? std::atoi(options["--threads"].c_str()) : PhysicalCores();
+  const int threads = options.count("--threads") ? std::atoi(options["--threads"].c_str()) : Threads();
   if (threads < 1 || whisper_lang_id(options["--lang"].c_str()) < 0) return "service";
   // Only the CPU backends beside this program, never a DLL from the current directory.
   ggml_backend_load_all_from_path(ProgramDirectory().c_str());
