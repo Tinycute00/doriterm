@@ -35,14 +35,18 @@ concurrency:
 
 jobs:
   addon:
-    name: Addon (${{ matrix.arch }})
+    name: Addon (${{ matrix.arch }}, ${{ matrix.pass }})
     if: ${{ !github.event.pull_request.draft }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { arch: x64, runner: windows-2025 }
-          - { arch: arm64, runner: windows-11-arm }
+          - { arch: arm64, runner: windows-11-arm, pass: 1 }
+          - { arch: arm64, runner: windows-11-arm, pass: 2 }
+          - { arch: arm64, runner: windows-11-arm, pass: 3 }
+          - { arch: arm64, runner: windows-11-arm, pass: 4 }
+          - { arch: arm64, runner: windows-11-arm, pass: 5 }
+          - { arch: arm64, runner: windows-11-arm, pass: all }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     defaults:
@@ -77,4 +81,17 @@ jobs:
           enableCrossOsArchive: true
       - name: Korean speech is recognized
         working-directory: apps/desktop
-        run: bun scripts/whisper-recognition.ts dist/native/speech-whisper.exe "$RUNNER_TEMP/speech"
+        run: |
+          powershell.exe -NoProfile -Command "Get-CimInstance Win32_Processor | Select-Object Name,NumberOfCores,NumberOfLogicalProcessors | Format-List"
+          speech() { echo "ROUND $1"; bun scripts/whisper-recognition.ts dist/native/speech-whisper.exe "$RUNNER_TEMP/speech" $2; }
+          indexing() { powershell.exe -NoProfile -Command "$1; Write-Output ('WSearch ' + (Get-Service WSearch).Status)"; }
+          off='Set-Service WSearch -StartupType Disabled; Stop-Service WSearch -Force'
+          on='Set-Service WSearch -StartupType Automatic; Start-Service WSearch'
+          busy() { powershell.exe -NoProfile -Command '$a=@{}; Get-Process | ForEach-Object { $a[$_.Id]=$_.CPU }; Start-Sleep 4; Get-Process | ForEach-Object { [pscustomobject]@{Name=$_.ProcessName; Busy=[math]::Round(($_.CPU-$a[$_.Id])/4,2)} } | Sort-Object Busy -Descending | Select-Object -First 5 | ForEach-Object { "busy cores: $($_.Name) $($_.Busy)" }'; }
+          (for i in $(seq 1 90); do sleep 20; busy; done) & watch=$!
+          case "${{ matrix.pass }}" in
+            all) speech all-as-is --all ;;
+            1 | 3 | 5) speech as-is; indexing "$off"; speech indexing-off ;;
+            *) indexing "$off"; speech indexing-off; indexing "$on"; speech as-is ;;
+          esac
+          kill $watch
