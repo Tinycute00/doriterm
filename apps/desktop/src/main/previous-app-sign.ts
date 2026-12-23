@@ -34,13 +34,20 @@ export const signOptions: BrowserWindowConstructorOptions = {
 /** How long the work waits for the sign: a page that does not draw must not keep the app from coming back. */
 const DRAWN_MS = 3_000;
 
-/** Shows the sign and resolves once it is on the screen: the steps after it hold this process up while they work. */
+/**
+ * Shows the sign and resolves once all of it is on the screen: the steps after it hold this process up while they work, and
+ * a page that is only half drawn by then stays so.
+ */
 export async function showSign(): Promise<void> {
   const window = new BrowserWindow(signOptions);
-  const drawn = new Promise<void>((resolve) => window.once("ready-to-show", () => resolve()));
-  void window.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(SIGN_PAGE)}`).catch((error: unknown) => {
+  const draw = async (): Promise<void> => {
+    await window.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(SIGN_PAGE)}`);
+    window.show();
+    // Answers with a frame drawn after the whole page has loaded.
+    await window.webContents.capturePage();
+  };
+  const drawn = draw().catch((error: unknown) => {
     console.error(`previous version: its sign could not be drawn: ${String(error)}`);
   });
   await Promise.race([drawn, new Promise((resolve) => setTimeout(resolve, DRAWN_MS))]);
-  window.show();
 }
