@@ -100,6 +100,7 @@ async function dictate(program: string, model: string, detector: string, recordi
   const last = events.at(-2);
   if (code !== 0 || kinds[0] !== "start" || kinds.at(-1) !== "end" || last?.kind !== "result" || !last.final)
     throw new Error(`${recording}: exit ${code}, events ${kinds.join(" ")} ${last?.code ?? ""}\n${log.slice(-2000)}`);
+  for (const line of log.split(/\r?\n/)) if (/backend/i.test(line)) console.log(line.trim().slice(0, 200));
   const all = (name: string): number[] =>
     [...log.matchAll(new RegExp(`${name}=(\\d+)`, "g"))].map((match) => Number(match[1]));
   return {

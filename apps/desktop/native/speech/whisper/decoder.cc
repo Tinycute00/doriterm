@@ -1,5 +1,6 @@
 #include "decoder.h"
 #include "audio-input.h"
+#include "level.h"
 #include <whisper.h>
 #include <algorithm>
 #include <cstdio>
@@ -56,6 +57,7 @@ Decoder::State Decoder::Run() {
     }
     const auto started = Clock::now();
     const int count = static_cast<int>(phrase.samples.size());
+    Amplify(phrase.samples, GainFor(Peak(phrase.samples)));
     whisper_full_params options = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
     options.language = options_.language.c_str();
     options.n_threads = options_.threads;

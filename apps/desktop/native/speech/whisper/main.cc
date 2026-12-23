@@ -10,6 +10,7 @@
 // stderr: technical text and timings, never spoken words. No audio is saved.
 #include "audio-input.h"
 #include "decoder.h"
+#include "level.h"
 #include "phrases.h"
 #include "process.h"
 #include <ggml-backend.h>
@@ -97,15 +98,18 @@ static const char* Dictate(std::map<std::string, std::string>& options) {
                   [&transcript](const std::string& words) { transcript.Add(words); });
 
   Phrases phrases;
+  Level level;
   const auto started = Clock::now();
   auto spoken = started;
   bool heard = false;
-  std::vector<float> chunk;
+  std::vector<float> chunk, raised;
   while (true) {
     if (command.load() == Command::kAbort) return "aborted";
     if (decoder.Failed()) return "service";
     if (!input->Read(chunk)) return "audio-capture";
-    if (!whisper_vad_detect_speech_no_reset(detector.get(), chunk.data(), static_cast<int>(chunk.size())))
+    raised = chunk;
+    level.Raise(raised);
+    if (!whisper_vad_detect_speech_no_reset(detector.get(), raised.data(), static_cast<int>(raised.size())))
       return "service";
     const auto now = Clock::now();
     const float* probabilities = whisper_vad_probs(detector.get());

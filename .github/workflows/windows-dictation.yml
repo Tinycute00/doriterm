@@ -79,7 +79,11 @@ jobs:
         working-directory: apps/desktop
         run: |
           powershell.exe -NoProfile -Command "Get-CimInstance Win32_Processor | Select-Object Name,NumberOfCores,NumberOfLogicalProcessors | Format-List"
-          for threads in "" 2 3 4; do
+          busy() { powershell.exe -NoProfile -Command '$a=@{}; Get-Process | ForEach-Object { $a[$_.Id]=$_.CPU }; Start-Sleep 4; Get-Process | ForEach-Object { [pscustomobject]@{Name=$_.ProcessName; Busy=[math]::Round(($_.CPU-$a[$_.Id])/4,2)} } | Sort-Object Busy -Descending | Select-Object -First 5 | ForEach-Object { "busy cores: $($_.Name) $($_.Busy)" }'; }
+          busy
+          (for i in $(seq 1 60); do sleep 20; busy; done) & watch=$!
+          for threads in 4 2 "" 4; do
             echo "threads: ${threads:-default}"
             WHISPER_THREADS=$threads bun scripts/whisper-recognition.ts dist/native/speech-whisper.exe "$RUNNER_TEMP/speech"
           done
+          kill $watch
