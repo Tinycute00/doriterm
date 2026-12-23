@@ -61,6 +61,24 @@ jobs:
       - name: Build the app and its addon
         working-directory: apps/desktop
         run: bun run build
+      # The runner has the Visual C++ runtime, so the load below passes with or without it; a user's PC may lack it (#749).
+      - name: Nothing dictation loads needs the Visual C++ runtime
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $dumpbin = & $vswhere -latest -products * -find "VC\Tools\MSVC\**\bin\Hostx64\*\dumpbin.exe" | Select-Object -Last 1
+          if (-not $dumpbin) { throw "no dumpbin.exe beside the x64-hosted compiler the build used" }
+          $natives = Get-ChildItem apps/desktop/dist/native -File | Where-Object Extension -in ".node", ".exe", ".dll"
+          foreach ($name in "speech.node", "speech-whisper.exe") { if ($natives.Name -notcontains $name) { throw "no $name" } }
+          foreach ($native in $natives) {
+            $libraries = & $dumpbin /nologo /dependents $native.FullName
+            if ($LASTEXITCODE -ne 0) { throw "dumpbin exited $LASTEXITCODE for $($native.Name)" }
+            $libraries
+            if (-not ($libraries -match "\.dll")) { throw "dumpbin listed no libraries for $($native.Name)" }
+            $runtime = $libraries -match "VCRUNTIME|MSVCP"
+            if ($runtime) { throw "$($native.Name) needs the Visual C++ runtime: $($runtime.Trim() -join ', ')" }
+          }
       - name: The addon loads in Electron and recognizes a WAV
         working-directory: apps/desktop
         env:

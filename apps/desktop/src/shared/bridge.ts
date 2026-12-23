@@ -59,7 +59,7 @@ export const Channel = {
   takeUpdateNotice: "doriface:take-update-notice",
   /** Renderer to main: download, verify and install herdr-core for this user (Install herdr-core). */
   installHc: "doriface:install-hc",
-  /** Main to renderer: the phase an Install herdr-core has reached, e.g. `download`. */
+  /** Main to renderer: the phase an Install herdr-core has reached, e.g. `download`; null once it sends no more. */
   hcInstallPhase: "doriface:hc-install-phase",
   /** Renderer to main: whether this system can show native notifications. */
   noticesSupported: "doriface:notices-supported",

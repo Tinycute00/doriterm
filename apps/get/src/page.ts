@@ -31,11 +31,11 @@ const SECTIONS: readonly Section[] = [
     id: "win",
     title: "Windows",
     links: [
-      { key: "win-x64.exe", label: "x64 (Intel or AMD)" },
+      { key: "win-x64.exe", label: "x64 (Intel, AMD and Windows on ARM)" },
       { key: "win-arm64.exe", label: "ARM64 (Snapdragon)" },
     ],
     notYet: {
-      text: "On Windows on ARM, Doriterm cannot open this computer's own terminal yet. The app can connect to another computer (not tested on ARM yet).",
+      text: "On Windows on ARM, take the x64 app. The ARM64 app cannot open this computer's own terminal yet.",
       issue: 4744,
     },
   },

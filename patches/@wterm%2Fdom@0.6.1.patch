@@ -1692,7 +1692,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..14816adf722ebf1e99609b7e5797ed90
              this.selectionActions?.clearSelection();
              if (nativeTouchDelete)
                  this.suppressNextTouchDeleteInput = true;
-@@ -392,11 +608,17 @@ export class InputHandler {
+@@ -392,11 +608,21 @@ export class InputHandler {
                  e.preventDefault();
              e.stopPropagation();
              this.onData(seq);
@@ -1707,10 +1707,14 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..14816adf722ebf1e99609b7e5797ed90
          const keyId = e.code || e.key;
          this.pressedModifiers.delete(e.code);
 +        this.clearReleasedModifiers(e);
++        // Windows releases a chord's key twice, the input method's "Process" first: the ordinary release, which can be
++        // reported, is still to come (doriterm #748).
++        if (e.key === "Process" && this.deliveredKeys.has(keyId))
++            return;
          const delivered = this.deliveredKeys.delete(keyId);
          if (this.suppressedKeyUps.delete(keyId))
              return;
-@@ -420,7 +642,12 @@ export class InputHandler {
+@@ -420,7 +646,12 @@ export class InputHandler {
          this.tabExitArmed = false;
          this.recentCompositionCommit = null;
          this.suppressNextTouchDeleteInput = false;
@@ -1723,7 +1727,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..14816adf722ebf1e99609b7e5797ed90
          // Some mobile browsers leave clipboardData empty but insert the paste
          // into the textarea. Let that input event carry the text instead.
          if (!text)
-@@ -462,32 +689,156 @@ export class InputHandler {
+@@ -462,32 +693,156 @@ export class InputHandler {
      }
      handleCompositionStart() {
          this.tabExitArmed = false;
@@ -1891,7 +1895,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..14816adf722ebf1e99609b7e5797ed90
          s.opacity = this.touchPrimary ? "1" : "0";
          s.width = this.touchPrimary ? "var(--term-cell-width, 1ch)" : "1px";
          s.height = this.touchPrimary ? "var(--term-row-height)" : "1px";
-@@ -502,8 +853,8 @@ export class InputHandler {
+@@ -502,8 +857,8 @@ export class InputHandler {
          if (!bridge || !cellSize || !firstRow || !bridge.getCursor) {
              this.textarea.style.left = "0px";
              this.textarea.style.top = "0px";
@@ -1902,7 +1906,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..14816adf722ebf1e99609b7e5797ed90
                  this.textarea.style.height = `${cellSize?.rowHeight ?? 17}px`;
              }
              return;
-@@ -514,29 +865,178 @@ export class InputHandler {
+@@ -514,29 +869,178 @@ export class InputHandler {
          const cursor = bridge.getCursor();
          const col = Math.max(0, Math.min(cursor.col, bridge.getCols() - 1));
          const row = Math.max(0, Math.min(cursor.row, bridge.getRows() - 1));
@@ -2095,7 +2099,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..14816adf722ebf1e99609b7e5797ed90
          this.textarea.value = this.touchPrimary ? TOUCH_INPUT_PLACEHOLDER : "";
          if (this.touchPrimary)
              this.textarea.setSelectionRange(1, 1);
-@@ -556,23 +1056,93 @@ export class InputHandler {
+@@ -556,23 +1060,93 @@ export class InputHandler {
      }
      handleInput(event) {
          this.tabExitArmed = false;
@@ -2193,7 +2197,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..14816adf722ebf1e99609b7e5797ed90
                  this.sendTouchDelete();
              }
              return;
-@@ -582,10 +1152,14 @@ export class InputHandler {
+@@ -582,10 +1156,14 @@ export class InputHandler {
              return;
          // Some browsers emit the committed text again as an ordinary input
          // event immediately after compositionend, with varying inputType values.
@@ -2209,7 +2213,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..14816adf722ebf1e99609b7e5797ed90
          if (inputType === "insertFromPaste")
              this.sendPaste(value);
          else {
-@@ -821,7 +1395,7 @@ export class InputHandler {
+@@ -821,7 +1399,7 @@ export class InputHandler {
                  return other;
          }
          if (e.ctrlKey && !e.altKey && !e.metaKey) {
@@ -2218,16 +2222,18 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..14816adf722ebf1e99609b7e5797ed90
              if (control !== null)
                  return control;
              if (e.key === "Backspace")
-@@ -855,6 +1429,24 @@ export class InputHandler {
+@@ -855,6 +1433,26 @@ export class InputHandler {
          return null;
      }
  }
 +/**
 + * A Ctrl chord on a physical letter key, which the browser reports as an input method's key (keyCode 229, or
 + * `isComposing`) while a word composes: Chromium sends it before the input method's commit, WebKit after it.
++ * Not on Windows, where that key is named "Process": a chord the input method does not keep comes again after the
++ * commit as the ordinary key, and that one is sent (doriterm #748).
 + */
 +function isComposingCtrlChord(e) {
-+    return e.ctrlKey && !e.altKey && !e.metaKey && /^Key[A-Z]$/.test(e.code ?? "");
++    return e.ctrlKey && !e.altKey && !e.metaKey && e.key !== "Process" && /^Key[A-Z]$/.test(e.code ?? "");
 +}
 +/**
 + * The control byte of a Ctrl chord whose key is not an ASCII character, read from the physical letter key: an input

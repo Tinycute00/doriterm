@@ -9,7 +9,6 @@ import {
   isDirectForward,
   isDirectForwardRefused,
   isRemoteForward,
-  isHcInstallAnswer,
   isLocalHostEndpoint,
   isLocalHostStartFailed,
   isNoticeAnswer,
@@ -25,6 +24,7 @@ import {
   VERSION_ARG,
   type DorifaceBridge,
 } from "../shared/bridge.ts";
+import { installHc } from "./install-hc.ts";
 import { isUpdateChannel, isUpdateNotice, isUpdateStatus } from "../shared/update.ts";
 import { isPasteInviteAnswer, isPasteTextAnswer } from "../shared/paste-invite.ts";
 import { VaultChannel } from "../shared/vault.ts";
@@ -198,19 +198,7 @@ const bridge: DorifaceBridge = {
     const chosen: unknown = await ipcRenderer.invoke(Channel.chooseHc);
     return typeof chosen === "string" ? chosen : null;
   },
-  async installHc(onPhase) {
-    const phase = (_event: unknown, name: unknown): void => {
-      if (typeof name === "string") onPhase(name);
-    };
-    ipcRenderer.on(Channel.hcInstallPhase, phase);
-    try {
-      const answer: unknown = await ipcRenderer.invoke(Channel.installHc);
-      if (!isHcInstallAnswer(answer)) throw new Error("the main process returned no install answer");
-      return answer;
-    } finally {
-      ipcRenderer.removeListener(Channel.hcInstallPhase, phase);
-    }
-  },
+  installHc,
   onUpdateReady(listener) {
     const take = async (): Promise<void> => {
       const staged: unknown = await ipcRenderer.invoke(Channel.takeUpdate);

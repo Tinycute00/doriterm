@@ -2,10 +2,9 @@ import { allowedExternal } from "../config/external.ts";
 import { terminalLinkTarget } from "../config/terminal-link.ts";
 import { isHexColour } from "../config/window.ts";
 import { windowOpacity } from "../config/window-material.ts";
-import { HcInstallError, type HcInstalled } from "@doriface/host/hc-install";
+import type { HcInstalled } from "@doriface/host/hc-install";
 import { parseNoticeContext } from "@doriface/protocol";
 import {
-  Channel,
   type DesktopNotice,
   type DictationModel,
   type DictationReach,
@@ -29,6 +28,7 @@ import {
 import type { DictationHost, DictationOwner } from "./dictation.ts";
 import type { PasteInviteAnswer, PasteTextAnswer } from "../shared/paste-invite.ts";
 import { assertAppFrame } from "./app-frame.ts";
+import { installHcFor } from "./install-hc.ts";
 import { LocalHostStartError } from "./local-host.ts";
 import { MENU_ACTIONS } from "./menu.ts";
 import { pasteInvite, type PasteInviteDeps, pasteText } from "./paste-invite.ts";
@@ -291,13 +291,7 @@ export function ipcHandlers(deps: IpcDeps): IpcHandlers {
     },
     async installHc(event) {
       assertAppFrame(event, deps.origin);
-      try {
-        const installed = await deps.installHc((phase) => event.sender.send(Channel.hcInstallPhase, phase));
-        return { installed: { version: installed.version, path: installed.path } };
-      } catch (error) {
-        if (error instanceof HcInstallError) return { failed: { phase: error.phase, message: error.message } };
-        throw error;
-      }
+      return installHcFor(event.sender, deps.installHc);
     },
     async noticesSupported(event) {
       assertAppFrame(event, deps.origin);

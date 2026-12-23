@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+## v0.1.138 - 2026-12-23
+
+### Terminal
+
+- On Windows, Ctrl+C or another Ctrl+letter chord pressed in the middle of a Korean syllable reaches the program
+  once. It arrived twice. (#748)
+
+### Website
+
+- The README's download section links only to get.doriterm.com and says how to go on when a download stops in Safari. (#4732)
+- The README, the getting started guide and get.doriterm.com recommend the x64 installer on Windows on ARM: its app opens the
+  computer's own terminal there, which the ARM64 app cannot do yet. (#4744)
+
+### Desktop
+
+- On Windows, dictating in a language without an offline recognizer, such as Korean, now says plainly that it doesn't work
+  on this PC and that you can dictate in English. (#749)
+
 ## v0.1.137 - 2026-12-23
 
 ### Terminal

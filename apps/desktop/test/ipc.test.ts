@@ -222,6 +222,7 @@ describe("IPC sender gate", () => {
     expect(page.sent).toEqual([
       [Channel.hcInstallPhase, "download"],
       [Channel.hcInstallPhase, "verify"],
+      [Channel.hcInstallPhase, null],
     ]);
     const damaged = setup(undefined, undefined, null, async () => {
       throw new HcInstallError("verify", "the download is damaged (checksum mismatch)");

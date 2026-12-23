@@ -31,7 +31,10 @@ import { watchInteractions } from "./perf/interaction-watch.ts";
 import { watchPointerKind } from "./layout/pointer-kind.ts";
 import { startEdgeProbe } from "./pwa/edge-probe.ts";
 import { removeServiceWorkers } from "./pwa/remove-service-workers.ts";
-import { isNativeShell, paintAppBars } from "./native/shell.ts";
+import { KeyGate } from "./native/key-gate.tsx";
+import { isNativeShell, nativeKeyVault, paintAppBars } from "./native/shell.ts";
+import { deviceStore } from "./storage/idb.ts";
+import { keepKeysIn } from "./storage/key-vault.ts";
 import { captureNotice, listenForAppNotices, listenForDesktopNotices, listenForNotices } from "./push/notice-open.ts";
 import { followConnection } from "./push/push-settings.ts";
 import { runAction, setActionFallback, useKeymapDispatcher } from "./keys/dispatcher.ts";
@@ -77,6 +80,12 @@ const toWorkspace = (): void => {
   if (router.state.location.pathname !== "/") void router.navigate({ to: "/", replace: true });
 };
 const native = isNativeShell();
+// Set before anything loads a key: from here on the app's keys come from its own key store, or not at all (#707).
+const keyVault = nativeKeyVault();
+if (keyVault !== null) {
+  keepKeysIn(deviceStore, keyVault);
+  void keyVault.unlock();
+}
 if (!native && (location.protocol === "https:" || location.protocol === "http:")) {
   // A new worker waits until Reload to update (the sidebar's Settings dot says one does), so no page is swapped mid-use.
   const updateDeps = {
@@ -129,7 +138,8 @@ if (desktop !== null)
   connectionStore.restartsLocalHost({ start: () => desktop.startLocalHost(), failure: startFailure });
 // The workspace route waits for bootState, so it never chooses Join a mesh from a connection not loaded yet (#3022).
 if (desktop === null) {
-  void restoreMembership()
+  void (keyVault?.opened ?? Promise.resolve())
+    .then(restoreMembership)
     .then(() => {
       followRoster();
       followMeshHeads();
@@ -221,7 +231,9 @@ createRoot(container).render(
           <TerminalStyle />
           <Keys />
           <DesktopUpdateToasts />
-          <RouterProvider router={router} />
+          <KeyGate vault={keyVault}>
+            <RouterProvider router={router} />
+          </KeyGate>
           <ToastViewport />
         </ToastProvider>
       </TooltipProvider>

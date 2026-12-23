@@ -59,6 +59,9 @@ allow("update-check", "windows-2025", "update");
 allow("update-check", "windows-11-arm", "update");
 allow("update-check", "ubuntu-24.04", "update");
 allow("update-check", "ubuntu-24.04-arm", "update");
+allow("update-check", "windows-2025", "connect");
+allow("update-check", "windows-11-arm", "connect");
+allow("update-check", "ubuntu-24.04", "other-computer");
 // The public release needs Windows ARM hardware and a clean Ubuntu smoke test. Both Macs build on Apple silicon (#3846).
 allow("release", "windows-11-arm", "desktop smoke-windows");
 allow("release", "ubuntu-24.04", "smoke-linux");
