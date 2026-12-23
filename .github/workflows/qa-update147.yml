@@ -1,0 +1,52 @@
+name: QA update 0.1.146 to 0.1.147
+# Temporary, on this branch only: the published update on Macs that never had the newer version.
+on:
+  push:
+    branches: ["qa/v0.1.147-update"]
+permissions:
+  contents: read
+jobs:
+  update:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: arm64, runner: macos-15 }
+          - { arch: x64, runner: macos-15-intel }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    env: { OLD: "0.1.146", NEW: "0.1.147", ARCH: "${{ matrix.arch }}" }
+    steps:
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with: { bun-version: 1.5.0 }
+      - name: Only the old version, then update from inside the app
+        run: |
+          sw_vers -productVersion; uname -m; mkdir -p shots mnt; test ! -e /Applications/Doriterm.app; test ! -e "$HOME/Library/Application Support/doriface"; echo "RECORD $(date -u +%H:%M:%SZ) no Doriterm on this Mac"
+          B="https://github.com/sisyphuslabs/doriterm/releases/download/v$OLD"; F="Doriterm-$OLD-$ARCH.dmg"
+          curl -fsSLO "$B/$F"; curl -fsSL "$B/SHA256SUMS.txt" | grep " [ *]$F$" | shasum -a 256 --check
+          hdiutil attach -nobrowse -readonly -mountpoint "$PWD/mnt" "$F" >/dev/null; ditto mnt/Doriterm.app /Applications/Doriterm.app; hdiutil detach mnt >/dev/null
+          cat > update.ts <<'EOF'
+          import { chromium } from "playwright-core";
+          const run = async (...a: string[]) => { const p = Bun.spawn(a, { stdout: "pipe", stderr: "pipe" }); const o = (await new Response(p.stdout).text()) + (await new Response(p.stderr).text()); return { x: await p.exited, o: o.trim() }; };
+          const disk = async () => (await run("/usr/libexec/PlistBuddy", "-c", "Print :CFBundleShortVersionString", "/Applications/Doriterm.app/Contents/Info.plist")).o;
+          const at = (l: string) => console.log("RECORD " + new Date().toISOString().slice(11, 19) + "Z " + l);
+          const about = async (n: string) => { const r = await run("osascript", "-e", 'tell application "Doriterm" to activate', "-e", "delay 2", "-e", 'tell application "System Events" to tell process "Doriterm" to click menu item "About Doriterm" of menu 1 of menu bar item "Doriterm" of menu bar 1'); await Bun.sleep(2500); await run("screencapture", "-x", "shots/" + process.env.ARCH + "-" + n + ".png"); at("About window " + n + ": menu click exit " + r.x + " " + (r.x ? r.o : "")); };
+          at("installed version " + (await disk())); if ((await disk()) !== process.env.OLD) throw new Error("wrong start version");
+          const app = Bun.spawn(["/Applications/Doriterm.app/Contents/MacOS/Doriterm", "--remote-debugging-port=0"], { stderr: "pipe", stdout: Bun.file("app.log") });
+          let log = "", url = ""; const reader = app.stderr.getReader(); const until = Date.now() + 90_000;
+          while (url === "" && Date.now() < until) { const { value, done } = await reader.read(); if (done) break; log += new TextDecoder().decode(value); url = /DevTools listening on (ws:\S+)/.exec(log)?.[1] ?? ""; }
+          if (url === "") throw new Error("the app did not start: " + log); void (async () => { while (!(await reader.read()).done); })();
+          const browser = await chromium.connectOverCDP(url); const c = browser.contexts()[0]!; const page = c.pages()[0] ?? (await c.waitForEvent("page")); const shot = (n: string) => page.screenshot({ path: "shots/" + process.env.ARCH + "-" + n + ".png" });
+          await page.getByRole("button", { name: "Decline all" }).click({ timeout: 60_000 }); await page.getByRole("button", { name: "Use this computer" }).click(); await page.getByRole("button", { name: "New terminal" }).first().click({ timeout: 120_000 }); await Bun.sleep(3000);
+          at("running process " + app.pid + ", version " + (await disk())); await about("1-about-before");
+          await page.locator('[data-slot="update-banner"]').getByText("Doriterm " + process.env.NEW + " is ready").waitFor({ timeout: 300_000 }); at("the app says " + process.env.NEW + " is ready, installed version still " + (await disk())); await shot("2-update-ready");
+          await page.locator('[data-slot="update-banner"]').getByRole("button", { name: "Restart to update" }).click(); at("clicked Restart to update");
+          let v = ""; for (let i = 0; i < 120; i++) { v = await disk(); if (v === process.env.NEW) break; await Bun.sleep(500); } at("installed version " + v); await Bun.sleep(10_000);
+          const pid = (await run("pgrep", "-f", "/Applications/Doriterm.app/Contents/MacOS/Doriterm")).o.split("\n").filter((p) => p !== "" && Number(p) !== app.pid)[0]; at("old process ended: " + (app.exitCode !== null || app.signalCode !== null) + ", new process " + pid); await about("3-about-after");
+          console.log("APP LOG " + (await Bun.file("app.log").text()).split("\n").filter((l) => /updat|0\.1\.13/i.test(l)).slice(0, 30).join("\nAPP LOG "));
+          if (v !== process.env.NEW || pid === undefined) throw new Error("the update did not take"); console.log("UPDATE " + process.env.ARCH + " PASS"); process.exit(0);
+          EOF
+          bun add --no-save playwright-core@1.66.1; bun update.ts; codesign --verify --deep --strict /Applications/Doriterm.app; spctl -a -vv /Applications/Doriterm.app 2>&1 | grep "source=Notarized Developer ID"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: "update-${{ matrix.arch }}", path: shots, if-no-files-found: ignore, retention-days: 3 }
