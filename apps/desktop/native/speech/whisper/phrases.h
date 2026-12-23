@@ -26,19 +26,19 @@ class Phrases {
       }
       return std::nullopt;
     }
-    // A long phrase ends at a shorter pause: most of it is then recognized while the person still speaks.
-    if (quiet_ >= (probabilities_.size() >= kLong ? kShortPause : kPause))
-      return Take(probabilities_.size() - quiet_ + kPad, true);
-    if (probabilities_.size() < kLongest) return std::nullopt;
-    // Whisper hears 30 s at once: cut a longer phrase at its quietest moment of the last 5 s.
-    const auto quietest = std::min_element(probabilities_.end() - kCutRange, probabilities_.end() - 1);
-    return Take(static_cast<size_t>(quietest - probabilities_.begin()) + 1, false);
+    if (quiet_ < kPause) return std::nullopt;
+    return Take(Spoken());
   }
+
+  /** The phrase being spoken, as Add() would return it if the voice stays silent from now on. */
+  std::vector<float> SoFar() const { return {samples_.begin(), samples_.begin() + Offset(Spoken())}; }
+  /** Whether SoFar() already holds the silence kept after a phrase. */
+  bool Pausing() const { return Speaking() && quiet_ >= kPad; }
 
   /** What was being said when the audio ended. */
   std::optional<std::vector<float>> Finish() {
     if (!Speaking()) return std::nullopt;
-    return Take(probabilities_.size(), true);
+    return Take(Spoken());
   }
 
   /** Whether the last window belongs to a phrase that has not ended. */
@@ -50,20 +50,20 @@ class Phrases {
   static constexpr size_t kMinVoiced = 6;   // 192 ms
   static constexpr size_t kPad = 9;         // 288 ms kept on both sides
   static constexpr size_t kPause = 19;      // 608 ms
-  static constexpr size_t kShortPause = 10; // 320 ms
-  static constexpr size_t kLong = 94;       // 3 s
-  static constexpr size_t kLongest = 780;   // 25 s
-  static constexpr size_t kCutRange = 156;  // 5 s
+
+  static std::ptrdiff_t Offset(size_t windows) { return static_cast<std::ptrdiff_t>(windows * kWindow); }
+  /** The phrase's windows, with at most kPad of the silence after its last voice. */
+  size_t Spoken() const { return probabilities_.size() - quiet_ + std::min(quiet_, kPad); }
 
   void Drop(size_t windows) {
-    samples_.erase(samples_.begin(), samples_.begin() + static_cast<std::ptrdiff_t>(windows * kWindow));
+    samples_.erase(samples_.begin(), samples_.begin() + Offset(windows));
     probabilities_.erase(probabilities_.begin(), probabilities_.begin() + static_cast<std::ptrdiff_t>(windows));
   }
 
-  std::vector<float> Take(size_t windows, bool ended) {
-    std::vector<float> phrase(samples_.begin(), samples_.begin() + static_cast<std::ptrdiff_t>(windows * kWindow));
+  std::vector<float> Take(size_t windows) {
+    std::vector<float> phrase(samples_.begin(), samples_.begin() + Offset(windows));
     Drop(windows);
-    if (ended) voiced_ = quiet_ = 0;
+    voiced_ = quiet_ = 0;
     return phrase;
   }
 

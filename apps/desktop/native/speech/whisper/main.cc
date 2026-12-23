@@ -10,6 +10,7 @@
 // stderr: technical text and timings, never spoken words. No audio is saved.
 #include "audio-input.h"
 #include "decoder.h"
+#include "level.h"
 #include "phrases.h"
 #include "process.h"
 #include <ggml-backend.h>
@@ -17,6 +18,7 @@
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <iostream>
 #include <map>
 #include <memory>
@@ -97,15 +99,18 @@ static const char* Dictate(std::map<std::string, std::string>& options) {
                   [&transcript](const std::string& words) { transcript.Add(words); });
 
   Phrases phrases;
+  Level level;
   const auto started = Clock::now();
   auto spoken = started;
-  bool heard = false;
-  std::vector<float> chunk;
+  bool heard = false, paused = false;
+  std::vector<float> chunk, raised;
   while (true) {
     if (command.load() == Command::kAbort) return "aborted";
     if (decoder.Failed()) return "service";
     if (!input->Read(chunk)) return "audio-capture";
-    if (!whisper_vad_detect_speech_no_reset(detector.get(), chunk.data(), static_cast<int>(chunk.size())))
+    raised = chunk;
+    level.Raise(raised);
+    if (!whisper_vad_detect_speech_no_reset(detector.get(), raised.data(), static_cast<int>(raised.size())))
       return "service";
     const auto now = Clock::now();
     const float* probabilities = whisper_vad_probs(detector.get());
@@ -113,6 +118,10 @@ static const char* Dictate(std::map<std::string, std::string>& options) {
       auto phrase = phrases.Add(chunk.data() + i * kWindow, probabilities[i]);
       if (phrases.Voice()) spoken = now;
       if (phrase) decoder.Add({std::move(*phrase), spoken});
+      if (phrases.Pausing() == paused) continue;
+      paused = !paused;
+      if (paused) decoder.Pause(phrases.SoFar());
+      else if (!phrase) decoder.Resume();
     }
     if (!heard && phrases.Speaking()) {
       heard = true;
@@ -143,9 +152,12 @@ int main(int argc, char** argv) {
   const std::vector<std::string> arguments = ProgramArguments(argc, argv);
   for (size_t i = 0; i + 1 < arguments.size(); i += 2) options[arguments[i]] = arguments[i + 1];
   const auto log = [](ggml_log_level level, const char* text, void*) {
-    if (level == GGML_LOG_LEVEL_WARN || level == GGML_LOG_LEVEL_ERROR) std::fputs(text, stderr);
+    // Which CPU backend was picked explains a slow PC.
+    const bool backend = std::strstr(text, "loaded CPU backend") != nullptr;
+    if (backend || level == GGML_LOG_LEVEL_WARN || level == GGML_LOG_LEVEL_ERROR) std::fputs(text, stderr);
   };
   whisper_log_set(log, nullptr);
+  RaisePriority();
   std::thread(ReadCommands).detach();
   if (const char* error = Dictate(options)) Emit("\"error\",\"code\":\"" + std::string(error) + "\"");
   std::fprintf(stderr, "timing peak_mb=%zu\n", PeakMemoryMb());
