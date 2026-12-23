@@ -73,7 +73,7 @@ for (const [kind, setup, checked] of [
       await removeFolder(cache);
       install(setup);
       if (app.version() !== OLD) throw new Error(`MISSED: ${app.version()} is installed`);
-      const { page } = await openOffering(app.exe(), feed);
+      const { page, lines } = await openOffering(app.exe(), feed);
       const pending = join(cache, "pending");
       const file = readdirSync(pending).find((name) => name.endsWith(".exe"));
       if (file === undefined) throw new Error("MISSED: no downloaded installer");
@@ -87,7 +87,7 @@ for (const [kind, setup, checked] of [
         await shoot(page, shot);
         desktop(`${shot}-desktop`);
         const runs = app.mainPids().join() === before.join();
-        const seen = `said: ${said ?? "nothing"} | the app ${runs ? "keeps running" : "has closed"} | ${app.version()} is installed`;
+        const seen = `said: ${said ?? "nothing"} | the app ${runs ? "keeps running" : "has closed"} | ${app.version()} is installed | the app printed: ${lines(/Cannot run installer|update: |update install: /).join(" / ") || "nothing"}`;
         if (!checked)
           return {
             seen,
