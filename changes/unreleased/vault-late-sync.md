@@ -1,3 +1,0 @@
-### Settings
-
-- The voice input key's status no longer goes back to an older state when the connection drops or you switch machines while it is being read. (#4969)
