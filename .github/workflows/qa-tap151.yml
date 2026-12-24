@@ -1,0 +1,47 @@
+name: QA tap
+on:
+  push:
+    branches: ["qa/v0.1.151-tap"]
+permissions:
+  contents: read
+env:
+  V: "0.1.151"
+  HEAD: "726f6b991590e5cb5346e235bfec82bd600f326d"
+  FORK: https://github.com/doribot-ai/homebrew-tap
+  HOMEBREW_NO_AUTO_UPDATE: "1"
+  HOMEBREW_NO_INSTALL_CLEANUP: "1"
+  HOMEBREW_GITHUB_API_TOKEN: ${{ github.token }}
+defaults: { run: { shell: bash } }
+jobs:
+  tap:
+    name: "Homebrew from the pull request (${{ matrix.runner }})"
+    strategy: { fail-fast: false, matrix: { runner: [macos-15, macos-15-intel] } }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - name: The pull request's commit as the tap
+        run: |
+          brew --version
+          brew tap code-yeongyu/tap "$FORK"; T=$(brew --repository code-yeongyu/tap)
+          git -C "$T" fetch -q origin "$HEAD"; git -C "$T" checkout -q "$HEAD"
+          test "$(git -C "$T" rev-parse HEAD)" = "$HEAD"; cat "$T/Casks/doriterm.rb"
+      - name: Version and checksums are the release's
+        run: |
+          C="$(brew --repository code-yeongyu/tap)/Casks/doriterm.rb"; grep -q "version \"$V\"" "$C"
+          curl --retry 8 --retry-max-time 300 --retry-all-errors -fsSL "https://github.com/sisyphuslabs/doriterm/releases/download/v$V/SHA256SUMS.txt" -o sums.txt
+          for a in arm64 x64; do s=$(grep " [ *]Doriterm-$V-$a.dmg$" sums.txt | cut -d ' ' -f 1); test ${#s} = 64; grep -q "$s" "$C"; echo "TAP sum $a ok"; done
+          test "$(grep -oE '"[0-9a-f]{64}"' "$C" | wc -l | tr -d ' ')" = 2; echo "TAP sums PASS, two in the cask"
+      - name: Install, version, notarization, start
+        run: |
+          test ! -e /Applications/Doriterm.app; brew install --cask code-yeongyu/tap/doriterm 2>&1 | tee install.txt
+          grep -qF "If Doriterm is open, quit and reopen it to start the new version." install.txt; echo "TAP hint shown"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' /Applications/Doriterm.app/Contents/Info.plist)" = "$V"
+          spctl -a -vv /Applications/Doriterm.app 2>&1 | grep "source=Notarized Developer ID"
+          xattr -dr com.apple.quarantine /Applications/Doriterm.app; open /Applications/Doriterm.app; sleep 12; pgrep -f /Applications/Doriterm.app/Contents/MacOS/Doriterm >/dev/null
+          echo "TAP install PASS $V $(uname -m), app runs"
+      - name: brew style
+        if: always()
+        run: brew style --cask code-yeongyu/tap/doriterm && echo "TAP style PASS"
+      - name: brew audit
+        if: always()
+        run: brew audit --cask --online code-yeongyu/tap/doriterm && echo "TAP audit PASS"
