@@ -1,0 +1,69 @@
+name: QA natural loss
+on:
+  push:
+    branches: ["qa/v0.1.151-natural"]
+permissions:
+  contents: read
+jobs:
+  trial:
+    name: "${{ matrix.m.n }}, ${{ matrix.v }}"
+    strategy:
+      fail-fast: false
+      matrix:
+        v: ["0.1.151"]
+        m:
+          - { n: "x64 Windows A", r: windows-2025, rounds: 45, from: 0 }
+          - { n: "x64 Windows B", r: windows-2025, rounds: 45, from: 3 }
+          - { n: "x64 app on ARM A", r: windows-11-arm, rounds: 10, from: 0 }
+          - { n: "x64 app on ARM B", r: windows-11-arm, rounds: 10, from: 3 }
+    runs-on: ${{ matrix.m.r }}
+    timeout-minutes: 45
+    defaults: { run: { shell: bash, working-directory: apps/desktop } }
+    env:
+      KIND: nsis
+      OLD: "0.1.149"
+      NEW: ${{ matrix.v }}
+      RESTARTS: "2"
+      RELEASES: https://github.com/sisyphuslabs/doriterm/releases/download
+      MSYS2_ARG_CONV_EXCL: "*"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with: { bun-version: 1.5.0, no-cache: true }
+      - run: bun install --frozen-lockfile
+        working-directory: .
+      - name: Install the release
+        run: |
+          mkdir "$RUNNER_TEMP/app" && cd "$RUNNER_TEMP/app"; s="Doriterm-$NEW-x64-setup.exe"
+          curl --retry 5 --retry-all-errors -fsSLO "$RELEASES/v$NEW/$s"; curl --retry 5 --retry-all-errors -fsSL "$RELEASES/v$NEW/SHA256SUMS.txt" | grep " [ *]$s$" | sha256sum --check
+          "./$s" /S
+          for _ in $(seq 1 300); do app=$(find "$LOCALAPPDATA/Programs" -maxdepth 3 -name Doriterm.exe 2>/dev/null | head -1); [ -n "$app" ] && break; sleep 2; done
+          test -n "$app"; sleep 8; echo "APP=$(cygpath -w "$app")" >> "$GITHUB_ENV"
+      - name: First installs, killed at varied moments
+        run: |
+          set +e
+          cat > patch.ts <<'EOF'
+          const put = async (f: string, a: string, b: string) => { const t = await Bun.file(f).text(); if (t.split(a).length !== 2) throw new Error("patch " + f); await Bun.write(f, t.replace(a, () => b)); };
+          await put("scripts/perf/launch-timing.ts", "      if (log.length < 400) log.push(", "      appendFileSync(process.env[\"APPLOG\"] ?? \"app.log\", new Date().toISOString().slice(11, 23) + \" \" + line + \"\\n\");\n      if (log.length < 400) log.push(");
+          await put("scripts/perf/launch-timing.ts", "import { createInterface } from \"node:readline\";", "import { createInterface } from \"node:readline\";\nimport { appendFileSync } from \"node:fs\";");
+          await put("scripts/update-check/check.ts", "  for (const pid of app.mainPids()) process.kill(pid);", "  if (start > 1) await sleep(Number(process.env[\"KILL_DELAY\"] ?? \"0\"));\n  for (const pid of app.mainPids()) process.kill(pid);");
+          EOF
+          bun patch.ts || exit 1
+          D=(0 100 300 700 1500 3000); red=0; began=$SECONDS
+          for i in $(seq 1 "${{ matrix.m.rounds }}"); do
+            [ $((SECONDS - began)) -gt 1500 ] && { echo "TIME UP before round $i"; break; }
+            for p in Doriterm.exe doriface-host.exe herdr-core.exe hc.exe; do taskkill /F /T /IM "$p" > /dev/null 2>&1; done; sleep 1
+            rm -rf "$USERPROFILE/.local/state/doriface-host"; for b in "$APPDATA" "$LOCALAPPDATA"; do find "$b" -maxdepth 1 -type d -iname '*dori*' -exec rm -rf {} + 2>/dev/null; done
+            export KILL_DELAY="${D[$(( (i + ${{ matrix.m.from }}) % 6 ))]}" APPLOG="$PWD/app-$i.log"
+            bun scripts/update-check/natural.ts "$APP" > "out-$i.txt" 2>&1; code=$?
+            echo "ROUND $i delay $KILL_DELAY exit $code $(grep -o 'KILLED.*\|NATURAL.*\|NO JOIN' "out-$i.txt" | tr '\n' ' ' | cut -c1-330)"
+            if [ "$code" != 0 ]; then
+              red=$((red + 1)); cat "out-$i.txt" | cut -c1-300
+              echo "##F state"; find "$USERPROFILE/.local/state/doriface-host" -maxdepth 2 -type f -printf '%TH:%TM:%.5TS %s %P\n' 2>/dev/null | sort
+              echo "##P processes"; tasklist | grep -i 'dori\|herdr\|^hc' | cut -c1-60
+              echo "##L app and host output"; sed -E 's/[A-Za-z0-9_+=-]{20,}/<long>/g' "$APPLOG" | grep -v 'ERROR:\|gpu\|VERBOSE' | cut -c1-260 | tail -130
+              [ "$red" -ge 6 ] && break
+            fi
+          done
+          echo "TOTAL rounds red: $red"; [ "$red" = 0 ]
