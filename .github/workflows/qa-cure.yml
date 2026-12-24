@@ -1,0 +1,30 @@
+name: QA cure on macOS
+on:
+  push:
+    branches: ["qa/cure-mac-6a0157b5b"]
+permissions:
+  contents: read
+env: { VERSION: "0.1.199", CSC_IDENTITY_AUTO_DISCOVERY: "false" }
+jobs:
+  mac:
+    name: "macOS arm64"
+    runs-on: blacksmith-6vcpu-macos-26
+    timeout-minutes: 35
+    defaults: { run: { shell: bash, working-directory: apps/desktop } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with: { bun-version: 1.5.0, no-cache: true }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      - run: bun install --frozen-lockfile
+        working-directory: .
+      - run: |
+          if ! xcodebuild -version | grep -q '^Xcode 27\.'; then x=$(find /Applications -maxdepth 1 -name 'Xcode_27*.app' | sort -V | tail -1); test -n "$x"; echo "DEVELOPER_DIR=$x/Contents/Developer" >> "$GITHUB_ENV"; fi
+      - run: |
+          export DORIFACE_BUILD_VERSION=$VERSION
+          bun run build:web && bun run build && bun run build:host mac-arm64
+          bun x electron-builder --mac dir --arm64 --publish never "-c.extraMetadata.version=$VERSION" -c.mac.identity=null
+          A=$(find dist/release -maxdepth 2 -name Doriterm.app | head -1); codesign --force --deep --sign - "$A"; ditto "$A" /Applications/Doriterm.app
+      - run: bun scripts/update-check/mac-ends.ts
