@@ -1,0 +1,43 @@
+name: QA arm restart
+on:
+  push:
+    branches: ["qa/v0.1.151-arm-restart"]
+permissions:
+  contents: read
+jobs:
+  trial:
+    name: "x64 app on ARM, ${{ matrix.v }} machine ${{ matrix.n }}"
+    strategy: { fail-fast: false, matrix: { v: ["0.1.150", "0.1.151"], n: [1, 2, 3, 4, 5, 6] } }
+    runs-on: windows-11-arm
+    timeout-minutes: 40
+    defaults: { run: { shell: bash, working-directory: apps/desktop } }
+    env:
+      KIND: nsis
+      OLD: "0.1.149"
+      NEW: ${{ matrix.v }}
+      RESTARTS: "4"
+      RELEASES: https://github.com/sisyphuslabs/doriterm/releases/download
+      MSYS2_ARG_CONV_EXCL: "*"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with: { bun-version: 1.5.0, no-cache: true }
+      - run: bun install --frozen-lockfile
+        working-directory: .
+      - name: Install the release
+        run: |
+          mkdir "$RUNNER_TEMP/app" && cd "$RUNNER_TEMP/app"; s="Doriterm-$NEW-x64-setup.exe"
+          curl --retry 5 --retry-all-errors -fsSLO "$RELEASES/v$NEW/$s"; curl --retry 5 --retry-all-errors -fsSL "$RELEASES/v$NEW/SHA256SUMS.txt" | grep " [ *]$s$" | sha256sum --check
+          "./$s" /S
+          for _ in $(seq 1 300); do app=$(find "$LOCALAPPDATA/Programs" -maxdepth 3 -name Doriterm.exe 2>/dev/null | head -1); [ -n "$app" ] && break; sleep 2; done
+          test -n "$app"; sleep 8; echo "APP=$(cygpath -w "$app")" >> "$GITHUB_ENV"
+      - name: Four starts of a new user
+        run: bun scripts/update-check/check.ts "$APP"
+      - name: What is there afterwards
+        if: always()
+        run: |
+          echo "##P processes"; powershell.exe -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { \$_.Name -match 'dori|herdr|^hc' } | ForEach-Object { '{0} parent {1} {2} {3}' -f \$_.ProcessId, \$_.ParentProcessId, \$_.CreationDate.ToString('HH:mm:ss'), \$_.Name }" || true
+          echo "##F files"; for d in "$APPDATA" "$LOCALAPPDATA" "$USERPROFILE" "$USERPROFILE/.local/state" "$USERPROFILE/.config"; do find "$d" -maxdepth 1 \( -iname '*dori*' -o -iname '*herdr*' -o -iname 'hc' \) 2>/dev/null; done | sort -u > dirs.txt; cat dirs.txt
+          while read -r d; do find "$d" -maxdepth 4 -type f -not -path '*Cache*' -not -path '*/Programs/*' -printf '%TH:%TM:%.2TS %s %p\n' 2>/dev/null | sort | tail -60; done < dirs.txt
+          echo "##L logs"; while read -r d; do find "$d" -maxdepth 5 -type f -name '*.log' -not -path '*leveldb*' -not -path '*IndexedDB*' -not -path '*Cache*' 2>/dev/null; done < dirs.txt | sort -u | while read -r f; do echo "== $f"; tail -60 "$f" | sed -E 's/[A-Za-z0-9_-]{32,}/<long>/g' | cut -c1-300; done
