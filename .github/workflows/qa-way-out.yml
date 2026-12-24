@@ -1,0 +1,40 @@
+name: QA way out
+on:
+  push:
+    branches: ["qa/v0.1.151-way-out"]
+permissions:
+  contents: read
+jobs:
+  trial:
+    name: "x64 app on ARM, ${{ matrix.v }} machine ${{ matrix.n }}"
+    strategy: { fail-fast: false, matrix: { v: ["0.1.151"], n: [windows-2025, windows-11-arm] } }
+    runs-on: ${{ matrix.n }}
+    timeout-minutes: 40
+    defaults: { run: { shell: bash, working-directory: apps/desktop } }
+    env:
+      KIND: nsis
+      OLD: "0.1.149"
+      NEW: ${{ matrix.v }}
+      RESTARTS: "4"
+      RELEASES: https://github.com/sisyphuslabs/doriterm/releases/download
+      MSYS2_ARG_CONV_EXCL: "*"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with: { bun-version: 1.5.0, no-cache: true }
+      - run: bun install --frozen-lockfile
+        working-directory: .
+      - name: Install the release
+        run: |
+          mkdir "$RUNNER_TEMP/app" && cd "$RUNNER_TEMP/app"; s="Doriterm-$NEW-x64-setup.exe"
+          curl --retry 5 --retry-all-errors -fsSLO "$RELEASES/v$NEW/$s"; curl --retry 5 --retry-all-errors -fsSL "$RELEASES/v$NEW/SHA256SUMS.txt" | grep " [ *]$s$" | sha256sum --check
+          "./$s" /S
+          for _ in $(seq 1 300); do app=$(find "$LOCALAPPDATA/Programs" -maxdepth 3 -name Doriterm.exe 2>/dev/null | head -1); [ -n "$app" ] && break; sleep 2; done
+          test -n "$app"; sleep 8; echo "APP=$(cygpath -w "$app")" >> "$GITHUB_ENV"
+      - name: The stuck state and the way out
+        run: |
+          H=$(find "$LOCALAPPDATA/Programs" -name doriface-host.exe | head -1); echo "host $H"; test -n "$H"
+          bun scripts/update-check/way-out.ts "$APP" "$(cygpath -w "$H")" "$LOCALAPPDATA\\Programs\\herdr-core\\herdr-core.exe"
+      - if: always()
+        run: ls "$LOCALAPPDATA/Programs/herdr-core" || true
