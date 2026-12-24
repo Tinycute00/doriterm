@@ -40,6 +40,8 @@ async function one(): Promise<void> {
     "127.0.0.1:0",
     "--session",
     name,
+    "--hc",
+    hc,
     "--token",
     token,
     "--state-dir",
@@ -145,4 +147,5 @@ if (summary !== undefined)
       .text()
       .catch(() => "")}${line}\n\n`,
   );
-process.exit(0);
+// A row that counted no host says nothing, so it must not look green.
+process.exit(ended + stayed === 0 ? 1 : 0);

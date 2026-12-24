@@ -48,7 +48,8 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/core" && cd "$RUNNER_TEMP/core"
           curl -fsSL "https://get.doriterm.com/core/0.1.22/$CORE" -o "$CORE"
-          test "$(shasum -a 256 "$CORE" | cut -c1-64)" = "$SHA"
+          sum() { if command -v sha256sum > /dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -c1-64; }
+          test "$(sum "$CORE")" = "$SHA"
           if [ "$RUNNER_OS" = Windows ]; then
             powershell.exe -NoProfile -Command "Expand-Archive -Path '$CORE' -DestinationPath ."
             echo "HC_BIN=$(cygpath -w "$PWD/herdr-core.exe")" >> "$GITHUB_ENV"
@@ -64,7 +65,8 @@ jobs:
           SHA: ${{ matrix.released_sha }}
         run: |
           curl -fsSL "https://github.com/sisyphuslabs/doriterm/releases/download/v0.1.149/$FILE" -o "$RUNNER_TEMP/host"
-          test "$(shasum -a 256 "$RUNNER_TEMP/host" | cut -c1-64)" = "$SHA"
+          sum() { if command -v sha256sum > /dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -c1-64; }
+          test "$(sum "$RUNNER_TEMP/host")" = "$SHA"
           chmod +x "$RUNNER_TEMP/host"
           bun apps/desktop/scripts/update-check/proof-dying-core.ts "v0.1.149 as released" 16 200 "$RUNNER_TEMP/host"
       - name: v0.1.149 from source
@@ -76,4 +78,5 @@ jobs:
           bun apps/desktop/scripts/update-check/proof-dying-core.ts "v0.1.149 from source" 16 200 \
             bun "$(cygpath -w "$(cd ../before && pwd)/apps/host/src/cli.ts")"
       - name: The cure, from source
+        if: ${{ !cancelled() }}
         run: bun apps/desktop/scripts/update-check/proof-dying-core.ts "with the cure" 16 330 bun apps/host/src/cli.ts
