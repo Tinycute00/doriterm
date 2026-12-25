@@ -1,8 +1,9 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, jest, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { DspSession, type DspHost } from "./session.ts";
 
 const decoder = new TextDecoder();
+const PROMPT = new TextEncoder().encode("\x1b]133;A\x07$ ");
 const apc = (verb: string, body: unknown): Uint8Array =>
   new TextEncoder().encode(`\x1b_dsp;${verb};${JSON.stringify(body)}\x1b\\`);
 
@@ -24,6 +25,8 @@ function peer(line: () => number | null = () => 10) {
 const open = (id: string, extra: object = {}) =>
   apc("o", { id, mode: "inline", title: "omo", role: "omo.session", ...extra });
 const frame = (sf: string, s: number, ops: unknown[]) => apc("f", { sf, s, ops });
+
+afterEach(() => jest.useRealTimers());
 
 describe("DspSession", () => {
   test("answers hello with the kinds it draws and the pane's size", () => {
@@ -81,14 +84,34 @@ describe("DspSession", () => {
     expect(sent).toEqual([]);
   });
 
-  test("a surface closes with x and at the shell's next prompt", () => {
+  test("a surface closes with x, and at a prompt once its program stays quiet", () => {
+    jest.useFakeTimers();
     const { session } = peer();
     session.read(open("a"));
     session.read(apc("x", { id: "a", keep: true }));
     expect(session.getSnapshot().surface).toBeNull();
     session.read(open("b"));
-    session.read(new TextEncoder().encode("\x1b]133;A\x07$ "));
+    session.read(PROMPT);
+    jest.advanceTimersByTime(5000);
     expect(session.getSnapshot().surface).toBeNull();
+  });
+
+  test("a prompt mark omo puts around its own message leaves the surface drawn", () => {
+    jest.useFakeTimers();
+    const { session, sent } = peer();
+    session.read(open("omo"));
+    const drawn: boolean[] = [];
+    session.subscribe(() => drawn.push(session.getSnapshot().surface !== null));
+    for (let turn = 0; turn < 4; turn += 1) {
+      session.read(PROMPT);
+      jest.advanceTimersByTime(1500);
+      session.read(apc("o", { id: "omo", adopt: true }));
+      session.read(frame("omo", turn, []));
+    }
+    jest.advanceTimersByTime(60_000);
+    expect(drawn).not.toContain(false);
+    expect(session.getSnapshot().surface?.id).toBe("omo");
+    expect(sent.map(({ body }) => body["ev"])).toEqual(["ack", "ack", "ack", "ack"]);
   });
 
   test("a screen surface is shown over the inline one until it closes", () => {

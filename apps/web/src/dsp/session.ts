@@ -54,6 +54,8 @@ interface OpenSurface {
 
 const MODES: ReadonlySet<string> = new Set<SurfaceMode>(["inline", "screen", "flow"]);
 const SHELL_PROMPT = Uint8Array.of(0x1b, 0x5d, 0x31, 0x33, 0x33, 0x3b, 0x41);
+/** Three of omo's beacons (one every 1.5 s) and some slack: a program quiet for this long after a prompt mark is gone. */
+const PROGRAM_GONE_MS = 5000;
 const MAX_BLOB_BYTES = 16 * 1024 * 1024;
 const MAX_BLOBS_BYTES = 128 * 1024 * 1024;
 const NO_BLOBS: ReadonlyMap<string, DspBlob> = new Map();
@@ -109,6 +111,7 @@ export class DspSession {
   #view: DspView = NO_SURFACE;
   #changed = false;
   #blobs: ReadonlyMap<string, DspBlob> = NO_BLOBS;
+  #promptSeen: ReturnType<typeof setTimeout> | null = null;
 
   constructor(host: DspHost, kinds: readonly string[]) {
     this.#host = host;
@@ -124,9 +127,28 @@ export class DspSession {
 
   /** Reads the pane's output as it arrives; the bytes themselves still go on to the terminal. */
   read(bytes: Uint8Array): void {
-    for (const message of this.#reader.read(bytes)) this.#handle(message);
-    if (this.#surfaces.size > 0 && containsPrompt(bytes)) this.#discard();
+    const messages = this.#reader.read(bytes);
+    if (messages.length > 0) this.#forgetPrompt();
+    for (const message of messages) this.#handle(message);
+    if (this.#surfaces.size > 0 && containsPrompt(bytes)) this.#awaitProgram();
     this.#publish();
+  }
+
+  /**
+   * A prompt mark is a shell's after a program that died without closing its surface, or the program's own: omo marks
+   * each of its messages with one. Only a program that still runs speaks again, so the surface goes when none does.
+   */
+  #awaitProgram(): void {
+    this.#promptSeen ??= setTimeout(() => {
+      this.#promptSeen = null;
+      this.#discard();
+      this.#publish();
+    }, PROGRAM_GONE_MS);
+  }
+
+  #forgetPrompt(): void {
+    if (this.#promptSeen !== null) clearTimeout(this.#promptSeen);
+    this.#promptSeen = null;
   }
 
   event(sf: string, body: Record<string, unknown>): void {
@@ -156,6 +178,7 @@ export class DspSession {
   }
 
   reset(): void {
+    this.#forgetPrompt();
     this.#reader.reset();
     this.#placed.reset();
     this.#discard();
