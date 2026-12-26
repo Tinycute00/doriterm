@@ -3,7 +3,8 @@ import { createHash } from "node:crypto";
 import { DspSession, type DspHost } from "./session.ts";
 
 const decoder = new TextDecoder();
-const PROMPT = new TextEncoder().encode("\x1b]133;A\x07$ ");
+const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
+const PROMPT = encode("\x1b]133;A\x07$ ");
 const apc = (verb: string, body: unknown): Uint8Array =>
   new TextEncoder().encode(`\x1b_dsp;${verb};${JSON.stringify(body)}\x1b\\`);
 
@@ -84,34 +85,62 @@ describe("DspSession", () => {
     expect(sent).toEqual([]);
   });
 
-  test("a surface closes with x, and at a prompt once its program stays quiet", () => {
-    jest.useFakeTimers();
+  test("a surface closes with x and at the shell's next prompt", () => {
     const { session } = peer();
     session.read(open("a"));
     session.read(apc("x", { id: "a", keep: true }));
     expect(session.getSnapshot().surface).toBeNull();
     session.read(open("b"));
     session.read(PROMPT);
-    jest.advanceTimersByTime(5000);
     expect(session.getSnapshot().surface).toBeNull();
   });
 
-  test("a prompt mark omo puts around its own message leaves the surface drawn", () => {
+  test.each([
+    ["at its prompt", "\x1b]133;D;137\x1b\\\x1b]133;A\x1b\\$ \x1b]133;B\x1b\\"],
+    ["with a command typed ahead", "\x1b]133;A\x07$ \x1b]133;B\x07ls\r\n\x1b]133;C\x07"],
+  ])("a key pressed after the program died sends the shell nothing, %s", (_, prompt) => {
+    const { session, sent } = peer();
+    session.read(open("omo"));
+    session.read(encode(prompt));
+    session.event("omo", { ev: "key", key: "l" });
+    expect(session.getSnapshot().surface).toBeNull();
+    expect(sent).toEqual([]);
+  });
+
+  test.each([
+    ["a whole message", "\x1b]133;A\x07one\r\n\x1b]133;B\x07\x1b]133;C\x07two"],
+    ["a message's first row alone", "\x1b]133;A\x07one"],
+  ])("omo's own prompt mark around %s leaves the surface drawn and its keys flowing", (_, message) => {
+    const output = encode(`\x1b[?2026h\x1b[?7l${message}\x1b[?7h\x1b[?2026l`);
+    for (let cut = 0; cut <= output.length; cut += 1) {
+      const { session, sent } = peer();
+      session.read(open("omo"));
+      const drawn: boolean[] = [];
+      session.subscribe(() => drawn.push(session.getSnapshot().surface !== null));
+      session.read(output.slice(0, cut));
+      session.event("omo", { ev: "key", key: "a" });
+      session.read(output.slice(cut));
+      session.event("omo", { ev: "key", key: "b" });
+      expect(drawn).not.toContain(false);
+      expect(session.getSnapshot().surface?.id).toBe("omo");
+      expect(sent.map(({ body }) => body["key"])).toEqual(["a", "b"]);
+    }
+  });
+
+  test("a program killed in the middle of a frame leaves no surface, and its keys never reach the shell", () => {
     jest.useFakeTimers();
     const { session, sent } = peer();
     session.read(open("omo"));
-    const drawn: boolean[] = [];
-    session.subscribe(() => drawn.push(session.getSnapshot().surface !== null));
-    for (let turn = 0; turn < 4; turn += 1) {
-      session.read(PROMPT);
-      jest.advanceTimersByTime(1500);
-      session.read(apc("o", { id: "omo", adopt: true }));
-      session.read(frame("omo", turn, []));
-    }
-    jest.advanceTimersByTime(60_000);
-    expect(drawn).not.toContain(false);
-    expect(session.getSnapshot().surface?.id).toBe("omo");
-    expect(sent.map(({ body }) => body["ev"])).toEqual(["ack", "ack", "ack", "ack"]);
+    session.read(encode("\x1b[?2026h\x1b[?7lhalf a fr"));
+    session.read(PROMPT);
+    session.event("omo", { ev: "key", key: "l" });
+    jest.advanceTimersByTime(1000);
+    session.event("omo", { ev: "key", key: "s" });
+    expect(session.getSnapshot().surface).toBeNull();
+    expect(sent).toEqual([]);
+    session.read(open("next"));
+    session.read(PROMPT);
+    expect(session.getSnapshot().surface).toBeNull();
   });
 
   test("a screen surface is shown over the inline one until it closes", () => {

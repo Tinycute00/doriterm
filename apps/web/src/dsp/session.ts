@@ -1,4 +1,5 @@
 import { DspDocument, type DspNode } from "./document.ts";
+import { PromptMarks } from "./prompt.ts";
 import { encodeMessage, DspReader, type DspMessage } from "./reader.ts";
 
 export type SurfaceMode = "inline" | "screen" | "flow";
@@ -53,9 +54,8 @@ interface OpenSurface {
 }
 
 const MODES: ReadonlySet<string> = new Set<SurfaceMode>(["inline", "screen", "flow"]);
-const SHELL_PROMPT = Uint8Array.of(0x1b, 0x5d, 0x31, 0x33, 0x33, 0x3b, 0x41);
-/** Three of omo's beacons (one every 1.5 s) and some slack: a program quiet for this long after a prompt mark is gone. */
-const PROGRAM_GONE_MS = 5000;
+/** A program writes a whole frame at once, so one still open this long after a prompt mark in it lost its program. */
+const FRAME_LOST_MS = 1000;
 const MAX_BLOB_BYTES = 16 * 1024 * 1024;
 const MAX_BLOBS_BYTES = 128 * 1024 * 1024;
 const NO_BLOBS: ReadonlyMap<string, DspBlob> = new Map();
@@ -76,13 +76,6 @@ function decodeBase64(text: string): Uint8Array | null {
 async function sha256Hex(bytes: Uint8Array): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", bytes as Uint8Array<ArrayBuffer>);
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
-}
-
-function containsPrompt(bytes: Uint8Array): boolean {
-  for (let at = bytes.indexOf(0x1b); at >= 0; at = bytes.indexOf(0x1b, at + 1)) {
-    if (SHELL_PROMPT.every((byte, offset) => bytes[at + offset] === byte)) return true;
-  }
-  return false;
 }
 
 function parse(body: string): Record<string, unknown> | null {
@@ -106,12 +99,14 @@ export class DspSession {
   readonly #kinds: readonly string[];
   readonly #reader = new DspReader();
   readonly #placed = new DspReader();
+  readonly #prompts = new PromptMarks();
   readonly #surfaces = new Map<string, OpenSurface>();
   readonly #listeners = new Set<() => void>();
   #view: DspView = NO_SURFACE;
   #changed = false;
   #blobs: ReadonlyMap<string, DspBlob> = NO_BLOBS;
-  #promptSeen: ReturnType<typeof setTimeout> | null = null;
+  #undecided: ReturnType<typeof setTimeout> | null = null;
+  readonly #heldEvents: Record<string, unknown>[] = [];
 
   constructor(host: DspHost, kinds: readonly string[]) {
     this.#host = host;
@@ -127,33 +122,37 @@ export class DspSession {
 
   /** Reads the pane's output as it arrives; the bytes themselves still go on to the terminal. */
   read(bytes: Uint8Array): void {
-    const messages = this.#reader.read(bytes);
-    if (messages.length > 0) this.#forgetPrompt();
-    for (const message of messages) this.#handle(message);
-    if (this.#surfaces.size > 0 && containsPrompt(bytes)) this.#awaitProgram();
+    for (const message of this.#reader.read(bytes)) this.#handle(message);
+    if (this.#prompts.read(bytes)) this.#programGone();
+    else if (this.#prompts.undecided) this.#undecided ??= setTimeout(() => this.#frameLost(), FRAME_LOST_MS);
+    else for (const event of this.#decided()) this.#send("e", event);
     this.#publish();
   }
 
-  /**
-   * A prompt mark is a shell's after a program that died without closing its surface, or the program's own: omo marks
-   * each of its messages with one. Only a program that still runs speaks again, so the surface goes when none does.
-   */
-  #awaitProgram(): void {
-    this.#promptSeen ??= setTimeout(() => {
-      this.#promptSeen = null;
-      this.#discard();
-      this.#publish();
-    }, PROGRAM_GONE_MS);
+  /** The shell has the pane again: what the program left open goes, and nothing meant for it reaches the shell. */
+  #programGone(): void {
+    this.#decided();
+    this.#discard();
+    this.#publish();
   }
 
-  #forgetPrompt(): void {
-    if (this.#promptSeen !== null) clearTimeout(this.#promptSeen);
-    this.#promptSeen = null;
+  #frameLost(): void {
+    this.#prompts.reset();
+    this.#programGone();
+  }
+
+  /** Ends the wait for an open frame, and hands over the events held during it. */
+  #decided(): Record<string, unknown>[] {
+    if (this.#undecided !== null) clearTimeout(this.#undecided);
+    this.#undecided = null;
+    return this.#heldEvents.splice(0);
   }
 
   event(sf: string, body: Record<string, unknown>): void {
     const surface = this.#surfaces.get(sf);
-    if (surface?.listening === true && !surface.closed) this.#send("e", { ...body, sf });
+    if (surface?.listening !== true || surface.closed) return;
+    if (this.#undecided === null) this.#send("e", { ...body, sf });
+    else this.#heldEvents.push({ ...body, sf });
   }
 
   /**
@@ -178,10 +177,9 @@ export class DspSession {
   }
 
   reset(): void {
-    this.#forgetPrompt();
     this.#reader.reset();
     this.#placed.reset();
-    this.#discard();
+    this.#frameLost();
     if (this.#blobs.size > 0) {
       this.#blobs = NO_BLOBS;
       this.#changed = true;
