@@ -39,6 +39,8 @@ export interface DspHost {
   readonly dark: () => boolean;
   /** The content line the cursor is on right now, or null while the grid cannot say. */
   readonly line: () => number | null;
+  /** Something the person did on a surface was dropped, never sent to its program. */
+  readonly dropped: () => void;
 }
 
 interface OpenSurface {
@@ -56,6 +58,8 @@ interface OpenSurface {
 const MODES: ReadonlySet<string> = new Set<SurfaceMode>(["inline", "screen", "flow"]);
 /** A program writes a whole frame at once, so one still open this long after a prompt mark in it lost its program. */
 const FRAME_LOST_MS = 1000;
+/** Events a surface reports by itself, which the person has nothing to do again for. */
+const REPORTS: ReadonlySet<unknown> = new Set(["scroll", "editing"]);
 const MAX_BLOB_BYTES = 16 * 1024 * 1024;
 const MAX_BLOBS_BYTES = 128 * 1024 * 1024;
 const NO_BLOBS: ReadonlyMap<string, DspBlob> = new Map();
@@ -131,7 +135,7 @@ export class DspSession {
 
   /** The shell has the pane again: what the program left open goes, and nothing meant for it reaches the shell. */
   #programGone(): void {
-    this.#decided();
+    if (this.#decided().some((event) => !REPORTS.has(event["ev"]))) this.#host.dropped();
     this.#discard();
     this.#publish();
   }

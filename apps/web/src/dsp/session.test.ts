@@ -10,7 +10,9 @@ const apc = (verb: string, body: unknown): Uint8Array =>
 
 function peer(line: () => number | null = () => 10) {
   const sent: { verb: string; body: Record<string, unknown> }[] = [];
+  const dropped = jest.fn();
   const host: DspHost = {
+    dropped,
     reply: (bytes) => {
       const text = decoder.decode(bytes);
       expect(text.startsWith("\u001b_dsp;") && text.endsWith("\u001b\\")).toBe(true);
@@ -20,7 +22,7 @@ function peer(line: () => number | null = () => 10) {
     dark: () => true,
     line,
   };
-  return { session: new DspSession(host, ["col", "text"]), sent };
+  return { session: new DspSession(host, ["col", "text"]), sent, dropped };
 }
 
 const open = (id: string, extra: object = {}) =>
@@ -141,6 +143,22 @@ describe("DspSession", () => {
     session.read(open("next"));
     session.read(PROMPT);
     expect(session.getSnapshot().surface).toBeNull();
+  });
+
+  test.each([
+    ["a key, when the frame ends in time", "key", 500, 1, 0],
+    ["a key, when it does not", "key", 1500, 0, 1],
+    ["a scroll report, when it does not", "scroll", 1500, 0, 0],
+  ])("a stalled frame holds %s", (_, ev, stall, delivered, notices) => {
+    jest.useFakeTimers();
+    const { session, sent, dropped } = peer();
+    session.read(open("omo"));
+    session.read(encode("\x1b[?2026h\x1b]133;A\x07one"));
+    session.event("omo", { ev });
+    jest.advanceTimersByTime(stall);
+    session.read(encode("\x1b[?2026l"));
+    expect(sent).toHaveLength(delivered);
+    expect(dropped).toHaveBeenCalledTimes(notices);
   });
 
   test("a screen surface is shown over the inline one until it closes", () => {
