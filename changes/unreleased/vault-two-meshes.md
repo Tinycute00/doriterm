@@ -1,0 +1,3 @@
+### Machine mesh
+
+- A device or a machine in two meshes keeps both vaults: a sync for one mesh no longer removes the other's Soniox key.
