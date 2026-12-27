@@ -23,7 +23,7 @@ export type VoiceState =
   | { readonly kind: "preparing" }
   | { readonly kind: "listening"; readonly seconds: number; readonly heard: boolean; readonly text: string }
   | { readonly kind: "transcribing"; readonly seconds: number }
-  | { readonly kind: "ready"; readonly transcript: string; readonly cut?: { readonly reason: VoiceError } }
+  | { readonly kind: "ready"; readonly transcript: string; readonly cut?: { readonly reason: VoiceCut } }
   | { readonly kind: "error"; readonly reason: VoiceError; readonly detail?: string };
 
 export interface VoiceStripProps {
@@ -53,9 +53,16 @@ export interface VoiceStripProps {
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 const WRAP_ACTIONS = "coarse:flex-wrap [&>div:last-child]:coarse:w-full [&>div:last-child]:coarse:justify-end";
 
+/** What can end a take in the person's place: a failure, the time a take may last, or a page out of sight. */
+type VoiceCut = VoiceError | "limit" | "hidden";
+const CUT_COPY = {
+  limit: "Dictation stopped after 5 minutes",
+  hidden: "Dictation stopped when Doriterm went out of view",
+} as const;
+
 /** Why the words wait although nobody ended the take: what happened, and that these are the words from before it. */
-export const cutNote = (reason: VoiceError, language: string): string =>
-  `${VOICE_ERROR_COPY[reason].title(language)}. These are the words heard before that. Nothing was typed.`;
+export const cutNote = (reason: VoiceCut, language: string): string =>
+  `${reason === "limit" || reason === "hidden" ? CUT_COPY[reason] : VOICE_ERROR_COPY[reason].title(language)}. These are the words heard before that. Nothing was typed.`;
 
 /** Dictation for a terminal: docked where the key bar sits on phones, and under the focused pane on desktop. */
 export function VoiceStrip(props: VoiceStripProps) {

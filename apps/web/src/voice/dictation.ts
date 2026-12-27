@@ -24,7 +24,7 @@ export type DictationState =
 
 /** What ended a take in the person's place, with the system's own `detail` where it gave one. */
 export interface Cut {
-  readonly reason: VoiceError;
+  readonly reason: VoiceError | "limit" | "hidden";
   readonly detail?: string;
 }
 
@@ -57,7 +57,21 @@ export interface DictationOptions {
   /** Calls the listener whenever the choice of engine may have changed; returns how to stop. */
   readonly watch?: (listener: () => void) => () => void;
   readonly now?: () => number;
+  /** Runs `run` once after `ms`; returns how to call it off. */
+  readonly timer?: (run: () => void, ms: number) => () => void;
+  /** Calls the listener when the page goes out of sight; returns how to stop. */
+  readonly watchHidden?: (listener: () => void) => () => void;
 }
+
+/** A take kept open ends by itself after this long, however much is being said: no microphone stays open forgotten. */
+const TAKE_LIMIT_MS = 5 * 60_000;
+/** How long the last words may take once listening stopped: on a dead line they never come, and nothing says so. */
+const LAST_WORDS_MS = 10_000;
+
+const pageTimer = (run: () => void, ms: number): (() => void) => {
+  const timer = setTimeout(run, ms);
+  return () => clearTimeout(timer);
+};
 
 const IDLE: DictationState = { kind: "idle" };
 
@@ -68,6 +82,7 @@ interface Live {
   readonly local: boolean;
   readonly words: () => string;
   readonly unwatch: () => void;
+  readonly timer: (run: () => void, ms: number) => () => void;
 }
 
 /**
@@ -87,6 +102,10 @@ export class Dictation {
   #turn = 0;
   /** How the person asked the session under way to end; null when the recognizer ends it by itself. */
   #delivery: Delivery | null = null;
+  /** What stopped the session under way in the person's place, until its last words are in. */
+  #cut: "limit" | "hidden" | null = null;
+  /** Calls off the wait for the last words. */
+  #owed: (() => void) | null = null;
 
   constructor(options: DictationOptions | (() => DictationOptions)) {
     this.#resolve = typeof options === "function" ? options : () => options;
@@ -166,9 +185,34 @@ export class Dictation {
   stop(deliver: Delivery = "type"): void {
     if (this.#state.kind !== "listening" && this.#state.kind !== "transcribing") return;
     this.#delivery = deliver;
+    this.#cut = null;
+    this.#stopListening();
+  }
+
+  #stopListening(): void {
     if (this.#state.kind !== "listening") return;
+    const live = this.#live;
+    if (live?.session.continuous === true) this.#owed = live.timer(() => this.#giveUp(), LAST_WORDS_MS);
     this.#set({ kind: "transcribing", since: this.#state.since });
-    this.#live?.session.stop();
+    live?.session.stop();
+  }
+
+  /** Ends a take in the person's place: the last words still count, and all of them wait unsent, whatever was asked. */
+  #end(cut: "limit" | "hidden"): void {
+    this.#delivery = null;
+    this.#cut = cut;
+    this.#stopListening();
+  }
+
+  /** The last words did not come: what was heard until then waits. */
+  #giveUp(): void {
+    const transcript = this.#live?.words().trim() ?? "";
+    const reason = this.#cut ?? "network";
+    this.#next();
+    this.#release()?.abort();
+    this.#set(
+      transcript === "" ? { kind: "error", reason: "network" } : { kind: "ready", transcript, cut: { reason } },
+    );
   }
 
   /** Cancel: drop the audio and every word heard; nothing is offered or typed. */
@@ -228,6 +272,8 @@ export class Dictation {
   #release(): Recognizer | null {
     const live = this.#live;
     this.#live = null;
+    this.#owed?.();
+    this.#owed = null;
     live?.unwatch();
     return live?.session ?? null;
   }
@@ -284,9 +330,11 @@ export class Dictation {
     const session = new Recognizer();
     session.lang = lang;
     // One utterance, ended by the recognizer itself when the speech ends (#194 Q5), unless this one keeps listening
-    // through pauses until the person ends it. Either way there is no timer of our own.
+    // through pauses until the person ends it. Neither ends for a silence; the second has a limit (TAKE_LIMIT_MS) and
+    // does not go on in a page out of sight.
     session.continuous = this.#options.keepsListening === true;
     this.#delivery = null;
+    this.#cut = null;
     session.interimResults = true;
     session.processLocally = local;
     let text = "";
@@ -317,17 +365,31 @@ export class Dictation {
       this.#release();
       const transcript = text.trim();
       if (failure !== null) {
-        const cut: Cut = typeof detail === "string" ? { reason: failure, detail } : { reason: failure };
+        const failed = typeof detail === "string" ? { reason: failure, detail } : { reason: failure };
         // A long take is not lost to its last second: its words wait to be edited, whatever Done or Return asked for.
-        if (session.continuous && transcript !== "") return this.#set({ kind: "ready", transcript, cut });
-        return this.#set({ kind: "error", ...cut });
+        if (session.continuous && transcript !== "") return this.#set({ kind: "ready", transcript, cut: failed });
+        return this.#set({ kind: "error", ...failed });
       }
       if (transcript === "") return this.#set({ kind: "error", reason: "no-speech" });
+      if (this.#cut !== null) return this.#set({ kind: "ready", transcript, cut: { reason: this.#cut } });
       const deliver = this.#delivery;
       return this.#set(deliver === null ? { kind: "ready", transcript } : { kind: "ready", transcript, deliver });
     });
-    const unwatch = this.#options.watch?.(() => this.#withdraw()) ?? (() => undefined);
-    this.#live = { session, recognizer: Recognizer, local, words: () => text, unwatch };
+    const { watch, watchHidden, timer = pageTimer } = this.#options;
+    const stops = [watch?.(() => this.#withdraw())];
+    if (session.continuous) {
+      const limit = (): void => {
+        if (this.#state.kind === "listening") this.#end("limit");
+      };
+      stops.push(
+        timer(limit, TAKE_LIMIT_MS),
+        watchHidden?.(() => this.#end("hidden")),
+      );
+    }
+    const unwatch = (): void => {
+      for (const stop of stops) stop?.();
+    };
+    this.#live = { session, recognizer: Recognizer, local, words: () => text, unwatch, timer };
     this.#set({ kind: "listening", since: (this.#options.now ?? Date.now)(), heard: false, text: "" });
     try {
       session.start();

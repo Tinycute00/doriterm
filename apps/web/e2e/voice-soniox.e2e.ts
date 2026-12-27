@@ -57,3 +57,16 @@ test("a line that drops during a take leaves the words in the strip with the rea
   await expect.poll(() => hcOn("host", ["read", address])).toContain("$ echo kept-$((6*7))");
   expect(hcOn("host", ["read", address])).not.toContain("kept-42");
 });
+
+test("a page that goes out of view ends the take: the words wait in the strip, and nothing is typed", async ({
+  page,
+}) => {
+  await take(page);
+  await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expectWaiting(page, "Dictation stopped when Doriterm went out of view");
+});
