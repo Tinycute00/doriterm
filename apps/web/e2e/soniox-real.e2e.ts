@@ -60,7 +60,10 @@ test.use({
   },
 });
 
-for (const { language, key, sends, end } of TAKES.filter((take) => take.language === LANGUAGE))
+// Without a language every take is listed and skipped: a spec file without a test counts as one that was forgotten.
+for (const { language, key, sends, end } of TAKES.filter(
+  (take) => LANGUAGE === undefined || take.language === LANGUAGE,
+))
   test(`${language}, ${key}: two sentences with a pause between them arrive whole, as the key says`, async ({
     page,
   }) => {
