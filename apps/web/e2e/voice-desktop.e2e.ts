@@ -143,6 +143,35 @@ test("moving focus to another tab ends the dictation, so nothing heard for one p
   expect(hcOn("host", ["read", address])).not.toContain("echo stray");
 });
 
+test("another tab chosen after Return to send, before the words arrive, types and sends nothing (#5291)", async ({
+  page,
+}) => {
+  const speech = await stubSpeech(page);
+  await page.goto("/");
+  await agentRow(page, OTHER, false).click();
+  await expect(page.locator(`section[data-focused="true"]:visible [data-terminal="${other}"]`)).toContainText("$", {
+    timeout: 15_000,
+  });
+  await agentRow(page, NAME, false).click();
+  await expect(page.locator(`[data-focused="true"] [data-terminal="${address}"]`)).toContainText("$", {
+    timeout: 15_000,
+  });
+  await page.getByRole("button", { name: `Dictate into ${NAME}` }).click();
+  await page.getByRole("button", { name: "Allow" }).click();
+  const strip = page.locator("[data-voice-strip]");
+  await expect(strip).toHaveAttribute("data-voice-strip", "listening");
+  await page.keyboard.press("Control+Enter");
+  await expect(strip).toHaveAttribute("data-voice-strip", "transcribing");
+  await (await tabOf(page, other)).click();
+  await expect(page.locator(`[data-focused="true"] [data-terminal="${other}"]`)).toBeVisible();
+
+  await expect(strip).toHaveCount(0);
+  await speech.say(["echo stray", true]);
+  await speech.end();
+  await expect(strip).toHaveCount(0);
+  for (const shell of [address, other]) expect(hcOn("host", ["read", shell])).not.toContain("stray");
+});
+
 test("moving focus to the other pane of a split tab ends the dictation, so nothing heard for one pane is typed into the other", async ({
   page,
 }) => {

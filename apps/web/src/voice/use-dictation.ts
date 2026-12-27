@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { voiceBlocked } from "../settings/voice-support.ts";
 import { trackFeatureUsed } from "../telemetry/track.ts";
 import type { Delivery, DictationHandle, DictationState } from "./dictation.ts";
@@ -155,8 +155,12 @@ export function createLazyDictation(loadRuntime: RuntimeLoader = defaultRuntimeL
 /**
  * One dictation for one surface (the phone terminal, the desktop's focused pane); it ends when the surface goes. It reads
  * how to run at each start, so Choose Soniox in the macOS app's question takes effect in the same dictation.
+ *
+ * A dictation belongs to the terminal it started in, `address`: showing another one ends it, typing nothing. Its state
+ * reads as idle from the very render that shows the other one, so words arriving just then find no strip to type them.
+ * A tab's or a pane's key would not do: a new tab gets others when the layout is saved.
  */
-export function useDictation(): Voice {
+export function useDictation(address: string | null = null): Voice {
   const [voice] = useState(() => {
     const dictation = createLazyDictation();
     const start = (): void => {
@@ -173,6 +177,10 @@ export function useDictation(): Voice {
     return { dictation, unavailable: computeUnavailable(), toggle };
   });
   const state = useSyncExternalStore(voice.dictation.subscribe, () => voice.dictation.state);
-  useEffect(() => () => voice.dictation.close(), [voice]);
-  return { ...voice, state };
+  const [current, setCurrent] = useState(address);
+  useLayoutEffect(() => {
+    setCurrent(address);
+    return () => voice.dictation.close();
+  }, [voice, address]);
+  return { ...voice, state: current === address ? state : IDLE };
 }

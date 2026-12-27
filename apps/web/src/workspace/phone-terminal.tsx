@@ -74,7 +74,7 @@ export function PhoneTerminal(props: PhoneTerminalProps) {
   useEdgeSwipeBack(scope, back);
   const sessionState = usePhoneSession(props);
   const { browsing, ended, offline } = sessionState;
-  const speech = usePhoneVoice(props.dictate, offline || ended || browsing);
+  const speech = usePhoneVoice(terminal.address, props.dictate, offline || ended || browsing);
   const keyboard = usePhoneKeyboard(scope, sessionState, speech.dictating);
   const controls = { screen: props, session: sessionState, speech, keyboard };
   const { keysAt, barHeight, placed, cramped } = keyboard;
@@ -198,8 +198,8 @@ function usePhoneSession({ terminal, connection }: PhoneTerminalProps) {
   return { host, browsing, setBrowsing, setEndedView, ended, offline, title };
 }
 
-function usePhoneVoice(dictate: PhoneTerminalProps["dictate"], untyped: boolean) {
-  const voice = useDictation();
+function usePhoneVoice(address: string, dictate: PhoneTerminalProps["dictate"], untyped: boolean) {
+  const voice = useDictation(address);
   const mic = useRef<HTMLButtonElement>(null);
   const { toggle } = voice;
   // An ended view, an offline machine or a terminal browsed read-only has nothing to type into: no mic, no dictation
