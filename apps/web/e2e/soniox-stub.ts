@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 
 /** What the fake Soniox endpoint was asked: the socket's protocols (the key rides there) and the start message. */
 export interface SonioxCall {
@@ -7,13 +7,30 @@ export interface SonioxCall {
   readonly start: Record<string, unknown> | null;
 }
 
+/** In Settings > Voice input: Soniox chosen, and a key saved to the page's vault. */
+export async function saveSonioxKey(page: Page, secret: string): Promise<void> {
+  const row = page.getByRole("button", { name: /^API key/ });
+  await page.getByRole("group", { name: "Speech engine" }).getByRole("button", { name: "Soniox", exact: true }).click();
+  await expect(row).toContainText("Not set");
+  await row.click();
+  await page.getByLabel("API key", { exact: true }).fill(secret);
+  await page.getByRole("button", { name: "Save to mesh vault" }).click();
+  await expect(row).toContainText("In the mesh vault · 1 device can open it");
+}
+
+export interface SonioxStub {
+  readonly calls: () => Promise<SonioxCall[]>;
+  /** The line to Soniox closes with no word from the service, as when the network goes. */
+  readonly drop: () => Promise<void>;
+}
+
 /**
  * Call before page.goto. The page gets a mesh membership of its own (`window.__dorifaceVaultScope`, the app's test hook)
  * whose machines' copies of the vault document live in this page's localStorage, so the real vault keys and crypto run
  * without a mesh join; a reload finds the same member and copies. No real Soniox: a WebSocket to a soniox.com address
  * is a fake that answers the start message with `heard` and an endpoint, and the microphone is a silent oscillator.
  */
-export async function stubSoniox(page: Page, heard: string): Promise<{ readonly calls: () => Promise<SonioxCall[]> }> {
+export async function stubSoniox(page: Page, heard: string): Promise<SonioxStub> {
   // The backstop: a socket to Soniox that got past the in-page fake is answered here and never reaches the network.
   await page.routeWebSocket(/soniox\.com/, (socket) => socket.close({ code: 1008, reason: "no real Soniox in e2e" }));
   await page.addInitScript((words: string) => {
@@ -28,6 +45,7 @@ export async function stubSoniox(page: Page, heard: string): Promise<{ readonly 
       const say = (value: unknown) =>
         socket.dispatchEvent(Object.assign(new Event("message"), { data: JSON.stringify(value) }));
       const close = () => socket.dispatchEvent(new Event("close"));
+      Reflect.set(window, "__sonioxDrop", close);
       const send = (data: unknown) => {
         if (data === "") {
           say({ tokens: [], finished: true });
@@ -105,5 +123,6 @@ export async function stubSoniox(page: Page, heard: string): Promise<{ readonly 
   }, heard);
   return {
     calls: () => page.evaluate(() => structuredClone(Reflect.get(window, "__sonioxCalls"))),
+    drop: () => page.evaluate(() => void Reflect.get(window, "__sonioxDrop")()),
   };
 }

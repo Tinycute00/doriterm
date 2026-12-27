@@ -14,7 +14,7 @@ import { VoiceServerConsent } from "./voice-server-consent.tsx";
  * on-device recognition is offered too). server-consent: before Apple's servers hear a language this Mac cannot
  * recognize on the device (the macOS app). preparing: the on-device language pack installs. listening: recording, with
  * what has been heard so far. transcribing: the speech ended or Done was pressed, the last words still owed. ready: the transcript, editable,
- * not yet typed. error: what went wrong and the next step, with the system's own error code where it gave one.
+ * not yet typed (`cut`: what ended the take in the person's place). error: what went wrong and the next step, with the system's own error code where it gave one.
  */
 export type VoiceState =
   | { readonly kind: "unavailable"; readonly why: string }
@@ -23,7 +23,7 @@ export type VoiceState =
   | { readonly kind: "preparing" }
   | { readonly kind: "listening"; readonly seconds: number; readonly heard: boolean; readonly text: string }
   | { readonly kind: "transcribing"; readonly seconds: number }
-  | { readonly kind: "ready"; readonly transcript: string }
+  | { readonly kind: "ready"; readonly transcript: string; readonly cut?: { readonly reason: VoiceError } }
   | { readonly kind: "error"; readonly reason: VoiceError; readonly detail?: string };
 
 export interface VoiceStripProps {
@@ -52,6 +52,10 @@ export interface VoiceStripProps {
 
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 const WRAP_ACTIONS = "coarse:flex-wrap [&>div:last-child]:coarse:w-full [&>div:last-child]:coarse:justify-end";
+
+/** Why the words wait although nobody ended the take: what happened, and that these are the words from before it. */
+export const cutNote = (reason: VoiceError, language: string): string =>
+  `${VOICE_ERROR_COPY[reason].title(language)}. These are the words heard before that. Nothing was typed.`;
 
 /** Dictation for a terminal: docked where the key bar sits on phones, and under the focused pane on desktop. */
 export function VoiceStrip(props: VoiceStripProps) {
@@ -128,18 +132,23 @@ export function VoiceStrip(props: VoiceStripProps) {
     );
   }
   if (state.kind === "error") return frame(voiceFailure(props, state));
-  if (state.kind === "ready") return frame(transcriptEditor(props, transcriptId, state.transcript));
+  if (state.kind === "ready") return frame(transcriptEditor(props, transcriptId, state));
   return frame(captureStatus(props, state));
 }
 
 function transcriptEditor(
-  { target, onType, onEdit, onCancel, focusTranscript = false }: VoiceStripProps,
+  { target, language, onType, onEdit, onCancel, focusTranscript = false }: VoiceStripProps,
   transcriptId: string,
-  transcript: string,
+  { transcript, cut }: Extract<VoiceState, { readonly kind: "ready" }>,
 ) {
   const typed = transcript.trim() !== "";
   return (
     <>
+      {cut === undefined ? null : (
+        <p role="alert" data-voice-cut className="px-1 text-prose text-pretty text-foreground">
+          {cutNote(cut.reason, language)}
+        </p>
+      )}
       <label className={cn("px-1", fieldLabelClass)} htmlFor={transcriptId}>
         Transcript for {target}
       </label>

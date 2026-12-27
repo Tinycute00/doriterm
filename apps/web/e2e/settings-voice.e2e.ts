@@ -4,7 +4,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
 import { openSettingsSection } from "./settings-sections.ts";
-import { stubSoniox } from "./soniox-stub.ts";
+import { saveSonioxKey, stubSoniox } from "./soniox-stub.ts";
 import { removeSpeech, stubSpeech } from "./speech-stub.ts";
 
 const SECRET = "sk-e2e-not-a-real-soniox-key";
@@ -34,14 +34,7 @@ const box = async (locator: Locator) => {
 
 const right = (found: { readonly x: number; readonly width: number }): number => found.x + found.width;
 
-async function saveKey(page: Page): Promise<void> {
-  await segment(page, "Soniox").click();
-  await expect(row(page, "API key")).toContainText("Not set");
-  await row(page, "API key").click();
-  await page.getByLabel("API key", { exact: true }).fill(SECRET);
-  await page.getByRole("button", { name: "Save to mesh vault" }).click();
-  await expect(row(page, "API key")).toContainText("In the mesh vault · 1 device can open it");
-}
+const saveKey = (page: Page): Promise<void> => saveSonioxKey(page, SECRET);
 
 test("finishing a save leaves a reopened Soniox sheet editable with the saved model and a blank key", async ({
   page,

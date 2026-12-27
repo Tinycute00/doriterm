@@ -165,3 +165,33 @@ test("a recognizer that keeps listening is not asked to end at the first pause",
   await dictation.start();
   expect(last().continuous).toBe(true);
 });
+
+for (const [code, reason] of [
+  ["network", "network"],
+  ["not-allowed", "permission"],
+  ["busy", "service"],
+] as const) {
+  test.each(["while listening", "after Done", "after Return to send"] as const)(
+    `a take kept open that fails with ${code} %s keeps its words to edit, typing and sending nothing (#5291)`,
+    async (when) => {
+      const { dictation, state, last } = rig({ engine: "service", keepsListening: true });
+      await dictation.start();
+      last().say(["git commit -m", true], [" half", false]);
+      if (when !== "while listening") dictation.stop(when === "after Done" ? "type" : "send");
+      last().emit("error", { error: code });
+      last().emit("end");
+      expect(state()).toEqual({ kind: "ready", transcript: "git commit -m half", cut: { reason } });
+      dictation.edit("git commit");
+      expect(state()).toEqual({ kind: "ready", transcript: "git commit", cut: { reason } });
+      expect(dictation.take()).toBe("git commit");
+    },
+  );
+}
+
+test("a take kept open that fails before a word is heard shows the error", async () => {
+  const { dictation, state, last } = rig({ engine: "service", keepsListening: true });
+  await dictation.start();
+  last().emit("error", { error: "network" });
+  last().emit("end");
+  expect(state()).toEqual({ kind: "error", reason: "network" });
+});

@@ -8,7 +8,8 @@ import type { Engine } from "./voice-settings.ts";
  * anything (device: on-device recognition can be installed instead). server-consent: the macOS app, before Apple's
  * servers hear a language this Mac has no on-device recognizer for. preparing: the on-device language pack installs.
  * listening, transcribing (the speech ended or Done was pressed; the last words are owed), ready (the transcript to
- * edit; `deliver` when the person ended it themselves, so the surface types it straight away), error (with the system's own error domain and code as `detail` where it gave one).
+ * edit; `deliver` when the person ended it themselves, so the surface types it straight away; `cut` when something else
+ * ended it, so the words wait beside the reason), error (with the system's own error domain and code as `detail` where it gave one).
  */
 export type DictationState =
   | { readonly kind: "idle" }
@@ -18,8 +19,14 @@ export type DictationState =
   | { readonly kind: "preparing" }
   | { readonly kind: "listening"; readonly since: number; readonly heard: boolean; readonly text: string }
   | { readonly kind: "transcribing"; readonly since: number }
-  | { readonly kind: "ready"; readonly transcript: string; readonly deliver?: Delivery }
+  | { readonly kind: "ready"; readonly transcript: string; readonly deliver?: Delivery; readonly cut?: Cut }
   | { readonly kind: "error"; readonly reason: VoiceError; readonly detail?: string };
+
+/** What ended a take in the person's place, with the system's own `detail` where it gave one. */
+export interface Cut {
+  readonly reason: VoiceError;
+  readonly detail?: string;
+}
 
 /**
  * What becomes of the words once the person ends a dictation: typed at the cursor, or typed and sent with Return.
@@ -177,7 +184,9 @@ export class Dictation {
   }
 
   edit(transcript: string): void {
-    if (this.#state.kind === "ready") this.#set({ kind: "ready", transcript });
+    if (this.#state.kind !== "ready") return;
+    const { cut } = this.#state;
+    this.#set(cut === undefined ? { kind: "ready", transcript } : { kind: "ready", transcript, cut });
   }
 
   /** The edited transcript as text to type at the cursor, or null when there is none; back to the mic either way. */
@@ -308,8 +317,10 @@ export class Dictation {
       this.#release();
       const transcript = text.trim();
       if (failure !== null) {
-        const reason = failure;
-        return this.#set(typeof detail === "string" ? { kind: "error", reason, detail } : { kind: "error", reason });
+        const cut: Cut = typeof detail === "string" ? { reason: failure, detail } : { reason: failure };
+        // A long take is not lost to its last second: its words wait to be edited, whatever Done or Return asked for.
+        if (session.continuous && transcript !== "") return this.#set({ kind: "ready", transcript, cut });
+        return this.#set({ kind: "error", ...cut });
       }
       if (transcript === "") return this.#set({ kind: "error", reason: "no-speech" });
       const deliver = this.#delivery;
