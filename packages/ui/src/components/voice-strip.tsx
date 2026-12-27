@@ -13,7 +13,7 @@ import { VoiceServerConsent } from "./voice-server-consent.tsx";
  * unavailable: no recognizer here, with why. consent: before the browser's speech service hears anything (device:
  * on-device recognition is offered too). server-consent: before Apple's servers hear a language this Mac cannot
  * recognize on the device (the macOS app). preparing: the on-device language pack installs. listening: recording, with
- * what has been heard so far. transcribing: the speech ended or Done was pressed, the last words still owed. ready: the transcript, editable,
+ * what has been heard so far (`before`: the words that waited, which this take adds to). transcribing: the speech ended or Done was pressed, the last words still owed. ready: the transcript, editable,
  * not yet typed (`cut`: what ended the take in the person's place). error: what went wrong and the next step, with the system's own error code where it gave one.
  */
 export type VoiceState =
@@ -21,8 +21,14 @@ export type VoiceState =
   | { readonly kind: "consent"; readonly device: boolean }
   | { readonly kind: "server-consent" }
   | { readonly kind: "preparing" }
-  | { readonly kind: "listening"; readonly seconds: number; readonly heard: boolean; readonly text: string }
-  | { readonly kind: "transcribing"; readonly seconds: number }
+  | {
+      readonly kind: "listening";
+      readonly seconds: number;
+      readonly heard: boolean;
+      readonly text: string;
+      readonly before?: string;
+    }
+  | { readonly kind: "transcribing"; readonly seconds: number; readonly before?: string }
   | { readonly kind: "ready"; readonly transcript: string; readonly cut?: { readonly reason: VoiceCut } }
   | { readonly kind: "error"; readonly reason: VoiceError; readonly detail?: string };
 
@@ -209,6 +215,15 @@ function captureStatus(
           </span>
         )}
       </p>
+      {state.kind === "preparing" || state.before === undefined ? null : (
+        // Reversed, so that long words show their end, where the new ones join on.
+        <p
+          data-voice-before
+          className="flex max-h-16 flex-col-reverse overflow-y-auto px-1 text-base break-words text-muted-foreground"
+        >
+          <span>{state.before}</span>
+        </p>
+      )}
       <div className="flex items-center gap-2">
         <IconButton label="Cancel dictation" icon={<X />} size="md" onClick={onCancel} />
         <span className="flex min-h-(--control) min-w-0 flex-1 items-center gap-2.5 rounded-md bg-raised px-2.5 py-1">
@@ -232,7 +247,9 @@ function captureStatus(
           <span
             className={cn("line-clamp-2 min-w-0 flex-1 text-base break-words", !listening && "text-muted-foreground")}
           >
-            {listening ? state.text || "Speak now" : "Turning speech into text"}
+            {listening
+              ? state.text || (state.before === undefined ? "Speak now" : "Speak now to go on")
+              : "Turning speech into text"}
           </span>
         </span>
         {state.kind === "preparing" ? null : (

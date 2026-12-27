@@ -22,9 +22,8 @@ function shown(state: Exclude<DictationState, { kind: "idle" }>, now: number): V
     case "unavailable":
       return { kind: "unavailable", why: WHY[state.why] };
     case "listening":
-      return { kind: "listening", seconds: seconds(state.since), heard: state.heard, text: state.text };
     case "transcribing":
-      return { kind: "transcribing", seconds: seconds(state.since) };
+      return { ...state, seconds: seconds(state.since) };
     case "ready":
       // Words the person already ended are on their way to the terminal: no editor to flash and take the focus.
       return state.deliver === undefined ? state : { kind: "transcribing", seconds: 0 };
@@ -96,8 +95,11 @@ function ActiveVoiceDock({ voice, target, onType, onClose, className, style }: V
       language={languageName(recognitionLanguage(settings, navigator.language))}
       focusTranscript
       onCancel={() => {
-        dictation.close();
-        onClose();
+        // A question turned down is not a cancel: words that waited behind it wait on.
+        if (state.kind === "consent" || state.kind === "server-consent" || state.kind === "unavailable")
+          dictation.back();
+        else dictation.close();
+        if (dictation.state.kind === "idle") onClose();
       }}
       onStop={() => dictation.stop("type")}
       onRetry={() => void dictation.start()}

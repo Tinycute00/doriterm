@@ -10,7 +10,10 @@ export interface Voice {
   readonly state: DictationState;
   /** Why the mic cannot listen in this browser at all, or null when it can. */
   readonly unavailable: Unavailable | null;
-  /** The mic, the palette row and a bound key: start a dictation; end a listening one as Done does; else close. */
+  /**
+   * The mic, the palette row and a bound key: start a dictation, behind the words that wait in the strip where something
+   * else than the person ended them; end a listening one as Done does; else close.
+   */
   readonly toggle: () => void;
 }
 
@@ -90,10 +93,10 @@ export function createLazyDictation(loadRuntime: RuntimeLoader = defaultRuntimeL
         listeners.delete(listener);
       };
     },
-    start: async (): Promise<void> => {
+    start: async (append?: boolean): Promise<void> => {
       turn += 1;
       const myTurn = turn;
-      if (real !== null) return real.start();
+      if (real !== null) return real.start(append);
       voiceStore.refresh();
       const blocked = computeUnavailable();
       if (blocked !== null) {
@@ -135,6 +138,7 @@ export function createLazyDictation(loadRuntime: RuntimeLoader = defaultRuntimeL
     chooseSoniox: async (): Promise<void> => real?.chooseSoniox(),
     stop: (deliver?: Delivery): void => real?.stop(deliver),
     cancel: (): void => handle.close(),
+    back: (): void => (real !== null ? real.back() : handle.close()),
     close: (): void => {
       turn += 1;
       releaseAudio();
@@ -163,16 +167,19 @@ export function createLazyDictation(loadRuntime: RuntimeLoader = defaultRuntimeL
 export function useDictation(address: string | null = null): Voice {
   const [voice] = useState(() => {
     const dictation = createLazyDictation();
-    const start = (): void => {
+    const start = (append: boolean): void => {
       trackFeatureUsed("dictation");
-      void dictation.start();
+      void dictation.start(append);
     };
     const toggle = (): void => {
-      const { kind } = dictation.state;
-      if (kind === "idle") return start();
+      const { state } = dictation;
+      const { kind } = state;
+      if (kind === "idle") return start(false);
       // A second press never throws away what was said: it ends the take as Done does.
       if (kind === "listening" || kind === "transcribing") return dictation.stop();
-      return dictation.close();
+      // Nor do words that wait because something else ended their take: only Cancel or Discard clears those.
+      if (kind === "ready" && (state.cut !== undefined || state.kept === true)) return start(true);
+      return dictation.back();
     };
     return { dictation, unavailable: computeUnavailable(), toggle };
   });
