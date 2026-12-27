@@ -29,11 +29,13 @@ export interface SonioxStub {
  * whose machines' copies of the vault document live in this page's localStorage, so the real vault keys and crypto run
  * without a mesh join; a reload finds the same member and copies. No real Soniox: a WebSocket to a soniox.com address
  * is a fake that answers the start message with `heard` and an endpoint, and the microphone is a silent oscillator.
+ * With `heard` null only the vault is stood in for: the caller answers the socket, and the browser has the microphone.
  */
-export async function stubSoniox(page: Page, heard: string): Promise<SonioxStub> {
+export async function stubSoniox(page: Page, heard: string | null): Promise<SonioxStub> {
   // The backstop: a socket to Soniox that got past the in-page fake is answered here and never reaches the network.
-  await page.routeWebSocket(/soniox\.com/, (socket) => socket.close({ code: 1008, reason: "no real Soniox in e2e" }));
-  await page.addInitScript((words: string) => {
+  if (heard !== null)
+    await page.routeWebSocket(/soniox\.com/, (socket) => socket.close({ code: 1008, reason: "no real Soniox in e2e" }));
+  await page.addInitScript((words: string | null) => {
     // First, so nothing below can leave a soniox.com address on the real network. No class private fields: the
     // transpiled helpers they need do not exist in the page.
     const calls: { url: string; protocols: string[]; start: unknown }[] = [];
@@ -66,24 +68,27 @@ export async function stubSoniox(page: Page, heard: string): Promise<SonioxStub>
       setTimeout(() => socket.dispatchEvent(new Event("open")));
       return Object.assign(socket, { send, close });
     };
-    Reflect.set(
-      window,
-      "WebSocket",
-      new Proxy(window.WebSocket, {
-        construct: (target, args: [string, string[]?]) =>
-          String(args[0]).includes("soniox.com")
-            ? fakeSoniox(String(args[0]), [...(args[1] ?? [])])
-            : Reflect.construct(target, args),
-      }),
-    );
-    navigator.mediaDevices.getUserMedia = async () => {
-      const context = new AudioContext();
-      const tone = context.createOscillator();
-      const out = context.createMediaStreamDestination();
-      tone.connect(out);
-      tone.start();
-      return out.stream;
+    const standIn = (): void => {
+      Reflect.set(
+        window,
+        "WebSocket",
+        new Proxy(window.WebSocket, {
+          construct: (target, args: [string, string[]?]) =>
+            String(args[0]).includes("soniox.com")
+              ? fakeSoniox(String(args[0]), [...(args[1] ?? [])])
+              : Reflect.construct(target, args),
+        }),
+      );
+      navigator.mediaDevices.getUserMedia = async () => {
+        const context = new AudioContext();
+        const tone = context.createOscillator();
+        const out = context.createMediaStreamDestination();
+        tone.connect(out);
+        tone.start();
+        return out.stream;
+      };
     };
+    if (words !== null) standIn();
 
     const replica = {
       on: null,
