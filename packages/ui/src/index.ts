@@ -22,6 +22,7 @@ export { type Spring, springAt, springLinear, springSettleMs, springTiming } fro
 export { SPINNER_DELAY_MS, useDelayedTrue } from "./lib/spinner-delay.ts";
 export { ShowGate, type ShowTiming } from "./lib/show-gate.ts";
 export { useCommittedRef } from "./lib/use-committed-ref.ts";
+export { type Waiting, waitingProps } from "./lib/waiting.ts";
 export { INDICATOR_MIN_MS, INDICATOR_TIMING, useShownAfter } from "./lib/use-shown-after.ts";
 export { AgentFold, type AgentFoldProps } from "./components/agent-fold.tsx";
 export { AgentMark, type AgentMarkProps } from "./components/agent-mark.tsx";
@@ -51,6 +52,7 @@ export { Button, type ButtonProps } from "./components/button.tsx";
 export { ColorSwatch, type ColorSwatchProps } from "./components/color-swatch.tsx";
 export { CommandPalette, type Command, type CommandPaletteProps } from "./components/command-palette.tsx";
 export { CopyBlock, type CopyBlockProps } from "./components/copy-block.tsx";
+export { ConfirmDialog, type ConfirmDialogProps } from "./components/confirm-dialog.tsx";
 export { Dialog, DialogClose, DialogPanel, type DialogPanelProps, type DialogProps } from "./components/dialog.tsx";
 export { EmptyState, type EmptyStateProps } from "./components/empty-state.tsx";
 export { DirectionPad, type DirectionPadProps } from "./components/direction-pad.tsx";
@@ -65,7 +67,6 @@ export {
 export { DEFAULT_EXTRA_KEYS } from "./components/extra-keys-defaults.tsx";
 export { FIND_CURRENT_CLASS, FIND_MATCH_CLASS, FindBar, type FindBarProps } from "./components/find-bar.tsx";
 export { Fingerprint, type FingerprintProps } from "./components/fingerprint.tsx";
-export { FontFamilyList, type FontFamilyListProps } from "./components/font-family-list.tsx";
 export { IconButton, type IconButtonProps } from "./components/icon-button.tsx";
 export {
   badgeVariants,
@@ -87,7 +88,6 @@ export { rowPlacement } from "./components/drop-placement.ts";
 export { RowDropCaret, RowDropIndicator } from "./components/list-drop.tsx";
 export {
   type ListDragState,
-  type ListSettle,
   type RowSlot,
   rowCaretTop,
   rowLandingIndex,
@@ -105,6 +105,7 @@ export {
   MenuItem,
   MenuRadioGroup,
   MenuRadioItem,
+  MenuReason,
   MenuSeparator,
   MenuSubmenu,
   type MenuSubmenuProps,
@@ -128,9 +129,8 @@ export {
   type ShortcutListProps,
   type ShortcutRow,
 } from "./components/shortcut-list.tsx";
-export { ShortcutField, type ShortcutFieldProps, type ShortcutState } from "./components/shortcut-field.tsx";
 export { SettingRow, type SettingReason, type SettingRowProps } from "./components/setting-row.tsx";
-export { Sheet, SheetPanel, type SheetProps } from "./components/sheet.tsx";
+export { Sheet, type SheetProps } from "./components/sheet.tsx";
 export { SidebarSection, type SidebarSectionProps } from "./components/sidebar-section.tsx";
 export { Skeleton, type SkeletonProps } from "./components/skeleton.tsx";
 export { AVATAR_COLORS, type AvatarColor, type SpaceGit } from "./components/space-details.ts";

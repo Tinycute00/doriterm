@@ -3,7 +3,7 @@ import { RelayCloseError } from "./link.ts";
 import { ACK_INTERVAL_BYTES, CloseCode, SESSION_WINDOW_BYTES } from "./wire/index.ts";
 import { WebSocketLink } from "./websocket-link.ts";
 
-type Peer = Bun.ServerWebSocket<undefined>;
+type Peer = Bun.ServerWebSocket;
 
 interface FakeRelay {
   readonly url: string;
@@ -156,6 +156,21 @@ describe("WebSocketLink", () => {
     ]);
     expect(await relay.closed).toBe(CloseCode.Normal);
   });
+
+  for (const [code, sent] of [
+    [CloseCode.IdleTimeout, CloseCode.IdleTimeout],
+    [CloseCode.ProtocolError, CloseCode.Normal],
+    [undefined, CloseCode.Normal],
+  ] as const)
+    test(`closed with ${code ?? "no code"}, the relay reads ${sent}, and the link's own listeners a plain close`, async () => {
+      const relay = fakeRelay();
+      const link = await openLink(relay);
+      const heard: (Error | undefined)[] = [];
+      link.onClose((error) => heard.push(error));
+      link.close(code);
+      expect(await relay.closed).toBe(sent);
+      expect(heard).toEqual([undefined]);
+    });
 
   test("heardAt moves with data and with credit, the far side's own signs of life, and not with a pong", async () => {
     const relay = fakeRelay();

@@ -30,7 +30,6 @@ export {
   requestForget,
   type AttemptGate,
   type HttpFetch,
-  type PartialSuccess,
   type PostLogsOutcome,
   type PostOtlpLogsInput,
   type RegisterInstallKeyInput,
@@ -49,6 +48,7 @@ export {
 export {
   DEFAULT_TELEMETRY_PREFERENCES,
   INSTALL_ID_PATTERN,
+  isConsentState,
   isInstallId,
   isRecord,
   type ClientForgetResult,

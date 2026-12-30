@@ -4,7 +4,6 @@ import {
   asksBeforeClosing,
   liveTabs,
   runsProgram,
-  tabPosition,
   tabName,
   tabTitle,
   phoneTabTitle,
@@ -86,6 +85,15 @@ const docOf = (
 });
 const here = (doc: JsonObject): SpacesSource => ({ machine: null, machineId: null, doc });
 const on = (machine: string, doc: JsonObject): SpacesSource => ({ machine, machineId: `id-${machine}`, doc });
+/** A terminal whose shell started where nobody chose, as a service starts one. */
+const system = (address: string, argv: string): Terminal =>
+  terminal({ address, cwd: "C:\\Windows\\System32", argv: [argv] });
+const shell = (id: string, tab: string, name = "") => ({ id, name, tabs: [[tab]] });
+const shellNames = (docs: SpacesSource[]): string[] =>
+  layoutSpaces(docs, [
+    ...["t1", "t2", "t3", "box/t1"].map((address) => system(address, "pwsh.exe")),
+    system("t4", "cmd.exe"),
+  ]).map((space) => space.name);
 
 describe("spaces from the layout documents (#404)", () => {
   test("one name on two machines is two spaces, each keyed to its own machine", () => {
@@ -168,40 +176,37 @@ describe("spaces from the layout documents (#404)", () => {
     );
     expect(spaces.map((space) => space.name)).toEqual(["PowerShell", "Bash", "Space", "Bash"]);
   });
+
+  test("spaces named after the same program are numbered in their order; a saved name is never changed (#2663)", () => {
+    expect(
+      shellNames([
+        here(docOf([shell("a", "t1"), shell("b", "t4"), shell("c", "t2"), shell("d", "t3")])),
+        on("box", docOf([shell("a", "t1")])),
+      ]),
+    ).toEqual(["PowerShell", "Command Prompt", "PowerShell 2", "PowerShell 3", "PowerShell"]);
+    // What the person called a space stands, and nobody else gets it, wherever it is in the list.
+    expect(
+      shellNames([
+        here(
+          docOf([shell("a", "t1"), shell("b", "t2"), shell("c", "t3", "PowerShell 2"), shell("d", "t4", "PowerShell")]),
+        ),
+      ]),
+    ).toEqual(["PowerShell 3", "PowerShell 4", "PowerShell 2", "PowerShell"]);
+  });
 });
 
-describe("tabPosition", () => {
-  const terminals = [
-    terminal({ address: "t1" }),
-    terminal({ address: "t2" }),
-    terminal({ address: "t3", state: "finished" }),
-    terminal({ address: "t4" }),
-  ];
-  const spaces = layoutSpaces([here(docOf([{ id: "s", folder: "/w", tabs: [["t1"], ["t3"], ["t4"]] }]))], terminals);
+describe("a space's tabs", () => {
+  const terminals = ["t1", "t2", "t3", "t4", "t5"].map((address) => terminal({ address }));
 
-  test("counts the live terminals of its space's tabs, in tab order", () => {
-    expect(tabPosition(spaces, terminals, "t1")).toEqual({ index: 1, count: 2 });
-    expect(tabPosition(spaces, terminals, "t4")).toEqual({ index: 2, count: 2 });
-  });
-
-  test("a split tab is one tab: every pane has its tab's position and the count does not grow with panes", () => {
-    const many = ["t1", "t2", "t3", "t4", "t5"].map((address) => terminal({ address }));
-    const listed = layoutSpaces(
+  test("a split tab is one tab, whatever its panes", () => {
+    const [space] = layoutSpaces(
       [here(docOf([{ id: "s", folder: "/w", tabs: [["t1"], ["t2", "t3", "t4"], ["t5"]] }]))],
-      many,
+      terminals,
     );
-    expect(["t1", "t2", "t3", "t4", "t5"].map((address) => tabPosition(listed, many, address))).toEqual([
-      { index: 1, count: 3 },
-      { index: 2, count: 3 },
-      { index: 2, count: 3 },
-      { index: 2, count: 3 },
-      { index: 3, count: 3 },
-    ]);
-    const first = listed[0];
-    expect(first === undefined ? [] : liveTabs(first, many)).toEqual([["t1"], ["t2", "t3", "t4"], ["t5"]]);
+    expect(space === undefined ? [] : liveTabs(space, terminals)).toEqual([["t1"], ["t2", "t3", "t4"], ["t5"]]);
   });
 
-  test("an address listed in two spaces resolves to the first, for its position and its space (#1486)", () => {
+  test("an address listed in two spaces resolves to the first (#1486)", () => {
     const both = layoutSpaces(
       [
         here(
@@ -214,16 +219,8 @@ describe("tabPosition", () => {
       terminals,
     );
     expect(both.map((space) => space.name)).toEqual(["a", "b"]);
-    expect(spaceOfAddress(both, "t1")?.name).toBe(both[0]?.name);
     expect(spaceOfAddress(both, "t1")).toBe(both[0]);
-    expect(tabPosition(both, terminals, "t1")).toEqual({ index: 2, count: 2 });
     expect(spaceOfAddress(both, "t9")).toBeUndefined();
-  });
-
-  test("a finished terminal, one in no tab and an unknown one have no position", () => {
-    expect(tabPosition(spaces, terminals, "t3")).toBeUndefined();
-    expect(tabPosition(spaces, terminals, "t2")).toBeUndefined();
-    expect(tabPosition(spaces, terminals, "t9")).toBeUndefined();
   });
 });
 

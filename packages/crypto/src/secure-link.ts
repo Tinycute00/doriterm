@@ -7,9 +7,10 @@ import {
   readClientFlight,
 } from "./host-flight.ts";
 import { SessionKind } from "./kinds.ts";
-import { type ByteLink, CloseCode, closeCodeOf, SecureLinkError } from "./link.ts";
+import { type ByteLink, CloseCode, closeCodeOf, LAST_WORD_MS, SecureLinkError } from "./link.ts";
 import type { Handshake } from "./noise/handshake.ts";
 import { PayloadError, type Stream } from "./payloads.ts";
+import type { ShapeCodec } from "./shape-gzip.ts";
 import { MAX_DIALER_BATCH_BYTES, type RecordBatchingOptions, resolveBatchingOptions } from "./record-batch.ts";
 import { MAX_HELD_BYTES, type SecureLink, SecuredLink, type SecureSession } from "./secured-link.ts";
 import type { SessionInfo } from "./session-info.ts";
@@ -33,6 +34,8 @@ interface CommonOptions {
    * 256 KiB from the initiator, 512 KiB from the responder.
    */
   readonly recordBatching?: boolean | RecordBatchingOptions | undefined;
+  /** Offer or accept independent gzip members for public HC frame structure only. */
+  readonly shapeGzip?: boolean | undefined;
 }
 
 export interface InitiatorOptions extends CommonOptions {
@@ -58,6 +61,8 @@ export interface ClientHello {
   readonly name: string | undefined;
   /** The `stream` member of message 1. */
   readonly stream: Stream | undefined;
+  /** A pairing hello whose device waits for the owner's approval. */
+  readonly wait: boolean;
   /** Which key exchange message 1 used, so the host can refuse X25519 from a device that has gone hybrid. */
   readonly suite: "x25519" | "hybrid";
 }
@@ -91,7 +96,7 @@ export interface ResponderOptions extends CommonOptions {
 
 export type SecureLinkOptions = InitiatorOptions | ResponderOptions;
 
-const failure = (code: number, message: string, cause?: unknown): SecureLinkError =>
+const failure = (code: number | undefined, message: string, cause?: unknown): SecureLinkError =>
   new SecureLinkError(code, message, cause === undefined ? undefined : { cause });
 
 /**
@@ -99,7 +104,7 @@ const failure = (code: number, message: string, cause?: unknown): SecureLinkErro
  * even though the static DH is async. The initiator's first transport record (empty) confirms the keys, so the
  * responder resolves, and releases IK early bytes, only once the peer provably holds them: a replayed message 1
  * never gets that far. Any failure closes `link` with its code (4400 crypto, 4401 refused, 4408 timeout) and rejects
- * with a {@link SecureLinkError}.
+ * with a {@link SecureLinkError}. When the link itself ends, the error has the code of that close, or none.
  */
 export function secureLink(link: ByteLink, options: SecureLinkOptions): Promise<SecureSession> {
   const settled = Promise.withResolvers<SecureSession>();
@@ -108,6 +113,8 @@ export function secureLink(link: ByteLink, options: SecureLinkOptions): Promise<
   const inbox: Uint8Array[] = [];
   let inboxBytes = 0;
   let session: SecuredLink | undefined;
+  /** The responder's session, until its peer has confirmed the keys. */
+  let pending: SecuredLink | undefined;
   let done = false;
   let draining = false;
   let step: ((bytes: Uint8Array) => Promise<void>) | undefined;
@@ -117,8 +124,21 @@ export function secureLink(link: ByteLink, options: SecureLinkOptions): Promise<
     done = true;
     clearTimeout(timer);
     inbox.length = 0;
-    if (error.code !== undefined) link.close(error.code, error.message);
+    if (error.code === undefined) link.close();
+    else link.close(error.code, error.message);
     settled.reject(error);
+  };
+  /** A link that no longer takes a message is ending: its close says why, and until then nothing is known of the keys. */
+  const transmit = (bytes: Uint8Array): boolean => {
+    try {
+      link.send(bytes);
+      return true;
+    } catch (error) {
+      if (done) return false;
+      clearTimeout(timer);
+      timer = setTimeout(() => fail(failure(undefined, "the link ended during the handshake", error)), LAST_WORD_MS);
+      return false;
+    }
   };
   const guarded = (fn: (bytes: Uint8Array) => Promise<void>) => async (bytes: Uint8Array) => {
     try {
@@ -132,12 +152,16 @@ export function secureLink(link: ByteLink, options: SecureLinkOptions): Promise<
   const establish = (
     kind: SessionKind,
     handshake: Handshake,
-    info: Pick<SessionInfo, "peerName" | "lanUrls" | "stream" | "recordBatching" | "suite" | "suiteRecord">,
+    info: Pick<
+      SessionInfo,
+      "peerName" | "lanUrls" | "stream" | "recordBatching" | "suite" | "suiteRecord" | "shapeGzip"
+    >,
+    codec?: ShapeCodec,
   ): SecuredLink => {
     const { send, receive, handshakeHash, sessionSecret, remoteStatic } = handshake.finish(rekeyInterval);
     return new SecuredLink(
       link,
-      new Transport(send, receive, options.role === "initiator" ? DIALER_PLAINTEXT : MAX_PLAINTEXT),
+      new Transport(send, receive, options.role === "initiator" ? DIALER_PLAINTEXT : MAX_PLAINTEXT, codec),
       {
         kind,
         remoteStatic,
@@ -174,7 +198,7 @@ export function secureLink(link: ByteLink, options: SecureLinkOptions): Promise<
     return drain();
   };
 
-  const timer = setTimeout(
+  let timer = setTimeout(
     () => fail(failure(CloseCode.IdleTimeout, "handshake timed out")),
     options.timeoutMs ?? HANDSHAKE_TIMEOUT_MS,
   );
@@ -191,7 +215,9 @@ export function secureLink(link: ByteLink, options: SecureLinkOptions): Promise<
   link.onClose((error) => {
     // The session judges the close itself: a link it has since left is a former one, and a dropped one may detach it.
     if (session !== undefined) session.linkClosed(error, link);
-    else fail(failure(closeCodeOf(error) ?? CloseCode.CryptoFailure, "link closed during the handshake", error));
+    // The session failed on its first record and closed the link itself.
+    else if (pending?.closed === true) fail(failure(CloseCode.CryptoFailure, "key confirmation failed", error));
+    else fail(failure(closeCodeOf(error), "link closed during the handshake", error));
   });
 
   if (options.role === "initiator") runInitiator(options);
@@ -203,25 +229,32 @@ export function secureLink(link: ByteLink, options: SecureLinkOptions): Promise<
     const start = guarded(async () => {
       const flight = await clientFlight({ ...opts, recordBatching: batching.enabled }, opts.testRandomness);
       step = guarded(async (bytes) => {
-        const { handshake, lanUrls, recordBatching, suiteRecord } = await flight.reply(bytes);
-        const secured = establish(flight.kind, handshake, {
-          peerName: undefined,
-          lanUrls,
-          stream: opts.stream,
-          recordBatching,
-          ...(flight.suite === "hybrid" ? { suite: "hybrid" } : {}),
-          ...(suiteRecord === undefined ? {} : { suiteRecord }),
-        });
+        const { handshake, lanUrls, recordBatching, suiteRecord, shapeGzip } = await flight.reply(bytes);
+        const codec = shapeGzip ? (await import("./shape-gzip.ts")).shapeCodec(opts.role) : undefined;
+        if (done) return;
+        const secured = establish(
+          flight.kind,
+          handshake,
+          {
+            peerName: undefined,
+            lanUrls,
+            stream: opts.stream,
+            recordBatching,
+            ...(shapeGzip ? { shapeGzip } : {}),
+            ...(flight.suite === "hybrid" ? { suite: "hybrid" } : {}),
+            ...(suiteRecord === undefined ? {} : { suiteRecord }),
+          },
+          codec,
+        );
         resolve(secured);
         secured.sendImmediate(EMPTY);
       });
-      link.send(flight.first);
+      transmit(flight.first);
     });
     void start(EMPTY);
   }
 
   function runResponder(opts: ResponderOptions): void {
-    let pending: SecuredLink | undefined;
     const confirm = guarded(async (record) => {
       const secured = pending;
       if (secured === undefined) return;
@@ -233,13 +266,27 @@ export function secureLink(link: ByteLink, options: SecureLinkOptions): Promise<
       const flight = await readClientFlight(bytes, opts.hostId, opts.staticKey, opts.testRandomness, opts.suite);
       const { role, suite, handshake, hello, remoteStatic } = flight;
       const name = hello.kind === "pairing" ? hello.name : undefined;
-      const verdict = opts.authorize({ kind: role, remoteStatic, name, stream: hello.stream, suite });
+      const verdict = opts.authorize({
+        kind: role,
+        remoteStatic,
+        name,
+        stream: hello.stream,
+        wait: hello.kind === "pairing" && hello.wait === true,
+        suite,
+      });
       if (!verdict.accept) throw failure(verdict.closeCode ?? CloseCode.UnknownDevice, verdict.reason ?? "refused");
       if (role !== SessionKind.Session && verdict.secret === undefined) {
         throw failure(CloseCode.UnknownDevice, "no pairing is pending");
       }
       const lanUrls = opts.lanUrls ?? [];
       const recordBatching = batching.enabled && hello.recordBatching === true;
+      const shapeGzip =
+        opts.shapeGzip === true &&
+        hello.kind === "session" &&
+        hello.shapeGzip === true &&
+        (hello.stream === undefined || hello.stream === "hc");
+      const codec = shapeGzip ? (await import("./shape-gzip.ts")).shapeCodec(opts.role) : undefined;
+      if (done) return;
       const reply = await answerClientFlight(
         flight,
         opts.hostId,
@@ -249,17 +296,25 @@ export function secureLink(link: ByteLink, options: SecureLinkOptions): Promise<
         opts.testRandomness,
         recordBatching,
         opts.suite?.record,
+        shapeGzip,
       );
-      pending = establish(role, handshake, {
-        peerName: name,
-        lanUrls: [],
-        stream: hello.stream,
-        recordBatching,
-        ...(suite === "hybrid" ? { suite: "hybrid" } : {}),
-      });
+      pending = establish(
+        role,
+        handshake,
+        {
+          peerName: name,
+          lanUrls: [],
+          stream: hello.stream,
+          recordBatching,
+          ...(shapeGzip ? { shapeGzip } : {}),
+          ...(suite === "hybrid" ? { suite: "hybrid" } : {}),
+        },
+        codec,
+      );
       if (hello.kind === "session") pending.hold(hello.early);
       step = confirm;
-      link.send(reply);
+      // Nobody would hear an early answer on a link that is ending.
+      if (!transmit(reply)) return;
       if (hello.kind === "session" && hello.early.byteLength > 0) opts.answerEarly?.(hello.early, pending);
     });
   }

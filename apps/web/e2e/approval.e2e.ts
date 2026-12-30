@@ -134,7 +134,8 @@ test("a link that drops between the claim and the key press shows the failure, p
   await yes(page).click();
   await expect.poll(reads, { timeout: 10_000 }).toBeGreaterThan(readsBefore);
   expect(agent.records()).toMatchObject([{ answer: "allow", outcome: "claimed" }]);
-  const sockets = link.opened();
+  const attaches = () => link.sent().filter((frame) => frame.includes('"method":"terminal.attach"')).length;
+  const attachesBefore = attaches();
   await link.drop(true);
   link.hold();
   await expect(banner(page)).toContainText("The answer did not go through.", { timeout: 15_000 });
@@ -142,7 +143,8 @@ test("a link that drops between the claim and the key press shows the failure, p
   expect(agent.keys()).toEqual([]);
 
   link.restore();
-  await expect.poll(link.opened, { timeout: 20_000 }).toBeGreaterThan(sockets);
+  // A new socket is not the page's connection yet: an answer pressed in between goes to the lost one and fails again.
+  await expect.poll(attaches, { timeout: 20_000 }).toBeGreaterThan(attachesBefore);
   await banner(page).getByRole("button", { name: "Try again" }).click();
   await expect(banner(page)).toHaveCount(0, { timeout: 15_000 });
   await expect.poll(agent.keys, { timeout: 10_000 }).toEqual(["1"]);

@@ -3,13 +3,13 @@ import { DEFAULT_RELAY_URL } from "@doriface/crypto";
 /** `doriface-host --help`: the serve options and every subcommand's one-line form. */
 export const USAGE = `usage: doriface-host [options]
        doriface-host pair [options]
-       doriface-host devices list|revoke <id>
+       doriface-host devices list|revoke <id>|seen
        doriface-host mcp on|off|status [--state-dir <dir>]
        doriface-host mcp join <paired-hostId> [--state-dir <dir>]
        doriface-host fingerprint
        doriface-host connect <hostId | pairing link | code>
        doriface-host mesh pair | mesh join <mesh link | code> | mesh join --from-file <file>
-       doriface-host mesh status [--json] | mesh revoke [--compromised] <member> | mesh rename <member> <name> | mesh leave
+       doriface-host mesh status [--json] | mesh joins | mesh revoke [--compromised] <member> | mesh rename <member> <name> | mesh leave
        doriface-host relay usage [--json]   (what this computer passed through the relay, counted here only)
        doriface-host audit status [--json]  (where the log of remote calls on this machine is, and its write counts)
        doriface-host update [--channel stable|beta] | verify-release <SHA256SUMS.txt> <SHA256SUMS.txt.sig>
@@ -38,6 +38,8 @@ export const USAGE = `usage: doriface-host [options]
   --push-test-origin <origin>  for tests: also post web push notices to this push service origin (port 0: any port)
   --no-resume           bring no program back after a restart, and give terminals no OSC 7577 token
   --require-pq          refuse every X25519 handshake: devices connect only with the hybrid key exchange
+  --no-shape-gzip       send HC replies in the original format: neither echo a client's "gzShape":1 nor offer it when dialing
+  --rollback-pq         publish a signed suite record without the hybrid suite so pinned devices unpin, and accept X25519
   --version             print this host's version
   -h, --help            show this help
 

@@ -4,46 +4,40 @@ import { useShareFocusedPanel } from "./focused-panel.ts";
 import { guideStore } from "../pair/first-run-guide.ts";
 import { useMachineRuns } from "./use-machine-runs.ts";
 import { runParamsFor, type StartSpace } from "./new-terminal.ts";
-import { withoutClaim, type PaneTarget } from "./use-layout.ts";
+import { PICKED, type Showing } from "./showing.ts";
+import type { PaneTarget } from "./use-layout.ts";
 import { chainedSplit, SplitChain } from "./split-chain.ts";
 import { useClosedElsewhere } from "./use-closed-elsewhere.ts";
 import { useStableCallback } from "./use-stable-callback.ts";
-import { type DropReason, useTypeAhead } from "./use-type-ahead.ts";
 import type { WorkspaceState, WorkspaceRoute } from "./use-workspace-state.ts";
 import type { ListedSpace } from "./model.ts";
 
-const NOT_SENT: Readonly<Record<DropReason, string>> = {
-  failed: "The new terminal did not start, so the keys typed for it went nowhere.",
-  slow: "The new terminal took too long to open, so the keys typed for it were dropped.",
-  closed: "The terminal you were typing in is gone.",
-};
-
 /** New terminals and splits share one placement queue and the keyboard catcher. */
 export function useWorkspaceLaunch(
-  { connection, roster, layout, linkUp, toasts, narrow }: WorkspaceState,
-  { showOnPhone, phoneOpen }: WorkspaceRoute,
+  { connection, roster, layout, linkUp, narrow, lines, typeAhead }: WorkspaceState,
+  { phone, showOnPhone, phoneOpen }: WorkspaceRoute,
 ) {
   const { terminals, refresh } = roster;
   const { openTerminal: openInLayout } = layout;
   const opened = useCallback(
-    (address: string, behind = false): Promise<unknown> => {
-      const saving = openInLayout(address, false, undefined, !behind);
-      if (!behind) showOnPhone(address);
+    (address: string, asked: () => Showing = () => PICKED, into?: string): Promise<unknown> => {
+      const how = asked();
+      const saving = openInLayout(address, false, into, how);
+      showOnPhone(address, how);
       return saving;
     },
     [openInLayout, showOnPhone],
   );
-  const notSent = useCallback(
-    (reason: DropReason) =>
-      toasts.add({
-        type: "error",
-        title: "What you typed was not sent",
-        description: NOT_SENT[reason],
-      }),
-    [toasts],
+  const runs = useMachineRuns(
+    connection,
+    opened,
+    refresh,
+    typeAhead,
+    terminals,
+    lines.refused,
+    layout.yieldKeyboard,
+    phone.moves,
   );
-  const typeAhead = useTypeAhead(notSent);
-  const runs = useMachineRuns(connection, opened, refresh, typeAhead, terminals);
   const [splits] = useState(() => new SplitChain());
   // A split key reads focus from the last render; the chain hands a landed split's pane on until this render shows it.
   const shownTab = layout.active?.key;
@@ -56,40 +50,42 @@ export function useWorkspaceLaunch(
   useClosedElsewhere(layout, linkUp && !narrow, terminals, typeAhead);
   // The latest `opened`, into a named space: a tab started from a space screen goes after that space's selected tab once
   // it is the selected one (addTab's `near`), and into that space even when it has no tab to select.
-  const openInSpace = useStableCallback((address: string, key: string, behind: boolean) => {
-    const saving = openInLayout(address, false, key, !behind);
-    if (!behind) showOnPhone(address);
+  const openInSpace = useStableCallback((address: string, key: string, how: Showing) => {
+    const saving = openInLayout(address, false, key, how);
+    showOnPhone(address, how);
     return saving;
   });
   return { typeAhead, runs, opened, splits, inView, openInSpace };
 }
 
 export function terminalCommands(
-  { roster: { terminals }, layout, ids, newDisabled }: WorkspaceState,
+  { roster: { terminals }, layout, ids, lines }: WorkspaceState,
   { runs, opened, splits, inView, openInSpace }: ReturnType<typeof useWorkspaceLaunch>,
   spaces: readonly ListedSpace[],
 ) {
+  // Its tab or split is written on the machine of the tab in view, and starts on the machine of the terminal in focus:
+  // a borrowed pane's is another. Either line down holds it.
+  const tabMachine = layout.active?.machine ?? null;
+  const besideView = () =>
+    runParamsFor(
+      terminals.find((terminal) => terminal.address === inView),
+      startSpace(layout.selectedSpace ?? layout.active?.spaceKey ?? undefined),
+    );
   // A new tab goes to the selected space (openTerminal), so it starts where that space is when no terminal is in focus.
   const newTerminal = (template?: string): void => {
+    if (lines.refused(tabMachine)) return;
+    const into = layout.selectedSpace ?? layout.active?.spaceKey ?? undefined;
     runs.start(
       {
-        ...runParamsFor(
-          terminals.find((terminal) => terminal.address === inView),
-          startSpace(layout.active?.spaceKey),
-        ),
+        ...besideView(),
         ...(template === undefined ? {} : { argv: [template], name: template }),
       },
       // The first run's agent step completes once the terminal really started, not when it was asked for (#668).
-      (address, behind) => {
+      (address, how) => {
         guideStore.opened(address, ids);
-        return opened(address, behind);
+        return opened(address, how, into);
       },
     );
-  };
-  // Every New tab of the shells, its button and its key alike: while it is offered disabled the key does nothing either,
-  // rather than asking the core and reporting the refusal (#2466 review).
-  const newTab = (): void => {
-    if (!newDisabled) newTerminal();
   };
   // The listed space a new terminal is started for, with its id in its machine's document (a tab of it names that).
   const startSpace = (key: string | undefined): StartSpace | undefined => {
@@ -102,11 +98,14 @@ export function terminalCommands(
     const space = spaces.find((each) => each.id === key);
     const addresses = new Set(space?.addresses);
     const near = terminals.find((terminal) => terminal.state === "live" && addresses.has(terminal.address));
+    const params = runParamsFor(near, startSpace(key));
+    // Before the space is shown: a press that starts nothing moves nothing.
+    if (lines.refused(params.on ?? null)) return;
     // The terminal being started holds the keyboard (use-type-ahead): the space's tab in view must not claim it.
-    withoutClaim(() => layout.selectSpace(key));
-    runs.start(runParamsFor(near, startSpace(key)), (address, behind) => {
+    layout.selectSpace(key, { ...PICKED, claims: false });
+    runs.start(params, (address, how) => {
       guideStore.opened(address, ids);
-      return openInSpace(address, key, behind);
+      return openInSpace(address, key, how());
     });
   };
   const split = (axis: Axis, target?: PaneTarget): void => {
@@ -116,15 +115,16 @@ export function terminalCommands(
         : layout.tabs.find((tab) => tab.key === target.tab)?.panes.find((pane) => pane.id === target.pane)?.address;
     const near = terminals.find((terminal) => terminal.address === from);
     const tab = target === undefined ? layout.active : layout.tabs.find((each) => each.key === target.tab);
+    if (lines.refused(tab?.machine ?? null)) return;
     const focused = layout.focused?.id;
     if (tab === undefined || tab === null || tab.transient || focused === undefined) {
-      return runs.start(runParamsFor(near), (address) => layout.split(axis, address, target));
+      return runs.start(runParamsFor(near), (address, how) => layout.split(axis, address, target, undefined, how()));
     }
     return chainedSplit(
       splits,
       { tab: tab.key, focused, source: target?.pane ?? null },
       (place, fail) => runs.start(runParamsFor(near), place, fail),
-      (address, pane, made) => layout.split(axis, address, { tab: tab.key, pane }, made),
+      (address, pane, made, how) => layout.split(axis, address, { tab: tab.key, pane }, made, how),
     );
   };
   // The phone header's split: a new terminal under the open one, in the pane's own tab.
@@ -133,5 +133,6 @@ export function terminalCommands(
     const pane = tab?.panes.find((each) => each.address === address);
     if (tab !== undefined && pane !== undefined) split("column", { tab: tab.key, pane: pane.id });
   };
-  return { newTerminal, newTab, newTabIn, split, splitBelow };
+  const newWaiting = lines.of(besideView().on ?? null) ?? lines.of(tabMachine);
+  return { newTerminal, newTabIn, split, splitBelow, newWaiting };
 }

@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { createInterface } from "node:readline";
 import { DESKTOP_TELEMETRY_FILE } from "../src/main/telemetry.ts";
 import { UPDATES_ENV } from "../src/main/update-mode.ts";
+import { hostAnswer } from "./rig-answer.ts";
 import { RUN_DIR } from "./run-dir.ts";
 
 export const appDir = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -38,13 +39,6 @@ const HOST_RIG = join(appDir, "e2e", "host-rig.ts");
 const HOST_WRAPPER = join(RUN_DIR, "host-wrapper", "host.ts");
 const HOST_RECORDS = join(RUN_DIR, "host-wrapper", "records.jsonl");
 
-interface HostRigAnswer {
-  readonly relay: string;
-  readonly hostCli: string;
-  readonly wrapper: string;
-  readonly records: string;
-}
-
 interface HostRig {
   /** What an app launch's env needs to run its host on the rig's relay: the wrapper as the host binary. */
   readonly env: Record<string, string>;
@@ -61,12 +55,13 @@ function startHostRig(): Promise<HostRig> {
     stdio: ["pipe", "pipe", "inherit"],
   });
   const lines = createInterface({ input: child.stdout });
-  const answer = new Promise<HostRigAnswer>((resolve, reject) => {
+  const answer = new Promise<ReturnType<typeof hostAnswer>>((resolve, reject) => {
     lines.once("line", (line) => {
       try {
-        resolve(JSON.parse(line) as HostRigAnswer);
+        resolve(hostAnswer(line));
       } catch (error) {
-        reject(error instanceof Error ? error : new Error(String(error)));
+        child.kill("SIGTERM");
+        reject(error instanceof Error ? error : new Error("Invalid rig answer"));
       }
     });
     child.once("exit", (code) => reject(new Error(`the host rig exited (code ${String(code)})`)));
@@ -185,8 +180,10 @@ export async function pressNewTab(page: Page, options: { readonly timeout?: numb
     .getByRole("button", { name: "New tab" })
     .or(page.getByRole("button", { name: "New terminal" }))
     .first();
+  // Read before the press: the press can take the button off the screen, and a read after it then waits for good (#5316).
+  const opensMenu = (await button.getAttribute("aria-haspopup", options)) === "menu";
   await button.click(options);
-  if ((await button.getAttribute("aria-haspopup")) === "menu") {
+  if (opensMenu) {
     await page.getByRole("menuitem", { name: /^Terminal/ }).click(options);
   }
   // + > Terminal starts the terminal on the task after its menu closes, and the new terminal then writes the layout and

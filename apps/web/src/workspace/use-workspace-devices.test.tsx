@@ -28,6 +28,8 @@ const container = {
 
 let root: Root;
 
+const lineUp = (): boolean => false;
+
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, window: view });
   root = createRoot(container);
@@ -37,6 +39,8 @@ afterEach(async () => {
   await act(async () => root.unmount());
   for (const key of ["IS_REACT_ACT_ENVIRONMENT", "window"]) Reflect.deleteProperty(globalThis, key);
 });
+
+const noMoves = () => 0;
 
 test("a terminal event beside a machine read that found nothing new leaves the machines context as it was (#2086)", async () => {
   const connection = { hello: { core: { id: "core" } } } as HcConnection;
@@ -53,9 +57,10 @@ test("a terminal event beside a machine read that found nothing new leaves the m
     }) as unknown as WorkspaceState;
   const route = { showOnPhone: nothing } as unknown as WorkspaceRoute;
   const typeAhead = {} as TypeAhead;
+  const yieldKeyboard = () => nothing;
   const seen: Machines[] = [];
   function Workspace({ terminals }: { readonly terminals: readonly Terminal[] }) {
-    const runs = useMachineRuns(connection, nothing, nothing, typeAhead, terminals);
+    const runs = useMachineRuns(connection, nothing, nothing, typeAhead, terminals, lineUp, yieldKeyboard, noMoves);
     seen.push(useWorkspaceDevices(stateNow(), route, runs).machines as Machines);
     return null;
   }

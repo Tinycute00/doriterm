@@ -155,11 +155,6 @@ export function wordRangeAt(terminal: Element, at: Point): { readonly range: Ran
   return range === null ? null : { range, word };
 }
 
-/** The text between two carets, whichever comes first: what a drag from one to the other selects. */
-export function rangeBetween(doc: Document, a: Caret, b: Caret): Range | null {
-  return before(b, a) ? rangeOf(doc, b, a) : rangeOf(doc, a, b);
-}
-
 /**
  * The held word plus what a drag has reached: from the word's start to the finger when the finger is past it, from the
  * finger to the word's end when it is before, and the word itself while the drag is still on it.

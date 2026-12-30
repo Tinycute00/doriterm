@@ -1,4 +1,4 @@
-import { HcConnection } from "@doriface/client";
+import { openPairing } from "@doriface/client";
 import {
   agentPairingCode,
   CloseCode,
@@ -43,6 +43,8 @@ export interface DialOptions {
   /** `"mcp"` opens the host's MCP stream instead of its hc stream (contract v1.12); pairing is the same either way. */
   readonly stream?: "mcp" | undefined;
   readonly traffic?: TrafficClass | undefined;
+  /** Offer the HC reply-shape compression (`"gzShape":1`) on an hc session; on unless false. */
+  readonly shapeGzip?: boolean | undefined;
 }
 
 export interface Dialed {
@@ -75,7 +77,7 @@ export async function dial(target: ConnectTarget, options: DialOptions): Promise
 /** A verified roster supplies the same pinned host key as an individual pairing. */
 export async function dialKnown(
   host: KnownHost,
-  options: Pick<DialOptions, "stateDir" | "device" | "relayUrl" | "createSocket" | "traffic">,
+  options: Pick<DialOptions, "stateDir" | "device" | "relayUrl" | "createSocket" | "traffic" | "shapeGzip">,
   stream: "roster" | "mcp" | undefined,
   signal?: AbortSignal,
 ): Promise<Dialed> {
@@ -97,7 +99,7 @@ export async function dialKnown(
         try {
           signal?.throwIfAborted();
           const held = new HeldLink(link);
-          const session = { ...initiator(host, options.device), suite };
+          const session = { ...initiator(host, options.device, undefined, options.shapeGzip), suite };
           const secure = await secureLink(held, stream === undefined ? session : { ...session, stream });
           return { secure, link, held };
         } catch (error) {
@@ -144,7 +146,7 @@ function refusal(hostId: string, error: unknown, stream?: "mcp"): Error {
 const socketOf = (options: Pick<DialOptions, "createSocket">): { readonly createSocket?: CreateSocket } =>
   options.createSocket === undefined ? {} : { createSocket: options.createSocket };
 
-const initiator = (host: KnownHost, device: KeyPair, pairing?: PairingSecret) =>
+const initiator = (host: KnownHost, device: KeyPair, pairing?: PairingSecret, shapeGzip?: boolean) =>
   ({
     role: "initiator",
     hostId: host.hostId,
@@ -152,6 +154,7 @@ const initiator = (host: KnownHost, device: KeyPair, pairing?: PairingSecret) =>
     remoteStatic: host.hostKey,
     pairing,
     recordBatching: true,
+    shapeGzip: shapeGzip !== false,
   }) as const;
 
 async function resolveHost(target: ConnectTarget, options: DialOptions): Promise<KnownHost> {
@@ -168,13 +171,20 @@ async function resolveHost(target: ConnectTarget, options: DialOptions): Promise
     const { hostId, noiseStaticPub, linkSecret } = target.link;
     const host = { hostId, hostKey: noiseStaticPub, relayUrl: options.relayUrl ?? target.link.relayUrl };
     const agent = target.link.agent === true;
-    return pair(known, host, { mode: "link", linkSecret, name: options.deviceName }, options, undefined, agent);
+    return pair(
+      known,
+      host,
+      { mode: "link", linkSecret, name: options.deviceName, wait: true },
+      options,
+      undefined,
+      agent,
+    );
   }
   const record = await lookupPairSlot({ relayUrl, code: target.code });
   if (record === undefined) throw new Error("no host is pairing with this code on the relay: it may have expired");
   confirmFingerprint(options.fingerprint, record.noiseStaticPub);
   const host = { hostId: record.hostId, hostKey: record.noiseStaticPub, relayUrl };
-  const pairing = { mode: "code", code: target.code, name: options.deviceName } as const;
+  const pairing = { mode: "code", code: target.code, name: options.deviceName, wait: true } as const;
   return pair(known, host, pairing, options, pairSlotOf(target.code));
 }
 
@@ -252,16 +262,19 @@ export async function awaitPairingAnswer(
   agent: boolean,
   log: (line: string) => void,
 ): Promise<void> {
-  if (agent) {
-    log(
-      `Waiting for the owner to approve this agent in Doriterm. Compare this code there: ${agentPairingCode(secure.handshakeHash)}`,
-    );
-  }
-  const bound = agent ? { handshakeTimeoutMs: PAIRING_TTL_MS } : {};
-  const opened = await HcConnection.open(secure, bound).catch((error: unknown) => {
-    if (agent && error instanceof Error && closeCodeOf(error) === CloseCode.UnknownDevice) {
+  let waited = false;
+  const opened = await openPairing(secure, {
+    asks: agent,
+    waitMs: PAIRING_TTL_MS,
+    onWaiting: () => {
+      waited = true;
+      const who = agent ? "the owner to approve this agent in Doriterm" : "approval on the host";
+      log(`Waiting for ${who}. Compare this code there: ${agentPairingCode(secure.handshakeHash)}`);
+    },
+  }).catch((error: unknown) => {
+    if (waited && error instanceof Error && closeCodeOf(error) === CloseCode.UnknownDevice) {
       throw new Error(
-        "the owner denied this agent, or no one approved it before the invite ended: ask for a new invite",
+        `the owner denied this ${agent ? "agent" : "device"}, or no one approved it before the invite ended: ask for a new invite`,
         {
           cause: error,
         },
@@ -298,9 +311,11 @@ async function pair(
         // One socket: the pairing session closes once the host stored this machine (#1418).
         bestOf: 1,
       });
-      return secureLink(link, { ...initiator(host, options.device, pairing), suite }).catch((error: unknown) => {
-        throw refusal(host.hostId, error);
-      });
+      return secureLink(link, { ...initiator(host, options.device, pairing, options.shapeGzip), suite }).catch(
+        (error: unknown) => {
+          throw refusal(host.hostId, error);
+        },
+      );
     },
     (paired) => paired,
   );

@@ -18,6 +18,7 @@ import { trackFeatureUsed, trackNotificationStep } from "../telemetry/track.ts";
 import { reconcile } from "./reconcile.ts";
 import { type HeldKeys, pushRegistrar } from "./registrar.ts";
 import { migratedPrefs } from "./route-cores.ts";
+import { Listeners } from "../storage/listeners.ts";
 
 /** A feed the desktop app could not follow and tries again: why, and how long until the next try. */
 export interface FeedRetry {
@@ -75,8 +76,8 @@ const failure = (what: string, error: unknown): string =>
 /** Settings > Notifications: this device's permission, its subscription on the host, and what it asks to hear. */
 class PushSettings {
   #view: PushView = INITIAL;
-  readonly #listeners = new Set<() => void>();
-  /** Moves run one at a time (see `retarget`). */
+  readonly #listeners = new Listeners();
+  /** What changes the saved route runs one at a time: a step that read it before a move would write the old host back. */
   readonly #moves = new MoveQueue();
   /**
    * Why the last move failed, shown until another move settles or Turn on/off succeeds. Opening Notifications reads the
@@ -84,10 +85,7 @@ class PushSettings {
    */
   #unmoved: string | null = null;
 
-  subscribe = (listener: () => void): (() => void) => {
-    this.#listeners.add(listener);
-    return () => this.#listeners.delete(listener);
-  };
+  readonly subscribe = this.#listeners.subscribe;
 
   get view(): PushView {
     return this.#view;
@@ -102,7 +100,7 @@ class PushSettings {
     const permission = support === "supported" ? await pushRegistrar().permission() : null;
     this.#set({ support, permission });
     if (support !== "supported") return this.#set({ busy: null });
-    await this.#run("check-again", "read the notification settings", async () => {
+    await this.#inTurn("check-again", "read the notification settings", async () => {
       const route = await loadPushRoute();
       const granted = permission === "granted";
       if (!granted || route === undefined) {
@@ -157,7 +155,7 @@ class PushSettings {
     this.#set({ permission });
     if (asks) trackNotificationStep(permission === "granted" ? "permission_granted" : "permission_denied");
     if (permission !== "granted") return;
-    const failed = await this.#run("turn-on", "turn notifications on", async () => {
+    const failed = await this.#inTurn("turn-on", "turn notifications on", async () => {
       await this.#register(routeOf(connectionStore.settings), this.#view.prefs);
       this.#settled(null);
       this.#set({ on: true });
@@ -174,7 +172,7 @@ class PushSettings {
   }
 
   async #turnOff(): Promise<void> {
-    const failed = await this.#run("turn-off", "turn notifications off", async () => {
+    const failed = await this.#inTurn("turn-off", "turn notifications off", async () => {
       const registrar = pushRegistrar();
       const subscription = await registrar.current();
       if (subscription !== null) {
@@ -269,6 +267,11 @@ class PushSettings {
     pushChannel.present();
   }
 
+  /** Runs a step that changes the saved route, once every such step asked before it is done. */
+  #inTurn(busy: NoticeStep, what: string, step: () => Promise<void>): Promise<string | null> {
+    return this.#moves.run(() => this.#run(busy, what, step));
+  }
+
   /** Runs one step with the view naming it; answers why it failed, or null. */
   async #run(busy: NoticeStep, what: string, step: () => Promise<void>): Promise<string | null> {
     this.#set({ busy, error: this.#unmoved });
@@ -292,7 +295,7 @@ class PushSettings {
 
   #set(change: Partial<PushView>): void {
     this.#view = { ...this.#view, ...change };
-    for (const listener of this.#listeners) listener();
+    this.#listeners.notify();
   }
 }
 

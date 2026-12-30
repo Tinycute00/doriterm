@@ -181,12 +181,13 @@ export class Predictor {
     this.#altScreen = altScreen;
     if (entered) this.#drop(0, "alt-screen");
     else this.#cull(this.#sources.now());
-    // The last echo and the next prompt can arrive in one write. At the bottom the row scrolls away, but its
-    // number stays the same (#3294). Compare real cursors, not the predicted one that normally runs ahead.
+    // The last echo and the next prompt can arrive in one write, and the prompt can stand on the row it stood on before:
+    // on the bottom one, which scrolls, and on any other after a `clear` (#3294). Compare real cursors, not the
+    // predicted one that normally runs ahead.
     const cursor = screen.cursor();
     const { row, col } = cursor;
     const move = this.#beforeMove;
-    const returned = move?.cursor.row === row && col < move.cursor.col && row === screen.rows() - 1;
+    const returned = move?.cursor.row === row && col < move.cursor.col;
     // A wrap can put predictions ahead of the host. Keep them until it catches up or moves above the wrap.
     const waiting = (each: Prediction): boolean => each.wrapFrom !== null && each.wrapFrom <= row && each.row > row;
     const stale = this.#predictions.find(
@@ -244,12 +245,6 @@ export class Predictor {
     const cells = open ? this.#predictions.filter((each) => each.epoch <= upTo).map(published) : [];
     this.#shown = { from: this.#predictions, key, cells };
     return cells;
-  }
-
-  /** Where the predicted cursor is drawn: after the last drawn cell, else null (the real cursor shows). */
-  visibleCursor(): CursorPosition | null {
-    const last = this.visible().at(-1);
-    return last === undefined ? null : { row: last.row, col: last.col + last.width };
   }
 
   #predict(text: string, width: 1 | 2, at: CursorPosition): Prediction {

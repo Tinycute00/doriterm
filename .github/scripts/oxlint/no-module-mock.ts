@@ -3,14 +3,7 @@
 // keep upstream's detection, including its `{ spy: true }` observation exception. Upstream does not
 // know bun:test, so bun's mock.module and its vi.mock alias are added here. Per-file counts are pinned
 // in the lint ratchet.
-export type Node = {
-  readonly type: string;
-  readonly [key: string]: unknown;
-};
-
-type RuleContext = {
-  readonly report: (problem: { readonly node: Node; readonly messageId: string }) => void;
-};
+import { child, isNode, type Node, type RuleContext } from "./node.ts";
 
 // Each mocking object (a module's export, also a global when the runner injects it) and the methods on
 // it that replace a whole module. bun:test's `vi.mock` is an alias of `mock.module`.
@@ -29,30 +22,22 @@ const mockerOf = (module: string | null, name: string | null): Mocker | undefine
 
 const testModules: ReadonlySet<string> = new Set(mockers.map((mocker) => mocker.module));
 
-const isNode = (value: unknown): value is Node =>
-  typeof value === "object" && value !== null && typeof Reflect.get(value, "type") === "string";
-
-const child = (node: Node, key: string): Node | undefined => {
-  const value = node[key];
-  return isNode(value) ? value : undefined;
-};
-
 const nodes = (node: Node, key: string): readonly Node[] => {
   const values = Array.isArray(node[key]) ? (node[key] as unknown[]) : [];
   return values.filter(isNode);
 };
 
-const unwrap = (initial: Node): Node => {
+const unwrap = (initial: Node | undefined): Node | undefined => {
   let node = initial;
   while (
-    node.type === "TSAsExpression" ||
-    node.type === "TSSatisfiesExpression" ||
-    node.type === "TSNonNullExpression" ||
-    node.type === "TSTypeAssertion" ||
-    node.type === "ParenthesizedExpression" ||
-    node.type === "AwaitExpression"
+    node?.type === "TSAsExpression" ||
+    node?.type === "TSSatisfiesExpression" ||
+    node?.type === "TSNonNullExpression" ||
+    node?.type === "TSTypeAssertion" ||
+    node?.type === "ParenthesizedExpression" ||
+    node?.type === "AwaitExpression"
   ) {
-    node = child(node, node.type === "AwaitExpression" ? "argument" : "expression") as Node;
+    node = child(node, node.type === "AwaitExpression" ? "argument" : "expression");
   }
   return node;
 };
@@ -69,13 +54,13 @@ const propertyName = (member: Node): string | null => {
 };
 
 const identifier = (node: Node | undefined): string | null => {
-  const target = node === undefined ? undefined : unwrap(node);
+  const target = unwrap(node);
   return target?.type === "Identifier" ? String(target["name"]) : null;
 };
 
 // A require function: `require` itself, or one made inline by `createRequire(import.meta.url)`.
 const isRequire = (initial: Node | undefined): boolean => {
-  const node = initial === undefined ? undefined : unwrap(initial);
+  const node = unwrap(initial);
   if (node === undefined) return false;
   if (identifier(node) === "require") return true;
   return node.type === "CallExpression" && identifier(child(node, "callee")) === "createRequire";
@@ -84,9 +69,15 @@ const isRequire = (initial: Node | undefined): boolean => {
 // `require(x)`, `createRequire(...)(x)` and `import(x)` load the same module as a static import.
 const loadedModule = (initial: Node): string | null => {
   const node = unwrap(initial);
+  if (!node) return null;
   if (node.type === "ImportExpression") return nameOf(child(node, "source"));
   if (node.type !== "CallExpression" || !isRequire(child(node, "callee"))) return null;
   return nameOf(nodes(node, "arguments")[0]);
+};
+
+const loadedTestModule = (node: Node): string | null => {
+  const module = loadedModule(node);
+  return module !== null && testModules.has(module) ? module : null;
 };
 
 // upstream: `vi.mock(path, { spy: true })` keeps the real module and only observes it.
@@ -122,22 +113,19 @@ const noModuleMock = {
     const namespaces = new Map<string, string>();
     const imported = new Set<string>();
     const declarators: Node[] = [];
-    const calls: Node[] = [];
-
-    const loadedTestModule = (node: Node): string | null => {
-      const module = loadedModule(node);
-      return module !== null && testModules.has(module) ? module : null;
-    };
+    const calls: { call: Node; callee: Node; object: Node }[] = [];
 
     const objectOf = (initial: Node): Mocker | undefined => {
       const node = unwrap(initial);
+      if (!node) return undefined;
       if (node.type === "Identifier") {
         const name = String(node["name"]);
         if (objects.has(name) || imported.has(name)) return objects.get(name);
         return mockers.find((mocker) => mocker.global && mocker.name === name);
       }
       if (node.type !== "MemberExpression") return undefined;
-      const object = child(node, "object") as Node;
+      const object = child(node, "object");
+      if (!object) return undefined;
       return mockerOf(namespaces.get(identifier(object) ?? "") ?? loadedTestModule(object), propertyName(node));
     };
 
@@ -194,15 +182,17 @@ const noModuleMock = {
         declarators.push(node);
       },
       CallExpression: (node: Node) => {
-        if (unwrap(child(node, "callee") as Node).type === "MemberExpression") calls.push(node);
+        const callee = unwrap(child(node, "callee"));
+        if (callee?.type !== "MemberExpression") return;
+        const object = child(callee, "object");
+        if (object) calls.push({ call: node, callee, object });
       },
       // Resolved after the whole file is read, so a call above its import or require still counts.
       "Program:exit": () => {
         let bound = true;
         while (bound) bound = declarators.map(bind).includes(true);
-        for (const call of calls) {
-          const callee = unwrap(child(call, "callee") as Node);
-          const mocker = objectOf(child(callee, "object") as Node);
+        for (const { call, callee, object } of calls) {
+          const mocker = objectOf(object);
           const method = propertyName(callee) ?? "";
           if (mocker === undefined || !(mocker.methods as readonly string[]).includes(method)) continue;
           if (mocker.module === "vitest" && observes(call)) continue;

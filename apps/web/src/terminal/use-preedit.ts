@@ -2,7 +2,9 @@ import type { WTerm } from "@wterm/react";
 import { useEffect, useMemo } from "react";
 import { wideGlyphScaler } from "./face-scales.ts";
 import { CodepointWidths, type PreeditCodepoint, preeditRange } from "./preedit.ts";
+import { ptyFitScaleOf, shownCellWidth } from "./pty-fit-scale.ts";
 import type { PredictedCursor } from "./use-prediction-overlay.ts";
+import { Listeners } from "../storage/listeners.ts";
 
 export interface LivePreedit {
   readonly text: () => string;
@@ -11,19 +13,14 @@ export interface LivePreedit {
 
 function preeditChannel(): LivePreedit & { readonly set: (next: string) => void } {
   let current = "";
-  const listeners = new Set<() => void>();
+  const listeners = new Listeners();
   return {
     text: () => current,
-    subscribe: (changed) => {
-      listeners.add(changed);
-      return () => {
-        listeners.delete(changed);
-      };
-    },
+    subscribe: listeners.subscribe,
     set: (next) => {
       if (next === current) return;
       current = next;
-      for (const listener of listeners) listener();
+      listeners.notify();
     },
   };
 }
@@ -104,7 +101,7 @@ export function usePreedit(wt: WTerm | null, predicted: PredictedCursor | null =
       const bridge = wt.bridge;
       const first = element.querySelector<HTMLElement>(".term-row:not(.term-scrollback-row)");
       if (mine !== generation || bridge === null || first === null) return;
-      const cell = Number.parseFloat(getComputedStyle(element).getPropertyValue("--term-cell-width"));
+      const cell = shownCellWidth(element);
       if (!(cell > 0)) return;
       const cols = bridge.getCols();
       const cursor = predicted?.cursor() ?? bridge.getCursor();
@@ -119,6 +116,7 @@ export function usePreedit(wt: WTerm | null, predicted: PredictedCursor | null =
         shown = element.ownerDocument.createElement("div");
         shown.className = "term-row term-preedit";
         shown.setAttribute("aria-hidden", "true");
+        shown.style.transformOrigin = "left top";
         element.dataset["preedit"] = "";
         element.appendChild(shown);
       }
@@ -127,6 +125,10 @@ export function usePreedit(wt: WTerm | null, predicted: PredictedCursor | null =
       }
       if (shown.style.left !== left) shown.style.left = left;
       if (shown.style.top !== top) shown.style.top = top;
+      // Drawn over the grid, not in it: its cells take the scale the grid is shown at until this input leads the size.
+      const scale = ptyFitScaleOf(element);
+      const transform = scale === 1 ? "" : `scale(${scale})`;
+      if (shown.style.transform !== transform) shown.style.transform = transform;
     };
     const show = (text: string): void => {
       if (composing === "") {

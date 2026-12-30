@@ -17,6 +17,7 @@ import {
   useState,
 } from "react";
 import { cn } from "../lib/cn.ts";
+import { type Waiting, waitingProps } from "../lib/waiting.ts";
 import { skipMenuHandler } from "./menu-events.ts";
 import { Kbd } from "./kbd.tsx";
 import { fitsViewportWidth, modalLayer, overlaySurface } from "./overlay.ts";
@@ -40,6 +41,8 @@ export interface MenuProps {
   readonly modal?: boolean;
   /** The trigger cannot open the menu now: Base UI's trigger owns the button's disabled state, so it is set here. */
   readonly disabled?: boolean;
+  /** Given while what the menu offers waits (its trigger's `waiting`): a press runs this, which says why, and opens nothing. */
+  readonly refuse?: (() => void) | undefined;
 }
 
 /**
@@ -51,6 +54,22 @@ const bounded = cn("max-h-(--available-height) overflow-y-auto overscroll-contai
 /** Brings the item marked `aria-current` (the session open now) into view inside an opened menu. */
 function revealCurrent(popup: HTMLElement | null): void {
   popup?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: "nearest" });
+}
+
+/**
+ * Rendered in every menu's popup: the popup takes the keyboard as it is drawn. Base UI moves the focus in only on the
+ * next frame, and a key pressed before that frame still went to what had the focus: a terminal keeps Escape for its
+ * program, so the menu never heard it and stayed open (#3946). A microtask, so Base UI has first noted, in this commit's
+ * layout effects, where the focus was and goes back to. A focus already inside the popup stays.
+ */
+function TakeKeyboard({ popup }: { readonly popup: RefObject<HTMLElement | null> }): null {
+  useLayoutEffect(() => {
+    queueMicrotask(() => {
+      const element = popup.current;
+      if (element !== null && !element.contains(document.activeElement)) element.focus({ preventScroll: true });
+    });
+  }, [popup]);
+  return null;
 }
 
 /** Closes the Menu an item is in, for a submenu's row that acts on a click as well as opening its submenu. */
@@ -70,6 +89,7 @@ export function Menu(props: MenuProps) {
     popupRef,
     modal,
     disabled = false,
+    refuse,
   } = props;
   const popup = useRef<HTMLDivElement | null>(null);
   const actions = useRef<BaseMenu.Root.Actions | null>(null);
@@ -81,7 +101,11 @@ export function Menu(props: MenuProps) {
       actionsRef={actions}
       {...(defaultOpen === undefined ? {} : { defaultOpen })}
       {...(modal === undefined ? {} : { modal })}
-      {...(onOpenChange === undefined ? {} : { onOpenChange: (open: boolean) => onOpenChange(open) })}
+      onOpenChange={(open, details) => {
+        if (!open || refuse === undefined) return onOpenChange?.(open);
+        details.cancel();
+        refuse();
+      }}
       onOpenChangeComplete={(open) => open && revealCurrent(popup.current)}
     >
       <BaseMenu.Trigger ref={anchor} render={trigger} disabled={disabled} />
@@ -108,6 +132,7 @@ export function Menu(props: MenuProps) {
             {...(finalFocus === undefined ? {} : { finalFocus })}
             className={cn(overlaySurface, "min-w-48 p-1", bounded, className)}
           >
+            <TakeKeyboard popup={popup} />
             <CloseMenu.Provider value={close}>{children}</CloseMenu.Provider>
           </BaseMenu.Popup>
         </BaseMenu.Positioner>
@@ -131,7 +156,9 @@ export interface ContextMenuProps {
 
 export function ContextMenu({ trigger, children, open, onOpenChange, finalFocus, popupRef }: ContextMenuProps) {
   const anchor = useRef<HTMLDivElement>(null);
-  const surface = useSurfaceRef("floating", popupRef, anchor);
+  const ownPopup = useRef<HTMLDivElement | null>(null);
+  const popup = popupRef ?? ownPopup;
+  const surface = useSurfaceRef("floating", popup, anchor);
   return (
     <BaseContextMenu.Root
       {...(open === undefined ? {} : { open })}
@@ -145,6 +172,7 @@ export function ContextMenu({ trigger, children, open, onOpenChange, finalFocus,
             {...(finalFocus === undefined ? {} : { finalFocus })}
             className={cn(overlaySurface, "min-w-48 p-1", bounded)}
           >
+            <TakeKeyboard popup={popup} />
             {children}
           </BaseContextMenu.Popup>
         </BaseContextMenu.Positioner>
@@ -188,7 +216,8 @@ interface MountedPointMenuProps extends PointMenuProps {
 }
 
 function MountedPointMenu({ at, onClose, children, label, bottom, mounted, setMounted }: MountedPointMenuProps) {
-  const surface = useSurfaceRef("floating");
+  const popup = useRef<HTMLDivElement | null>(null);
+  const surface = useSurfaceRef("floating", popup);
   const open = at !== null;
   useLayoutEffect(() => setMounted(true), [setMounted]);
   const anchor =
@@ -208,6 +237,7 @@ function MountedPointMenu({ at, onClose, children, label, bottom, mounted, setMo
           className={modalLayer}
         >
           <BaseMenu.Popup ref={surface} aria-label={label} className={cn(overlaySurface, "min-w-48 p-1", bounded)}>
+            <TakeKeyboard popup={popup} />
             {children}
           </BaseMenu.Popup>
         </BaseMenu.Positioner>
@@ -219,6 +249,15 @@ function MountedPointMenu({ at, onClose, children, label, bottom, mounted, setMo
 /** A line of text at the head of a menu, not an item: e.g. where a link really goes. */
 export function MenuCaption({ children }: { readonly children: ReactNode }) {
   return <div className="max-w-80 px-2 pt-1 pb-1.5 font-mono text-xs break-all text-muted-foreground">{children}</div>;
+}
+
+/** Why the items below it are disabled, in a sentence; they name it by `id` in aria-describedby. */
+export function MenuReason({ id, children }: { readonly id: string; readonly children: ReactNode }) {
+  return (
+    <p id={id} className="max-w-64 px-2 pt-1 pb-1.5 text-xs text-pretty text-muted-foreground">
+      {children}
+    </p>
+  );
 }
 
 /** A menu item lights at once and fades over --duration-micro when the pointer or the keys move on (DESIGN.md 6). */
@@ -242,13 +281,16 @@ export interface MenuItemProps extends Omit<ComponentProps<typeof BaseMenu.Item>
   readonly icon?: ReactNode;
   readonly keys?: readonly string[];
   readonly destructive?: boolean;
+  /** Cannot run now and says why; a press still reaches `onClick`, which tells the person instead of acting. */
+  readonly waiting?: Waiting | null | undefined;
   readonly children: ReactNode;
 }
 
-export function MenuItem({ icon, keys, destructive = false, children, ...props }: MenuItemProps) {
+export function MenuItem({ icon, keys, destructive = false, waiting, children, ...props }: MenuItemProps) {
   return (
     <BaseMenu.Item
       {...props}
+      {...waitingProps(waiting)}
       className={cn(ITEM, destructive && "text-destructive [&_svg]:text-destructive", DISABLED)}
     >
       {icon}

@@ -228,7 +228,10 @@ export class HostSize {
    */
   shown(stream: SizedStream | null, view: ViewGrid): void {
     this.#view = view;
-    fitGrid(view);
+    if (this.#touch && !this.#watching && this.#followingPty) {
+      this.#setFollowing(false);
+      this.#withMatchingPty(() => fitOwnBox(view));
+    } else fitGrid(view);
     if (!this.#watching) this.resize(stream, view.cols, view.rows);
   }
 
@@ -298,6 +301,27 @@ export class HostSize {
   }
 
   /**
+   * A press in the terminal is use, as focus is: this view sizes the host again. With the field already focused no focus
+   * event says so, and the size says it to the core without telling the program of a focus that never changed (#5153).
+   * Without it the press is about to focus the field. A watching view still claims nothing (D1).
+   */
+  pressed(stream: SizedStream | null): void {
+    const view = this.#view;
+    if (!this.#focused || this.#watching || view === null) return;
+    this.#background = false;
+    this.#unsent = null;
+    if (this.#followingPty) {
+      this.#setFollowing(false);
+      this.#withMatchingPty(() => fitOwnBox(view));
+    }
+    const own = { cols: view.cols, rows: view.rows };
+    if (this.#holding) this.#held = own;
+    // A size the pty has already is only a sign of use: the program redraws nothing for it.
+    else if (own.cols === this.#sent?.cols && own.rows === this.#sent.rows) stream?.resize(own.cols, own.rows);
+    else this.#send(stream, own);
+  }
+
+  /**
    * The pty's size as the core has it (the attach's answer, then each core RESIZE). A watching view or an unfocused /
    * background desktop pane that gave the core this size leads and follows its own box; any other size belongs to another
    * viewer, which this view draws at so full-width TUI footers never wrap into ghost rows (#2974, #3594). `leads` is the
@@ -308,12 +332,14 @@ export class HostSize {
     this.#view = view;
     if (stream === null) return;
     this.#sent = size;
+    const matched = this.#given.findIndex((given) => given.cols === size.cols && given.rows === size.rows);
     if (this.#touch) {
-      if (!this.#watching) return;
+      // A phone in use draws its own grid while it leads; once another viewer took the size it follows, as one that only
+      // watches does, until it is used again (#2976).
+      if (!this.#watching && !this.#followingPty && (leads ?? matched >= 0)) return;
     } else if (!this.#background && this.#focused && !this.#followingPty) {
       return;
     }
-    const matched = this.#given.findIndex((given) => given.cols === size.cols && given.rows === size.rows);
     this.#leads = leads ?? matched >= 0;
     // The core may say this view leads at a size it has not given yet (its preference applied on taking control).
     const mine = this.#leads ? Math.max(matched, 0) : matched;

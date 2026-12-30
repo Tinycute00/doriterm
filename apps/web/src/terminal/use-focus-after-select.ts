@@ -44,7 +44,7 @@ export function useFocusAfterSelect(wt: WTerm | null, trimCopy: boolean): void {
       const range = selection !== null && selection.rangeCount > 0 ? within(element, selection.getRangeAt(0)) : null;
       // The selection is emptied before the input takes focus, so focusing puts the input's caret back as the document's
       // selection. Emptied after, the input keeps focus with no caret, and macOS's Korean input method commits each jamo.
-      if (!longPressed(element)) keepPressSelection(selection, element, range);
+      if (!longPressed(element) && heldSelection(element) === null) keepPressSelection(selection, element, range);
       wt.focus();
     };
     const press = (event: MouseEvent): void => {
@@ -88,6 +88,8 @@ export function useFocusAfterSelect(wt: WTerm | null, trimCopy: boolean): void {
       event.stopPropagation();
       const copied = copiedText(held.text, trimCopy);
       if (copied !== "") void navigator.clipboard?.writeText(copied).catch(() => undefined);
+      // The next Ctrl+C is the program's again. Not before the key is up: its repeats would stop the program.
+      if (event.ctrlKey && !event.shiftKey) document.addEventListener("keyup", drop, { once: true });
     };
     // Text no key came with (dictated, picked, suggested) ends the selection as a typed key does, once it is committed:
     // what is still composing leaves it (#592).
@@ -115,6 +117,7 @@ export function useFocusAfterSelect(wt: WTerm | null, trimCopy: boolean): void {
       document.removeEventListener("mouseup", restore);
       document.removeEventListener("mousedown", buttonDown, true);
       document.removeEventListener("keydown", onKeyDown, true);
+      document.removeEventListener("keyup", drop);
       element.removeEventListener("input", onInput);
       element.removeEventListener("compositionend", onComposed);
       document.removeEventListener("selectionchange", selectionChanged);

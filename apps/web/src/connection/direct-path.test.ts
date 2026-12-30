@@ -12,12 +12,12 @@ import { installShellForwarder, type ShellForwarder } from "./direct-forward.tes
 import { DEFAULT_SETTINGS } from "./settings.ts";
 import { SuitePins } from "./suite-pins.ts";
 import { memoryStore } from "../storage/idb.ts";
+import { scriptOffer } from "../../../host/src/testing/app-offer.ts";
 
 // The direct path is off (#2070): these are the mechanism's tests, run with the switch on for the test alone, so the
 // path a later decision may turn back on stays proven. relay-only.test.ts proves the default.
 const ON: OpenOptions = { directPath: true };
 
-const CLI = join(import.meta.dir, "..", "..", "..", "host", "src", "cli.ts");
 const stateDir = mkdtempSync(join(tmpdir(), "dw-direct-path-"));
 const otherStateDir = mkdtempSync(join(tmpdir(), "dw-direct-path-other-"));
 const device = rawStaticKey(generateX25519());
@@ -33,14 +33,10 @@ let lanUrl: string;
 let otherLanUrl: string;
 
 async function newOffer(): Promise<{ readonly link: PairingOffer; readonly code: string }> {
-  const args = ["pair", "--no-qr", "--web-origin", "https://web.example", "--state-dir", stateDir];
-  const proc = Bun.spawn([process.execPath, CLI, ...args], { stdout: "pipe", stderr: "pipe" });
-  const stdout = await new Response(proc.stdout).text();
-  const url = stdout.split("\n").find((line) => line.startsWith("https://web.example/pair#"));
-  const code = /^code\s+(\S{4}) (\S{4})/m.exec(stdout);
-  const parsed = parsePairingFragment(new URL(url ?? "https://x").hash);
-  if ((await proc.exited) !== 0 || code === null || !parsed.ok) throw new Error(`pair failed: ${stdout}`);
-  return { link: { ...parsed.offer, relayUrl: bridge.url }, code: `${code[1]}${code[2]}` };
+  const { url, code } = await scriptOffer(stateDir);
+  const parsed = parsePairingFragment(new URL(url).hash);
+  if (!parsed.ok) throw new Error(parsed.reason);
+  return { link: { ...parsed.offer, relayUrl: bridge.url }, code };
 }
 
 /** A port nothing listens on: bound once and released, so connecting to it is refused at once. */
@@ -54,12 +50,12 @@ async function closedPort(): Promise<number> {
 
 /** A listener that accepts the socket and never answers, as a host that is there but not awake does. */
 function silentListener(): { readonly url: string; readonly stop: () => void } {
-  const server = Bun.listen<undefined>({
+  const server = Bun.listen({
     hostname: "127.0.0.1",
     port: 0,
     socket: { data: () => undefined, open: () => undefined, close: () => undefined },
   });
-  return { url: `ws://127.0.0.1:${server.port}/v1/e2ee`, stop: () => void server.stop(true) };
+  return { url: `ws://127.0.0.1:${server.port}/v1/e2ee`, stop: () => server.stop(true) };
 }
 
 function relayDials(): number {

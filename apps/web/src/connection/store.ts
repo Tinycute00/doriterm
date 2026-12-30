@@ -1,4 +1,5 @@
 import type { HcConnection } from "@doriface/client";
+import { CloseCode } from "@doriface/crypto";
 import { RedialStreak } from "./redial-streak.ts";
 import { useSyncExternalStore } from "react";
 import type { HostStartFailure } from "../desktop/bridge.ts";
@@ -16,6 +17,7 @@ import { helloName } from "./hello-name.ts";
 import { closeCodeOf, isFinal } from "./host-failure.ts";
 import { MeshConnections, type MemberEntry } from "./mesh-connections.ts";
 import { reconnectDelay } from "./reconnect-delay.ts";
+import { DialLimitError, DialPlace } from "./relay-dial-budget.ts";
 import { type ResumeWiring, wireResume } from "./resume-wiring.ts";
 import {
   type ConnectionSettings,
@@ -35,6 +37,7 @@ import {
 } from "./visibility-watch.ts";
 import { resumeOnWake, unprovenLinks } from "./wake.ts";
 import { WakeProbe, type WakeProbing } from "./wake-probe.ts";
+import { Listeners } from "../storage/listeners.ts";
 
 /** How a live link ended: the close code its socket gave, and whether this client closed it itself (a wake check). */
 export interface LinkDrop {
@@ -107,7 +110,7 @@ export interface LocalHostStarter {
 export class ConnectionStore {
   #settings: ConnectionSettings;
   #state: ConnectionState = { phase: "unconfigured" };
-  #listeners = new Set<() => void>();
+  readonly #listeners = new Listeners();
   #abort: AbortController | null = null;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #stale: HcConnection | null = null;
@@ -124,7 +127,9 @@ export class ConnectionStore {
   /** A paused retry already woke on this tick, so a same-tick `resumeOnWake` does not abort it. */
   #wokeThisTick = false;
   /** Whether this store is the workspace's selected machine (true by default for standalone stores). */
-  #selected = true;
+  readonly #place = new DialPlace();
+  /** The last failure was a host's prepared answer that was out of date. */
+  #outdated = false;
   /** Unreachable-host streak and link stability between attempts (redial-streak.ts, doriterm#4095). */
   readonly #streak = new RedialStreak();
   /** Offline retry timer is paused because the page is hidden; wakes immediately (0 ms) on return. */
@@ -181,10 +186,7 @@ export class ConnectionStore {
     return this.#state;
   }
 
-  subscribe = (listener: () => void): (() => void) => {
-    this.#listeners.add(listener);
-    return () => this.#listeners.delete(listener);
-  };
+  readonly subscribe = this.#listeners.subscribe;
 
   /** Saves and connects with `settings`; a release build keeps the production relay whatever relay they name. */
   update(settings: ConnectionSettings): void {
@@ -241,7 +243,7 @@ export class ConnectionStore {
 
   /** Marks whether this member is the workspace's selected machine; unselected offline peers use slower backoff. */
   setSelected(selected: boolean): void {
-    this.#selected = selected;
+    this.#place.set(selected);
     if (selected) this.#streak.startOver();
   }
 
@@ -266,10 +268,12 @@ export class ConnectionStore {
     const relayFirst = this.#relayFirst;
     this.#relayFirst = false;
     const options: OpenOptions = {
+      place: this.#place,
       ...(relayFirst ? { skipDirect: true } : {}),
       // Initial fresh connect keeps best-of-3 for lowest latency; retries and post-4404 probes open 1 socket.
       ...(attempt > 0 || this.#streak.singleSocket ? { bestOf: 1 } : {}),
     };
+    this.#place.limited = false;
     this.#redialing(attempt);
     const started = this.#now();
     try {
@@ -283,7 +287,7 @@ export class ConnectionStore {
       if (this.#abort !== abort) return;
       if (error instanceof AttemptTimeoutError) {
         this.#budget.timedOut();
-        this.#retry(error, attempt + 1);
+        this.#retry(this.#place.limited ? new DialLimitError(error.message) : error, attempt + 1);
         return;
       }
       if (abort.signal.aborted) return;
@@ -386,7 +390,7 @@ export class ConnectionStore {
 
   #delayFor(attempt: number, hostOffline: boolean): number {
     const offlineStreak = this.#streak.streak;
-    return reconnectDelay({ attempt, hostOffline, selected: this.#selected, offlineStreak, random: this.#random });
+    return reconnectDelay({ attempt, hostOffline, selected: this.#place.inView, offlineStreak, random: this.#random });
   }
 
   /** No network to try on: keep the waiting state and its countdown, and dial nothing (#636). */
@@ -478,6 +482,12 @@ export class ConnectionStore {
   }
 
   #retry(error: Error, attempt: number, drop?: LinkDrop): void {
+    // The host's prepared answer was out of date (contract v1.16): it has the new one now, so the next dial goes at once and
+    // nothing is said. A second one in a row is treated as any lost link.
+    const outdated = closeCodeOf(error) === CloseCode.StaleHello;
+    const again = outdated && !this.#outdated;
+    this.#outdated = outdated;
+    if (again) return void this.#again(attempt);
     const dropped = drop === undefined ? {} : { drop };
     const settling =
       this.#settings.viewMember === true &&
@@ -606,7 +616,7 @@ export class ConnectionStore {
 
   #set(state: ConnectionState): void {
     this.#state = state;
-    for (const listener of this.#listeners) listener();
+    this.#listeners.notify();
   }
 }
 
@@ -628,7 +638,11 @@ export function useConnection(store: Pick<MeshConnections, "subscribe" | "state"
 
 /** The saved connection settings, drawn again whenever they change: a view that reads them subscribes here (#813). */
 export function useConnectionSettings(): ConnectionSettings {
-  return useSyncExternalStore(connectionStore.subscribe, () => connectionStore.settings);
+  return useSyncExternalStore(
+    connectionStore.subscribe,
+    () => connectionStore.settings,
+    () => connectionStore.settings,
+  );
 }
 
 /** Every member and its own connection state, for a list that marks one machine offline rather than the whole app. */

@@ -3,11 +3,18 @@ import { FAKE_RELAY } from "./capture-relay.ts";
 import type { FakeRelayHost } from "./relay-route.ts";
 
 export async function routeOnlyRelay(page: Page, host: FakeRelayHost): Promise<void> {
-  await page.routeWebSocket(/.*/, (socket) => {
-    if (!socket.url().startsWith(`${FAKE_RELAY}/`)) socket.close({ code: 4404, reason: "relay only" });
+  await page.routeWebSocket(/.*/, async (socket) => {
+    if (!socket.url().startsWith(`${FAKE_RELAY}/`)) await socket.close({ code: 4404, reason: "relay only" });
     else throw new Error("the relay route did not intercept its socket");
   });
   await host.route(page);
+}
+
+/** The six digits the joining page shows: only this side has them, and the owner types them on the inviting one. */
+export async function shownDigits(page: Page): Promise<string> {
+  const shown = page.getByLabel("Join code");
+  await expect(shown).toHaveText(/^\d{3} \d{3}$/);
+  return shown.innerText();
 }
 
 /** The default identity's membership: the one a first join stores (#2861 keeps every mesh in one record). */

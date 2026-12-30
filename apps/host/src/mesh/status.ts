@@ -1,9 +1,9 @@
 import { base64urlDecode, fingerprintOf, hostIdOf } from "@doriface/crypto";
 import {
+  isMeshName,
   MESH_LINE_STATES_WITH_REASON,
   MESH_STATUS_VERSION,
   type MeshMemberStatus,
-  type MeshNotice,
   type MeshPendingJoin,
   type MeshRemovedStatus,
   type MeshRevokedStatus,
@@ -11,12 +11,14 @@ import {
   type MeshStuckReason,
   SOLO_JOINS_VERSION,
   type SoloJoins,
+  standingNotices,
 } from "@doriface/protocol";
 import { MAX_OPEN_RECORDS } from "@doriface/mesh";
 import type { MeshSources, PendingJoinFact } from "./status-sources.ts";
 
-/** How long a new-member notice shows, and how long a member may be unreachable before status offers a revoke. */
-export const NOTICE_MS = 7 * 24 * 60 * 60 * 1000;
+export { NOTICE_MS } from "../state/join-log.ts";
+
+/** How long a member may be unreachable before status offers a revoke. */
 export const UNREACHABLE_REVOKE_MS = 7 * 24 * 60 * 60 * 1000;
 
 export const hostIdOfKey = (signPub: string): string => hostIdOf(base64urlDecode(signPub));
@@ -32,6 +34,9 @@ function admitterOf(sources: MeshSources, key: string): string | undefined {
   return admitter === key ? undefined : admitter;
 }
 
+/** The name for a key that has none: its hostId, written as a name. */
+const nameOfId = (hostId: string): string => (isMeshName(hostId) ? hostId : `id-${hostId}`);
+
 interface Names {
   readonly hostId: (key: string) => string;
   readonly name: (key: string) => string;
@@ -39,7 +44,7 @@ interface Names {
 
 function namesOf(sources: MeshSources): Names {
   const name = (key: string): string =>
-    sources.view.name.get(key) ?? sources.revocations.get(key)?.name ?? hostIdOfKey(key);
+    sources.view.name.get(key) ?? sources.revocations.get(key)?.name ?? nameOfId(hostIdOfKey(key));
   return { hostId: hostIdOfKey, name };
 }
 
@@ -69,8 +74,9 @@ function member(sources: MeshSources, names: Names, key: string, now: Date): Mes
     admittedBy: admitter === undefined ? null : names.hostId(admitter),
     overCap: false,
     line: self ? "self" : (line?.state ?? "absent"),
-    lineReason: line !== undefined && MESH_LINE_STATES_WITH_REASON.includes(line.state) ? line.reason : null,
-    helloCoreId: line?.helloCoreId ?? null,
+    // The core and the other side word these two: an empty text is none.
+    lineReason: line !== undefined && MESH_LINE_STATES_WITH_REASON.includes(line.state) ? line.reason || null : null,
+    helloCoreId: line?.helloCoreId || null,
     replacedMachine: line?.replaced ?? null,
     presence: peer?.presence ?? false,
     lastSync: iso(peer?.lastSync ?? null),
@@ -113,26 +119,13 @@ function removedOf(sources: MeshSources, names: Names): MeshRemovedStatus[] {
   }));
 }
 
-function noticesOf(sources: MeshSources, names: Names, now: Date): MeshNotice[] {
-  return [...sources.view.members].flatMap((key) => {
-    const seen = sources.local.noticed.get(key);
-    const admitter = admitterOf(sources, key);
-    const noise = sources.view.noise.get(key);
-    if (key === sources.local.self || seen === undefined || admitter === undefined || noise === undefined) return [];
-    const until = seen.getTime() + NOTICE_MS;
-    if (now.getTime() >= until) return [];
-    return [
-      {
-        hostId: names.hostId(key),
-        name: names.name(key),
-        admittedBy: names.hostId(admitter),
-        fingerprint: fingerprintOfKey(noise),
-        seenAt: seen.toISOString(),
-        until: new Date(until).toISOString(),
-      },
-    ];
-  });
-}
+const noticesOf = (sources: MeshSources, names: Names, now: Date): Pick<MeshStatus, "notices" | "noticesMore"> => {
+  const { notices, more } = standingNotices(
+    sources.notices.filter((notice) => notice.hostId !== names.hostId(sources.local.self)),
+    now.getTime(),
+  );
+  return { notices, ...(more === 0 ? {} : { noticesMore: more }) };
+};
 
 function stuckOf(sources: MeshSources, names: Names, now: Date): MeshStuckReason[] {
   const { local, view } = sources;
@@ -169,8 +162,9 @@ function pendingJoinsOf(pending: readonly PendingJoinFact[]): MeshPendingJoin[] 
     fingerprint: fingerprintOfKey(join.noisePub),
     expiresAt: join.expiresAt.toISOString(),
     kind: join.kind,
-    ...(join.code === undefined ? {} : { code: join.code }),
+    ...(join.via === undefined ? {} : { via: join.via }),
     ...(join.joinerConfirmed === undefined ? {} : { joinerConfirmed: join.joinerConfirmed }),
+    ...(join.mcp === undefined ? {} : { mcp: join.mcp }),
   }));
 }
 
@@ -197,7 +191,8 @@ export function meshStatus(sources: MeshSources, now: Date): MeshStatus {
     members: [...view.members].map((key) => member(sources, names, key, now)),
     revoked: revokedOf(sources, names),
     removed: removedOf(sources, names),
-    notices: noticesOf(sources, names, now),
+    ...noticesOf(sources, names, now),
+    ...(sources.noticesProblem === undefined ? {} : { noticesProblem: sources.noticesProblem }),
     pending: pendingJoinsOf(sources.pending),
     budget: {
       waiting: budget.waiting,

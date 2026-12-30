@@ -1,16 +1,10 @@
-import { describe, expect, test } from "bun:test";
-import type { Terminal } from "@doriface/protocol";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { terminal } from "../roster/fake-core.test-support.ts";
+import { openMemberConnection } from "../settings/member.test-support.ts";
 import type { HcConnection } from "@doriface/client";
 import type { ConnectionState } from "../connection/store.ts";
-import { latestPress, linkUp, promptLine, promptStore, waitsOnKeys } from "./waiting-keys.ts";
+import { latestPress, linkUp, promptLine, promptStore, WAITING_KEYS, waitsOnKeys } from "./waiting-keys.ts";
 
-type Status = NonNullable<Terminal["status"]>;
-
-const terminal = (fields: Partial<Terminal>): Terminal =>
-  ({ address: "t1", argv: ["sh"], labels: {}, state: "live", ...fields }) as Terminal;
-
-const first = { hello: { core: { name: "first" } } } as unknown as HcConnection;
-const second = { hello: { core: { name: "second" } } } as unknown as HcConnection;
 const open = (connection: HcConnection, resuming = false): ConnectionState => ({
   phase: "open",
   connection,
@@ -30,6 +24,18 @@ const along = (states: readonly ConnectionState[], connection: HcConnection) =>
   states.map((state) => linkUp([{ state }], connection));
 
 describe("no card while the terminal's link is connecting or reconnecting", () => {
+  let first: HcConnection;
+  let second: HcConnection;
+  beforeAll(async () => {
+    first = await openMemberConnection();
+    second = await openMemberConnection();
+  });
+
+  afterAll(() => {
+    first.close();
+    second.close();
+  });
+
   test("connecting, then connected: the card waits for the open link", () => {
     expect(along([{ phase: "unconfigured" }, connecting(null), open(first)], first)).toEqual([false, false, true]);
   });
@@ -61,31 +67,28 @@ describe("no card while the terminal's link is connecting or reconnecting", () =
 
 describe("the keys a waiting agent is answered with (#1527)", () => {
   test("a live agent blocked with no card up is answered by keys", () => {
-    expect(waitsOnKeys(terminal({ status: { state: "blocked", app: "demo-agent" } as Status }), "none")).toBe(true);
-    expect(waitsOnKeys(terminal({ status: { state: "blocked" } as Status }), "none")).toBe(true);
+    expect(waitsOnKeys(terminal("t1", { status: { state: "blocked", app: "demo-agent" } }), "none")).toBe(true);
+    expect(waitsOnKeys(terminal("t1", { status: { state: "blocked" } }), "none")).toBe(true);
   });
 
   test("a Claude Code or Codex agent that draws no card gets the keys too (#1555)", () => {
-    const claude = terminal({ status: { state: "blocked", kind: "permission", app: "claude-code" } as Status });
-    const codex = terminal({ status: { state: "blocked", app: "codex" } as Status });
+    const claude = terminal("t1", { status: { state: "blocked", kind: "permission", app: "claude-code" } });
+    const codex = terminal("t1", { status: { state: "blocked", app: "codex" } });
     expect(waitsOnKeys(claude, "none")).toBe(true);
     expect(waitsOnKeys(codex, "none")).toBe(true);
   });
 
   test("no keys while a card is up, or while its screen is still being read for one", () => {
-    const blocked = terminal({ status: { state: "blocked", kind: "permission", app: "claude-code" } as Status });
+    const blocked = terminal("t1", { status: { state: "blocked", kind: "permission", app: "claude-code" } });
     expect(waitsOnKeys(blocked, "shown")).toBe(false);
     expect(waitsOnKeys(blocked, "reading")).toBe(false);
   });
 
   test("an agent at work, idle, or a terminal that ended is not waiting", () => {
-    expect(waitsOnKeys(terminal({ status: { state: "working", app: "demo-agent" } as Status }), "none")).toBe(false);
-    expect(waitsOnKeys(terminal({}), "none")).toBe(false);
+    expect(waitsOnKeys(terminal("t1", { status: { state: "working", app: "demo-agent" } }), "none")).toBe(false);
+    expect(waitsOnKeys(terminal("t1"), "none")).toBe(false);
     expect(
-      waitsOnKeys(
-        terminal({ state: "ended", status: { state: "blocked", app: "demo-agent" } } as Partial<Terminal>),
-        "none",
-      ),
+      waitsOnKeys(terminal("t1", { state: "ended", status: { state: "blocked", app: "demo-agent" } }), "none"),
     ).toBe(false);
   });
 });
@@ -115,6 +118,22 @@ describe("the line a waiting agent asks on, as its card shows it (#3269)", () =>
       promptLine(["Finished deploy.", "────────────────────", ">", "────────────────────"].join("\n"), 2),
     ).toBeUndefined();
     expect(promptLine(["❯"].join("\n"), 0)).toBeUndefined();
+  });
+
+  test("stops at a composer's top border carrying a live status label (#5572)", () => {
+    const status = `── • Working (4s • esc to interrupt) ${"─".repeat(60)}`;
+    const editorScreen = [
+      "? Question pending (1 unanswered)",
+      "  Header - Which option should I use?",
+      "  [ A ]  [ B ]  [ own answer… ]",
+      "",
+      status,
+      "❯ ",
+      "─".repeat(status.length),
+      "Pursuing goal (3d 16h 12m)",
+    ].join("\n");
+    expect(promptLine(editorScreen, 5)).toBeUndefined();
+    expect(promptLine(editorScreen, 4)).toBeUndefined();
   });
 });
 
@@ -174,6 +193,7 @@ test("a streaming prompt samples at most three rows per window and cancels pendi
         writes.add(listener);
         return () => writes.delete(listener);
       },
+      type: () => false,
     },
     (run) => {
       scheduled.add(run);
@@ -200,4 +220,8 @@ test("a streaming prompt samples at most three rows per window and cancels pendi
   stop();
   expect(scheduled.size).toBe(0);
   expect(writes.size).toBe(0);
+});
+
+test("the card's keys back out or move the cursor: none of them accepts", () => {
+  expect(WAITING_KEYS.map(({ key }) => key)).toEqual(["esc", "up", "down"]);
 });

@@ -166,9 +166,15 @@ test("a watching view draws at the pty's size, follows it, and its first input f
   expect(view.autoResize).toBe(true);
   expect(view.resizes.at(-1)).toBe("48x43");
   expect(stream.frames).toEqual(["resize 48x43"]);
-  // In use, the view's grid is its own: the pty's size the core reports no longer moves it.
-  size.ptySized(stream, view, { cols: 123, rows: 36 });
+  // In use it leads, and its own size coming back moves nothing. Once a desk took the size it draws at that one, and its
+  // next input fits its own box again (#2976).
+  size.ptySized(stream, view, { cols: 48, rows: 43 });
   expect(view.resizes.at(-1)).toBe("48x43");
+  size.ptySized(stream, view, { cols: 123, rows: 36 });
+  expect(view.resizes.at(-1)).toBe("123x36");
+  size.inputStarts(stream, view);
+  expect(view.resizes.at(-1)).toBe("48x43");
+  expect(stream.frames).toEqual(["resize 48x43", "resize 48x43"]);
 });
 
 test("a watching view the core gave its own size keeps fitting its box, and each new size reaches the host (#2987)", () => {
@@ -339,6 +345,37 @@ test("a pane reattached in the background with nobody else on the terminal leads
   backgroundReattach(host);
   expect(paneFrames(host)).toEqual(["pane resize 40x20"]);
   expect(host.pty()).toEqual({ cols: 40, rows: 20 });
+});
+
+test("a press in a view whose field kept the focus takes the size back from the device used since, with no focus frame (#5153)", () => {
+  const host = core();
+  const [desk, other] = [host.viewer("desk"), host.viewer("other")];
+  const [deskSize, otherSize] = [new HostSize(false), new HostSize(false)];
+  const view = grid({ cols: 100, rows: 30 });
+  deskSize.asks(view);
+  deskSize.resize(desk, 100, 30);
+  deskSize.focus(desk, true);
+  otherSize.resize(other, 60, 20);
+  otherSize.focus(other, true);
+  expect(host.pty()).toEqual({ cols: 60, rows: 20 });
+  deskSize.ptySized(desk, view, { cols: 60, rows: 20 });
+  const before = host.frames.length;
+  deskSize.pressed(desk);
+  expect(host.pty()).toEqual({ cols: 100, rows: 30 });
+  expect(host.frames.slice(before)).toEqual(["desk resize 100x30"]);
+});
+
+test("a press claims nothing while its view only watches, or before its field has the focus the press gives it (#5153)", () => {
+  const phone = new HostSize(true);
+  const pane = new HostSize(false);
+  const stream = recorder();
+  const view = grid({ cols: 40, rows: 30 });
+  phone.asks(view);
+  phone.focus(stream, true);
+  phone.pressed(stream);
+  pane.asks(view);
+  pane.pressed(stream);
+  expect(stream.frames).toEqual([]);
 });
 
 test("a pane in the background leads once the device in use leaves, and gives the core the size it held (#2390)", () => {

@@ -2,6 +2,7 @@ import type { VoiceError } from "@doriface/ui";
 import { errorFor, type Recognizer, type RecognizerClass, type Support, type Unavailable } from "./recognizer.ts";
 import { joined, toTerminalInput, transcriptOf } from "./transcript.ts";
 import type { Engine } from "./voice-settings.ts";
+import { Listeners } from "../storage/listeners.ts";
 
 /**
  * idle: the mic alone. unavailable: no recognizer here, and why. consent: before the browser's speech service hears
@@ -108,7 +109,7 @@ export class Dictation {
   /** Read afresh at each use, so a setting changed since (Choose Soniox) applies to the next start. */
   readonly #resolve: () => DictationOptions;
   #state: DictationState = IDLE;
-  readonly #listeners = new Set<() => void>();
+  readonly #listeners = new Listeners();
   #live: Live | null = null;
   /** What the question on screen would start on the browser's service, this device or Apple's servers. */
   #asked: RecognizerClass | null = null;
@@ -135,10 +136,7 @@ export class Dictation {
     return this.#state;
   }
 
-  subscribe = (listener: () => void): (() => void) => {
-    this.#listeners.add(listener);
-    return () => this.#listeners.delete(listener);
-  };
+  readonly subscribe = this.#listeners.subscribe;
 
   /**
    * The mic: listen where the user's choice allows, or ask first. `append` keeps the words waiting in the strip, and
@@ -334,7 +332,7 @@ export class Dictation {
 
   #set(state: DictationState): void {
     this.#state = state;
-    for (const listener of this.#listeners) listener();
+    this.#listeners.notify();
   }
 
   async #localAvailability(recognizer: RecognizerClass): Promise<string> {

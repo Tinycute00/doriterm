@@ -5,15 +5,24 @@ import {
   type Axis,
   type DocEdit,
   DocWriteError,
+  docSpaces,
   freshId,
   renameTab as renameDocTab,
-  closeSet,
   pinEdit,
   placePinned,
   type SentWrite,
   UnansweredWriteError,
 } from "@doriface/protocol/layout";
-import { dropPerHostViews, loadView, rememberSeen, saveView, tabKey, type Seen, type View } from "../layout/view.ts";
+import {
+  dropPerHostViews,
+  loadView,
+  rememberSeen,
+  saveView,
+  spaceKey,
+  tabKey,
+  type Seen,
+  type View,
+} from "../layout/view.ts";
 import { seenOn, storedSeen, storedView, viewOn } from "../layout/view-keys.ts";
 import { trackFeatureUsed } from "../telemetry/track.ts";
 import { type PaneAt, splitWrite, stillInView, transientSplitWrite, viewInstead, written } from "./pane-writes.ts";
@@ -23,6 +32,8 @@ import {
   buildTabs,
   landingPane,
   layoutIds,
+  findTabByKeyOrInstance,
+  tabInstance,
   localOf,
   looseKey,
   pick,
@@ -44,15 +55,18 @@ import { useTabOpening } from "./use-tab-opening.ts";
 import { type Panels, usePanels } from "../panels/use-panels.ts";
 import { useTabMoves } from "./use-tab-moves.ts";
 import { type TerminalDrops, useTerminalDrops } from "./use-terminal-drops.ts";
-import { layoutsRestored, type MachineLayout, unreadReason } from "./use-layout-docs.ts";
+import { PICKED, type Showing } from "./showing.ts";
+import { layoutsRestored, type MachineLayout, type UnreadLayout, unreadLayouts } from "./use-layout-docs.ts";
 
 export interface Layout extends PaneMoves, TerminalDrops {
   /** Every tab of every machine's document, and this screen's own. */
   readonly tabs: readonly LayoutTab[];
-  /** The tab bar's tabs: the selected space's (the space of the tab in view), in their document's order (#404). */
+  /** The tab bar's tabs: the selected space's (the space of the tab in view, or an empty space the person picked), in their document's order (#404). */
   readonly shown: readonly LayoutTab[];
-  /** Shows the space `key` (`spaceKey`) on the tab it showed last, else its first tab. */
-  readonly selectSpace: (key: string) => void;
+  /** The space the person is looking at: the tab in view's, or an empty space they picked from the sidebar (#5378). */
+  readonly selectedSpace: string | null;
+  /** Shows the space `key` (`spaceKey`) on the tab it showed last, else its first tab; an empty space is shown as itself. */
+  readonly selectSpace: (key: string, how?: Showing) => void;
   readonly active: LayoutTab | null;
   readonly focused: LayoutPane | null;
   readonly zoomed: string | null;
@@ -61,11 +75,10 @@ export interface Layout extends PaneMoves, TerminalDrops {
   /**
    * Focuses the pane that shows the terminal, or appends a new tab to the selected space,
    * when the terminal is on that space's machine; else, or with `newSpace`, as the first tab of a new space. With `space`
-   * (a `spaceKey` of the terminal's machine) the new tab goes into that space, also one with no tab to select. With
-   * `select` false the tab in view stays.
+   * (a `spaceKey` of the terminal's machine) the new tab goes into that space, also one with no tab to select.
    */
   /** Settles once its tab's write has been saved or refused (at once when nothing is written). */
-  readonly openTerminal: (address: string, newSpace?: boolean, space?: string, select?: boolean) => Promise<unknown>;
+  readonly openTerminal: (address: string, newSpace?: boolean, space?: string, how?: Showing) => Promise<unknown>;
   /**
    * Focuses the pane that shows the terminal, or opens it in a new tab in the space adoption would put it in (`placeOf`:
    * its labels, else its folder, else Home), so an agent picked from a list before its adoption lands where it belongs.
@@ -76,12 +89,15 @@ export interface Layout extends PaneMoves, TerminalDrops {
   readonly closePanel: Panels["closePanel"];
   readonly setPanelProps: Panels["setPanelProps"];
   readonly answerGrant: Panels["answerGrant"];
+  readonly editHold: Panels["editHold"];
   readonly takeBack: Panels["takeBack"];
   /** Puts a terminal started for a pane (the focused one unless `target` names another) beside it, and focuses it. */
-  readonly split: (axis: Axis, address: string, target?: PaneTarget, pane?: string) => void;
+  readonly split: (axis: Axis, address: string, target?: PaneTarget, pane?: string, how?: Showing) => void;
   /** Takes the terminal's pane out of its tab, and the tab when it was the last pane; the terminal is untouched. */
   readonly dropPane: (address: string) => void;
   readonly closeTab: (key: string) => void;
+  /** Closes every picked tab in one write, or none when one of them changed on another device (#5388). */
+  readonly closeTabSet: (tabs: readonly LayoutTab[]) => void;
   /** The pane this screen split off last, which grows in from the pane it came from. */
   readonly fresh: string | null;
   /**
@@ -96,6 +112,12 @@ export interface Layout extends PaneMoves, TerminalDrops {
    * starts. A pane only another device's layout edit brought or moved here is not one (#332).
    */
   readonly claimed: string | null;
+  /**
+   * Gives up the claim: the keyboard is held for a terminal asked for since. A pane whose view was still loading then
+   * would take it back, as if the person had gone there, and the new terminal would open behind it (#5676). The answered
+   * function gives the claim back, for a terminal that did not start, unless another pane has it by then.
+   */
+  readonly yieldKeyboard: () => () => void;
   /** Moves a tab so it ends at index `to` of `shown`, in its space's document; panes and focus stay as they are. */
   readonly moveTab: (key: string, to: number) => void;
   /**
@@ -117,8 +139,8 @@ export interface Layout extends PaneMoves, TerminalDrops {
    * documents hold, so a tab showing up now is an arrival, not the restored screen.
    */
   readonly restored: boolean;
-  /** Why the saved tabs are not on screen: a read that failed and has not landed since, else null (#2443). */
-  readonly unread: string | null;
+  /** Connected machines whose saved tabs are not on screen: a read that failed and has not landed since, with why (#2443, #2446). */
+  readonly unread: readonly UnreadLayout[];
 }
 
 export interface PaneTarget {
@@ -134,22 +156,6 @@ function putBack(now: readonly string[], had: readonly string[], gone: string): 
   const after = new Set(had.slice(had.indexOf(gone) + 1));
   const at = now.findIndex((id) => after.has(id));
   return (at === -1 ? [...now, gone] : now.toSpliced(at, 0, gone)).slice(-HISTORY);
-}
-
-/** Set while a placement runs without claiming its pane (see `withoutClaim`). */
-let placingQuietly = false;
-
-/**
- * Runs `place` (an open, a new tab, a split) without this screen claiming the pane it shows: for a terminal whose start
- * answered after the person moved on, so its view does not take the keyboard from what they turned to (#360).
- */
-export function withoutClaim(place: () => void): void {
-  placingQuietly = true;
-  try {
-    place();
-  } finally {
-    placingQuietly = false;
-  }
 }
 
 /** An edit caught by a lost link. `sent`: its write the core may have taken all the same, so the replay looks for it. */
@@ -185,12 +191,17 @@ export function useLayout(
   unsaved: (message: string) => void,
   /** machine.list has answered since the workspace mounted, so every added machine's layout is known. */
   machinesListed = true,
+  /** This core's name, for the layout-unread notice (#2446). */
+  thisMachine = "",
+  /** Notes a panel the person opened (`TypeAhead.wentToPanel`), so a start still waiting opens behind it. */
+  wentToPanel: () => void = () => undefined,
 ): Layout {
   const [view, setView] = useState<View>(() => loadView(core));
   const ids = useMemo(() => layoutIds(layouts), [layouts]);
   const idsNow = useCommittedRef(ids);
   const [fresh, setFresh] = useState<string | null>(null);
   const [claimed, setClaimed] = useState<string | null>(null);
+  const [spacePicked, setSpacePicked] = useState<string | null>(null);
   // A finish this screen has shown is noted with what it asked from (its turn, or when it finished), so the agent stops
   // asking here and the next finish asks again; one already noted is not written, so looking at an agent stops there.
   // Marks are kept by machine id (#2537): `idsNow` names the machines as this page addresses them when a mark is made.
@@ -271,7 +282,25 @@ export function useLayout(
     () => keepMounts(buildTabs(layouts, terminals, loose), mounts, ids),
     [layouts, terminals, loose, ids, mounts],
   );
-  const { active, focused, zoomed } = pick(tabs, view, fresh);
+  // The spaces the documents hold, empty ones included: a space picked from the sidebar stays selected while listed.
+  const listed = useMemo(() => {
+    const keys = new Set<string>();
+    for (const tab of tabs) keys.add(tab.spaceKey);
+    for (const layout of layouts) {
+      if (layout.doc === null) continue;
+      for (const each of docSpaces(layout.doc)) keys.add(spaceKey(layout.machineId, each.id));
+    }
+    return keys;
+  }, [tabs, layouts]);
+  // The space picked from the sidebar holds while the tab in view lies in it (or none is in view): when another device
+  // moves that tab to another space, the space in view follows the tab (#5378).
+  const followed = tabs.find((tab) => tab.key === view.active) ?? tabs.find((tab) => tab.mount === view.active);
+  const chosenSpace =
+    spacePicked !== null && listed.has(spacePicked) && (followed === undefined || followed.spaceKey === spacePicked)
+      ? spacePicked
+      : null;
+  const { active, focused, zoomed } = pick(tabs, chosenSpace === null ? view : { ...view, space: chosenSpace }, fresh);
+  const selectedSpace = chosenSpace ?? active?.spaceKey ?? null;
   // Read when a start answers, which can be after the person picked another tab: the tab in view now, not then.
   const activeNow = useCommittedRef(active);
   // A loose tab can inherit the mount of a refused write. Keep selecting it by that mount: the saved tab will inherit
@@ -283,7 +312,7 @@ export function useLayout(
   useEffect(() => {
     if (takenOver !== null) setView((prev) => ({ ...prev, active: takenOver }));
   }, [takenOver]);
-  const shown = useMemo(() => spaceTabs(tabs, active), [tabs, active]);
+  const shown = useMemo(() => spaceTabs(tabs, selectedSpace), [tabs, selectedSpace]);
   // Each space remembers the tab it showed, so picking the space again brings that tab back (herdr-app's `Space.active`).
   const remembered = active === null ? undefined : view.spaces[active.spaceKey];
   useEffect(() => {
@@ -342,11 +371,13 @@ export function useLayout(
       if (layout === undefined || !layout.loaded || layout.readOnly !== null) afterReconnect.current.push(pending);
       else {
         pending.tries += 1;
-        // The session can be back a moment before its documents are read anew: an edit refused then is tried again on
-        // the next read, a few times, before it is said to have failed.
+        // The session can be back a moment before its documents are read anew: an edit refused then is tried again a few
+        // times, each once the document has been read again (LayoutDoc), before it is said to have failed.
         void layout.edit(change, "at once", pending.sent).catch((cause: unknown) => {
-          if (noteRefusal(pending, cause) && pending.tries < REPLAY_TRIES) afterReconnect.current.push(pending);
-          else failed(cause instanceof Error ? cause.message : String(cause));
+          if (noteRefusal(pending, cause) && pending.tries < REPLAY_TRIES) {
+            afterReconnect.current.push(pending);
+            setRefusals((count) => count + 1);
+          } else failed(cause instanceof Error ? cause.message : String(cause));
         });
       }
     }
@@ -356,14 +387,15 @@ export function useLayout(
   const history = useRef(new Map<string, string[]>());
   const picked = useCommittedRef({ tabs, focused: view.focused });
   const show = useCallback(
-    (key: string, pane: string | null, select = true): void => {
+    (key: string, pane: string | null, { select, claims } = PICKED, into?: string): void => {
       // Picking a tab claims the pane it focuses, so that terminal takes the keyboard from the tab left behind (#1704).
       // A pane placed in a tab that is not shown (`select` false: a late split, #1539) claims nothing, so the tab in
       // view keeps the keyboard (#3970).
       const landing = pane ?? landingPane(picked.current.tabs, picked.current.focused, key);
       const tab = select ? picked.current.tabs.find((each) => each.key === key) : undefined;
       const selected = tab === undefined ? key : selectionOf(tab);
-      if (select && landing !== null && !placingQuietly) setClaimed(landing);
+      if (select) setSpacePicked(tab?.spaceKey ?? into ?? null);
+      if (select && landing !== null && claims) setClaimed(landing);
       if (pane !== null) {
         const visited = (history.current.get(key) ?? []).filter((id) => id !== pane);
         history.current.set(key, [...visited, pane].slice(-HISTORY));
@@ -397,6 +429,7 @@ export function useLayout(
       const at = { key: tabKey(machineId, there.tab), pane: there.pane };
       setClaimed((claim) => (claim === asked.pane ? at.pane : claim));
       if (at.pane !== asked.pane) setFresh((was) => (was === asked.pane ? null : was));
+      setSpacePicked(null);
       setView((prev) => viewInstead(prev, asked, at, back));
     },
     [],
@@ -404,9 +437,10 @@ export function useLayout(
 
   /** A tab of this screen's own for a terminal its machine's layout could not take. */
   const keepHere = useCallback(
-    (address: string, select = true): void => {
+    (address: string, how = PICKED): void => {
       setLoose((prev) => (prev.includes(address) ? prev : [...prev, address]));
-      show(looseKey(address, idsNow.current), TRANSIENT, select);
+      const key = looseKey(address, idsNow.current);
+      show(key, TRANSIENT, how, key);
     },
     [idsNow, setLoose, show],
   );
@@ -421,32 +455,38 @@ export function useLayout(
     keepHere,
     setLoose,
   });
-  const panels = usePanels({ active, tabs, layoutOf, show, focused });
+  const panels = usePanels({ active, tabs, layoutOf, show, focused, told, wentToPanel });
   // A split whose pane closed while its terminal started opens it in a new tab, in view only while the person is still on
   // the tab it was asked from (`asked`, null once that tab closed too): a tab picked meanwhile stays in view (#1763).
   const tabInstead = useCallback(
-    (address: string, asked: LayoutTab | null): void => {
-      void addTab(address, false, undefined, undefined, asked !== null && stillInView(asked, activeNow.current));
+    (address: string, asked: LayoutTab | null, how: Showing): void => {
+      const select = how.select && asked !== null && stillInView(asked, activeNow.current);
+      void addTab(address, false, undefined, undefined, { ...how, select });
       told("The pane you split had closed, so the new terminal opened in a new tab.");
     },
     [activeNow, addTab, told],
   );
   const selectSpace = useCallback(
-    (key: string): void => {
+    (key: string, how = PICKED): void => {
       const inSpace = tabs.filter((tab) => tab.spaceKey === key);
       const target = inSpace.find((tab) => tab.key === view.spaces[key]) ?? inSpace[0];
-      if (target !== undefined) show(target.key, null);
+      if (target !== undefined) {
+        show(target.key, null, how, key);
+        return;
+      }
+      setSpacePicked(key);
+      setView((prev) => (prev.active === null ? prev : { ...prev, active: null }));
     },
     [show, tabs, view.spaces],
   );
 
   const split = useCallback(
-    (axis: Axis, address: string, target?: PaneTarget, made: string = freshId("p")): void => {
+    (axis: Axis, address: string, target?: PaneTarget, made = freshId("p"), how = PICKED): void => {
       const tab = target === undefined ? active : (tabs.find((each) => each.key === target.tab) ?? null);
       // A named pane may not be on screen yet (a split still being written); the document edit finds it.
       const from = target === undefined ? focused : { id: target.pane };
-      if (tab === null && target !== undefined) return tabInstead(address, null);
-      if (tab === null || from === null) return void addTab(address);
+      if (tab === null && target !== undefined) return tabInstead(address, null, how);
+      if (tab === null || from === null) return void addTab(address, false, undefined, undefined, how);
       trackFeatureUsed("terminal_split");
       const layout = layoutOf(tab.machine);
       if (layout === undefined || layout.readOnly !== null) return undefined;
@@ -454,7 +494,7 @@ export function useLayout(
       // A terminal of another machine whose core names no permanent id cannot be a pane here: it gets its own tab.
       const away = awayCore(address, tab.machine, layoutOf);
       const block = blockFor(pane, address, tab.machine, layoutOf);
-      if (away === null || block === null) return void addTab(address);
+      if (away === null || block === null) return void addTab(address, false, undefined, undefined, how);
       const container = freshId("s");
       // Where the document shows the new pane instead of where it was asked, its terminal (or, for the transient tab,
       // the terminal it split) adopted while this write waited (#2122, #2146): the view goes there.
@@ -465,9 +505,9 @@ export function useLayout(
         const source = localOf(tab.panes[0]?.address ?? "");
         const asked = tabKey(layout.machineId, copy.id);
         void layout
-          .edit((doc) => {
+          .edit((doc, trial) => {
             const write = transientSplitWrite(doc, source, localOf(address), copy, { axis, block, container }, space);
-            adopted = write.instead;
+            if (trial !== true) adopted = write.instead;
             return write.doc;
           })
           .then((placed) => {
@@ -478,15 +518,14 @@ export function useLayout(
         setFresh(pane);
         // The terminal starts asynchronously: a start that answers after the person picked another tab still places
         // its pane here, but their pick stays in view (#1539).
-        return show(asked, pane, stillInView(tab, activeNow.current));
+        return show(asked, pane, { ...how, select: stillInView(tab, activeNow.current) });
       }
       // Whether the edit last found the pane gone; a write that failed instead was already reported by `edit`.
       let gone = false;
       void layout
-        .edit((doc) => {
+        .edit((doc, trial) => {
           const write = splitWrite(doc, tab.id, from.id, localOf(address), { axis, block, container }, away);
-          gone = write.gone;
-          adopted = write.instead;
+          if (trial !== true) ({ gone, instead: adopted } = write);
           return write.doc;
         })
         .then((placed) => {
@@ -496,14 +535,14 @@ export function useLayout(
             return placed;
           }
           const landing = splitLanding(placed, gone);
-          if (landing === "own-tab") tabInstead(address, tab);
-          if (landing === "here") keepHere(address);
+          if (landing === "own-tab") tabInstead(address, tab, how);
+          if (landing === "here") keepHere(address, how);
           return placed;
         });
       setFresh(pane);
       // The terminal starts asynchronously: a start that answers after the person picked another tab still places
       // its pane in this tab, but their pick stays in view (#1539).
-      return show(tab.key, pane, stillInView(tab, activeNow.current));
+      return show(tab.key, pane, { ...how, select: stillInView(tab, activeNow.current) });
     },
     [active, activeNow, addTab, focused, goInstead, keepHere, layoutOf, show, tabInstead, tabs],
   );
@@ -535,9 +574,25 @@ export function useLayout(
     },
     [focusedIn],
   );
-  const { dropPane, closeTab } = useTabClose(tabs, active, view.spaces, layoutOf, setLoose, setView, leavePane);
+  const { dropPane, closeTab, closeTabSet } = useTabClose(
+    tabs,
+    active,
+    view.spaces,
+    layoutOf,
+    setLoose,
+    setView,
+    leavePane,
+    told,
+  );
 
-  const moves = usePaneMoves({ active, focused, layoutOf, show, setView, history: history.current });
+  const moves = usePaneMoves({
+    active,
+    focused,
+    layoutOf,
+    show,
+    setView,
+    history: history.current,
+  });
   const drops = useTerminalDrops({
     tabs,
     focused: view.focused,
@@ -548,6 +603,12 @@ export function useLayout(
   });
   const selectTab = useCallback((key: string): void => show(key, null), [show]);
   const focusPane = useCallback((tab: string, pane: string): void => show(tab, pane), [show]);
+  const claimedNow = useCommittedRef(claimed);
+  const yieldKeyboard = useCallback((): (() => void) => {
+    const was = claimedNow.current;
+    setClaimed(null);
+    return () => setClaimed((now) => now ?? was);
+  }, [claimedNow]);
   const { moveTab, lastMove } = useTabMoves(shown, layoutOf);
   const renameTab = useCallback(
     async (key: string, name: string): Promise<void> => {
@@ -555,7 +616,7 @@ export function useLayout(
       const layout = tab === undefined ? undefined : byMachine.get(tab.machine);
       if (tab === undefined || tab.transient || layout === undefined) throw new Error("This tab is not saved yet.");
       if (layout.readOnly !== null) throw new Error(layout.readOnly);
-      await layout.edit((doc) => (doc === null ? null : renameDocTab(doc, tab.id, name)));
+      await layout.edit((doc) => (doc === null ? null : renameDocTab(doc, tab.id, name, tab.spot)));
     },
     [byMachine, tabs],
   );
@@ -577,19 +638,21 @@ export function useLayout(
   );
   const closeSetOf = useCallback(
     (key: string, which: "right" | "others"): readonly string[] => {
-      const tab = tabs.find((each) => each.key === key);
-      const doc = tab === undefined ? null : (byMachine.get(tab.machine)?.doc ?? null);
-      if (tab === undefined || doc === null) return [];
-      const pins = new Set(tabs.filter((each) => each.machine === tab.machine && each.pinned).map((each) => each.id));
-      const closing = new Set(closeSet(doc, tab.id, which, pins));
-      return tabs.filter((each) => each.spaceKey === tab.spaceKey && closing.has(each.id)).map((each) => each.key);
+      const tab = findTabByKeyOrInstance(tabs, key);
+      if (tab === undefined || tab.transient) return [];
+      const strip = spaceTabs(tabs, tab.spaceKey);
+      const at = strip.indexOf(tab);
+      if (at === -1) return [];
+      const after = which === "right" ? strip.slice(at + 1) : strip.filter((_, index) => index !== at);
+      return after.filter((each) => !each.pinned).map(tabInstance);
     },
-    [byMachine, tabs],
+    [tabs],
   );
 
   return {
     tabs,
     shown,
+    selectedSpace,
     selectSpace,
     active,
     focused,
@@ -603,8 +666,10 @@ export function useLayout(
     split,
     dropPane,
     closeTab,
+    closeTabSet,
     fresh,
     claimed,
+    yieldKeyboard,
     seen,
     remember,
     ...moves,
@@ -615,6 +680,6 @@ export function useLayout(
     closeSetOf,
     lastMove,
     restored: layoutsRestored(machinesListed, layouts),
-    unread: unreadReason(layouts),
+    unread: unreadLayouts(layouts, thisMachine),
   };
 }

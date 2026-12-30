@@ -3,39 +3,35 @@ import { useScrollState, type TerminalScroll } from "../terminal/terminal-scroll
 import type { LivePreedit } from "../terminal/use-preedit.ts";
 import type { ScrollBox } from "../terminal/scrollbar.ts";
 import { useNativeSurfaces } from "./native-surfaces.ts";
-import { useCallback, useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { type MouseEvent, type PointerEvent, useCallback, useRef, useSyncExternalStore } from "react";
 import type { DspNode } from "./document.ts";
 import { SurfaceProvider } from "./interaction.tsx";
 import { Children } from "./kinds.tsx";
 import type { DspBlob, DspFlow, DspSession, DspSurface } from "./session.ts";
-
-const STICKY_PX = 24;
+import { Transcript } from "./transcript.tsx";
 
 function region(root: DspNode, id: string): DspNode | undefined {
   return root.c.find((child) => child.id === id);
 }
 
-function Transcript({ main }: { readonly main: DspNode | undefined }) {
-  const scroller = useRef<HTMLDivElement | null>(null);
-  const atEnd = useRef(true);
-  useLayoutEffect(() => {
-    const element = scroller.current;
-    if (element !== null && atEnd.current) element.scrollTop = element.scrollHeight;
-  }, [main]);
-  return (
-    <div
-      ref={scroller}
-      className="min-h-0 flex-1 overflow-y-auto"
-      onScroll={(event) => {
-        const { scrollTop, scrollHeight, clientHeight } = event.currentTarget;
-        atEnd.current = scrollHeight - scrollTop - clientHeight < STICKY_PX;
-      }}
-    >
-      <div className="mx-auto flex w-full max-w-[880px] flex-col gap-5 px-4 pb-5 pt-6">
-        {main === undefined ? null : <Children nodes={main.c} />}
-      </div>
-    </div>
-  );
+/** In a text that is being edited (kinds-doc.tsx) a press places the caret, and the focus stays there. */
+const inField = ({ target }: MouseEvent): boolean => target instanceof Element && target.closest("textarea") !== null;
+
+/**
+ * A tap on what a program draws leaves the focus in the terminal (#5307). It would move otherwise: the phone's keyboard
+ * closes, the rows move, and the click lands beside what was tapped. Touch only, since a tap selects no text and a mouse
+ * does.
+ */
+function useTapsKeepKeyboard() {
+  const touched = useRef(false);
+  return {
+    onPointerDownCapture: (event: PointerEvent): void => {
+      touched.current = event.pointerType === "touch";
+    },
+    onMouseDown: (event: MouseEvent): void => {
+      if (touched.current && !inField(event)) event.preventDefault();
+    },
+  };
 }
 
 function SurfaceFrame({
@@ -54,6 +50,7 @@ function SurfaceFrame({
   readonly onPointerEnd: () => void;
 }) {
   const dock = region(surface.root, "dock");
+  const taps = useTapsKeepKeyboard();
   return (
     <SurfaceProvider
       root={surface.root}
@@ -67,11 +64,12 @@ function SurfaceFrame({
         data-dsp-surface={surface.id}
         data-dsp-role={surface.role}
         aria-label={surface.title}
-        onMouseUp={() => {
-          if (window.getSelection()?.isCollapsed !== false) onPointerEnd();
+        {...taps}
+        onMouseUp={(event) => {
+          if (!inField(event) && window.getSelection()?.isCollapsed !== false) onPointerEnd();
         }}
       >
-        <Transcript main={region(surface.root, "main")} />
+        <Transcript main={region(surface.root, "main")} refocus={onPointerEnd} />
         <div className={cn("shrink-0 px-4 pb-4 pt-1", dock === undefined && "hidden")}>
           <div className="mx-auto flex w-full max-w-[736px] flex-col gap-2">
             {dock === undefined ? null : <Children nodes={dock.c} />}
@@ -114,10 +112,6 @@ export function DspSurfaceView({
   );
 }
 
-export function useDspSurface(session: DspSession): DspSurface | null {
-  return useSyncExternalStore(session.subscribe, session.getSnapshot).surface;
-}
-
 function FlowSurface({
   flow,
   box,
@@ -130,6 +124,7 @@ function FlowSurface({
   readonly session: DspSession;
 }) {
   const send = useCallback((event: Record<string, unknown>) => session.event(flow.id, event), [session, flow.id]);
+  const taps = useTapsKeepKeyboard();
   const top = flow.anchor * box.rowHeight - box.scrollTop;
   const height = flow.rows * box.rowHeight;
   if (top + height < 0 || top > box.clientHeight) return null;
@@ -138,6 +133,7 @@ function FlowSurface({
       data-dsp-flow={flow.id}
       className="pointer-events-auto absolute inset-x-3 overflow-auto rounded-lg border border-border bg-term-bg text-prose text-term-fg"
       style={{ top, height }}
+      {...taps}
     >
       <SurfaceProvider root={flow.root} blobs={blobs} send={send}>
         <div className="flex flex-col gap-2 p-3">

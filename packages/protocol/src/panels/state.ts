@@ -30,17 +30,6 @@ export type FilesState = Target & {
   readonly places?: Readonly<Record<string, string>>;
 };
 
-export type FilesEntry = {
-  readonly path: string;
-  readonly name: string;
-  readonly type: "dir" | "file" | "link";
-  readonly size?: number;
-  readonly git?: ChangeStatus;
-};
-
-/** herdr-app's bounds for a file tree: a result past either carries `limited: true` and says so. */
-export const FILES_LIMITS = { perFolder: 500, total: 5000 } as const;
-
 export type ChangesState = Target & {
   readonly folder: string;
   /** The file whose diff the pane shows. */
@@ -95,27 +84,6 @@ export type BrowserState = {
   /** The machine whose localhost the page reaches through an hc forward; absent means this computer. */
   readonly via?: string;
   readonly zoom?: number;
-};
-
-export type DevicesState = Readonly<Record<string, never>>;
-
-export type SessionsState = Target & {
-  readonly selected?: readonly string[];
-};
-
-/** The palette is an overlay: this state lives in the device's memory and is never written to a document. */
-export type PaletteState = {
-  readonly query: string;
-};
-
-export type PanelStateOf = {
-  readonly files: FilesState;
-  readonly changes: ChangesState;
-  readonly browser: BrowserState;
-  readonly viewer: ViewerState;
-  readonly devices: DevicesState;
-  readonly palette: PaletteState;
-  readonly sessions: SessionsState;
 };
 
 const text = (props: JsonObject, key: string): string | undefined => {
@@ -229,17 +197,4 @@ export function readViewerState(props: JsonValue | null | undefined): ViewerStat
       git: STATUSES.find((each) => each === props["git"]),
     }),
   };
-}
-
-const WEB_URL = /^https?:\/\//i;
-
-export function readBrowserState(props: JsonValue | null | undefined): BrowserState | null {
-  if (!isJsonObject(props)) return null;
-  const url = text(props, "url");
-  if (url === undefined || !WEB_URL.test(url)) return null;
-  return { url, ...present({ via: text(props, "via"), zoom: count(props, "zoom", Number.MIN_VALUE) }) };
-}
-
-export function readSessionsState(props: JsonValue | null | undefined): SessionsState {
-  return isJsonObject(props) ? { ...target(props), ...present({ selected: texts(props, "selected") }) } : {};
 }

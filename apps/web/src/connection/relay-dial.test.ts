@@ -1,6 +1,9 @@
+import { base64urlEncode, generateX25519, rawStaticKey } from "@doriface/crypto";
 import { expect, test } from "bun:test";
 import { connect } from "./connect.ts";
 import { installShellForwarder } from "./direct-forward.test-support.ts";
+import { firstMessagesIn } from "./first-messages.ts";
+import { DialBudget } from "./relay-dial-budget.ts";
 import { DEFAULT_SETTINGS } from "./settings.ts";
 import { SuitePins } from "./suite-pins.ts";
 import { memoryStore } from "../storage/idb.ts";
@@ -17,7 +20,7 @@ function neverAnswers(hooks: { readonly open?: () => void; readonly close?: () =
   readonly port: number;
   readonly stop: () => void;
 } {
-  const server = Bun.listen<undefined>({
+  const server = Bun.listen({
     hostname: "127.0.0.1",
     port: 0,
     socket: {
@@ -26,7 +29,7 @@ function neverAnswers(hooks: { readonly open?: () => void; readonly close?: () =
       close: () => hooks.close?.(),
     },
   });
-  return { port: server.port, stop: () => void server.stop(true) };
+  return { port: server.port, stop: () => server.stop(true) };
 }
 
 const settings = (relayPort: number, directPort?: number) => ({
@@ -115,4 +118,37 @@ test("an attempt deadline fails inside itself, and closes the relay socket it wa
   } finally {
     relay.stop();
   }
+});
+
+test("without a network, only the first failed connect dials a second time for its message; the others cost what they always did", async () => {
+  const kept = new Map<string, string>();
+  const firstMessages = firstMessagesIn({
+    getItem: (key) => kept.get(key) ?? null,
+    setItem: (key, value) => void kept.set(key, value),
+    removeItem: (key) => void kept.delete(key),
+  });
+  const relayUrl = "wss://relay.example";
+  firstMessages.learned(relayUrl);
+  let sockets = 0;
+  const offline = {
+    loadDeviceKey: () => Promise.resolve(rawStaticKey(generateX25519())),
+    pins: new SuitePins(memoryStore()),
+    dials: new DialBudget(1_000),
+    firstMessages,
+    // Port 9 answers nobody: every dial fails, as without a network.
+    createSocket: (_: string, protocols?: readonly string[]) => {
+      sockets += 1;
+      return new WebSocket("ws://127.0.0.1:9", [...(protocols ?? [])]);
+    },
+  };
+  const attempt = async (): Promise<number> => {
+    const before = sockets;
+    const target = { ...settings(9), relayUrl, hostKey: base64urlEncode(generateX25519().publicKey) };
+    await connect(target, undefined, offline, { bestOf: 1 }).then(
+      () => expect.unreachable("nothing answers there"),
+      () => undefined,
+    );
+    return sockets - before;
+  };
+  expect([await attempt(), await attempt(), await attempt()]).toEqual([2, 1, 1]);
 });

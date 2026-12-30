@@ -1,10 +1,8 @@
 import { contextBridge, ipcRenderer } from "electron";
+import { isDictationEvent, isDictationReach, isDictationStartAnswer } from "@doriface/protocol/desktop";
 import {
   Channel,
   DICTATION_ARG,
-  isDictationEvent,
-  isDictationReach,
-  isDictationStartAnswer,
   isDirectForward,
   isDirectForwardRefused,
   isLoopbackSupport,
@@ -25,13 +23,14 @@ import {
   type DorifaceBridge,
 } from "../shared/bridge.ts";
 import { installHc } from "./install-hc.ts";
-import { isUpdateChannel, isUpdateNotice, isUpdateStatus } from "../shared/update.ts";
+import { isUpdateChannel, isUpdateNotice, isUpdateStatus } from "@doriface/protocol/desktop";
 import { isPasteInviteAnswer, isPasteTextAnswer } from "../shared/paste-invite.ts";
 import { VaultChannel } from "../shared/vault.ts";
 import { browser } from "./browser.ts";
 import { localFiles } from "./local-files.ts";
 import { telemetry } from "./telemetry.ts";
-import { coreUpdateChannels, isCoreUpdateAnswer, type CoreUpdateAnswer } from "../shared/core-update.ts";
+import { isCoreUpdateAnswer, type CoreUpdateAnswer } from "@doriface/protocol/desktop";
+import { coreUpdateChannels } from "../shared/core-update.ts";
 
 async function coreUpdateRequest(channel: string): Promise<CoreUpdateAnswer> {
   const answer: unknown = await ipcRenderer.invoke(channel);
@@ -124,6 +123,9 @@ const bridge: DorifaceBridge = {
   },
   async restartLocalHost() {
     await ipcRenderer.invoke(Channel.restartLocalHost);
+  },
+  async admitThisApp(digits) {
+    return (await ipcRenderer.invoke(Channel.admitThisApp, digits)) === true;
   },
   async pairOffer(request) {
     const answer: unknown = await ipcRenderer.invoke(Channel.pairOffer, request);

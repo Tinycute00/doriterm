@@ -1,6 +1,6 @@
 import { base64urlDecode } from "@doriface/crypto";
 import type { HcConnection } from "@doriface/client";
-import { Button, Dialog, Notice } from "@doriface/ui";
+import { Button, ConfirmDialog, Notice } from "@doriface/ui";
 import { useState } from "react";
 import { connectionStore, useMeshMembers } from "../connection/store.ts";
 import { runsInstalled } from "../device/install.ts";
@@ -20,10 +20,13 @@ import { useNow } from "../workspace/use-now.ts";
 
 export function RemovedMembership() {
   const { replacedAt } = useBrowserMembership();
+  const othersStay = useHeldMeshes().length > 1;
   const [error, setError] = useState<string>();
   const again = async (): Promise<void> => {
     try {
       await forgetMembership();
+      // The person knows why: the next screen must not guess at a cleared storage (#5238).
+      if (!othersStay) await forgetStorageMark();
       window.location.assign("/join");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
@@ -74,23 +77,15 @@ export function LeaveMeshDialog({ open, close }: { readonly open: boolean; reado
     }
   };
   return (
-    <Dialog
+    <ConfirmDialog
       open={open}
-      onOpenChange={(next) => {
-        if (!next) close();
-      }}
       title="Leave this mesh"
       description="Remove this browser's membership and delete its keys from this device."
-      actions={
-        <>
-          <Button variant="ghost" onClick={close}>
-            Cancel
-          </Button>
-          <Button loading={busy} onClick={() => void leave(false)}>
-            Leave this mesh
-          </Button>
-        </>
-      }
+      action="Leave this mesh"
+      variant="secondary"
+      loading={busy}
+      onConfirm={() => void leave(false)}
+      onCancel={close}
     >
       {failure === undefined ? null : (
         <div className="flex flex-col gap-3">
@@ -104,7 +99,7 @@ export function LeaveMeshDialog({ open, close }: { readonly open: boolean; reado
           <Button onClick={() => void leave(true)}>Forget this mesh here</Button>
         </div>
       )}
-    </Dialog>
+    </ConfirmDialog>
   );
 }
 

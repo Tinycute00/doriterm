@@ -6,6 +6,7 @@ import {
   type KeyPair,
 } from "@doriface/crypto";
 import { hashOf, parseRecord, type RecordBody, type Signed, signCard, signRecord, type Subject } from "@doriface/mesh";
+import { isMeshName } from "@doriface/protocol";
 import { cardBody, MeshStore } from "../state/mesh.ts";
 
 /** A machine as the mesh sees it: its host keys, its #30 device key, and its herdr core. */
@@ -16,8 +17,14 @@ export interface Machine {
   readonly hcId: string;
 }
 
+/** Host keys whose id is a mesh name too: now and then a random one is shaped like a terminal id (`t4jj…`), and refused. */
+function nameableIdentity(): HostIdentity {
+  const identity = generateHostIdentity();
+  return isMeshName(identity.hostId) ? identity : nameableIdentity();
+}
+
 export const machine = (name: string): Machine => ({
-  identity: generateHostIdentity(),
+  identity: nameableIdentity(),
   device: generateX25519(),
   name,
   hcId: crypto.randomUUID().replaceAll("-", ""),
@@ -47,7 +54,11 @@ export class MeshFixture {
   constructor(dir: string, founder: Machine) {
     this.founder = founder;
     // Not flushed to disk: fixtures test mesh logic, not crash safety, and a flush per write made them follow the disk (#91).
-    this.store = new MeshStore(dir, { log: (line) => void this.logs.push(line), durable: false });
+    this.store = new MeshStore(dir, {
+      log: (line) => void this.logs.push(line),
+      durable: false,
+      self: signPubOf(founder),
+    });
     const own = { name: founder.name, hcId: founder.hcId, devicePub: deviceOf(founder) };
     if (!this.store.found(founder.identity, own)) throw new Error("a mesh already exists here");
   }

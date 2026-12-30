@@ -12,6 +12,7 @@ import { MeshCommands } from "./commands.ts";
 import type { MeshHooks } from "./host-hooks.ts";
 import type { PendingJoinFact } from "./status-sources.ts";
 import { HostMesh } from "./host-mesh.ts";
+import { shownJoin } from "./pending-joins.ts";
 import { HostSync } from "./host-sync.ts";
 import type { HcTarget } from "./hc-machines.ts";
 import { meshProgram } from "./program.ts";
@@ -39,6 +40,8 @@ export interface MeshDepsOptions {
   readonly program?: string | undefined;
   /** The running mesh parts the commands and status reach; defaults to this host's own sync (`syncHooks`). */
   readonly hooks?: MeshHooks | undefined;
+  /** Offer the HC reply-shape compression (`"gzShape":1`) on dialed member hc lines; on unless false. */
+  readonly shapeGzip?: boolean | undefined;
   /** Records each join, admission, leave and revoke this host runs. */
   readonly events?: HostEvents | undefined;
   readonly log: (line: string) => void;
@@ -53,7 +56,18 @@ export function meshDeps(options: MeshDepsOptions) {
   const program = options.program ?? meshProgram(stateDir);
   const closeRevoked = (): void => sessions.closeRevoked();
   const openFrom = (noisePub: string): boolean => sessions.has(noisePub);
-  const sync = new HostSync({ identity, mesh, relay, hc, stateDir, program, openFrom, closeRevoked, log });
+  const sync = new HostSync({
+    identity,
+    mesh,
+    relay,
+    hc,
+    stateDir,
+    program,
+    openFrom,
+    closeRevoked,
+    shapeGzip: options.shapeGzip,
+    log,
+  });
   sync.changed();
   const hostMesh = new HostMesh({
     stateDir,
@@ -72,16 +86,20 @@ export function meshDeps(options: MeshDepsOptions) {
     log,
   });
   const pending = (): readonly PendingJoinFact[] =>
-    hostMesh.pending.list().map(({ nonce, name, hostId, noisePub, expiresAt, kind, code, joinerConfirmed }) => ({
-      nonce,
-      name,
-      hostId,
-      noisePub,
-      expiresAt: new Date(expiresAt),
-      kind,
-      code,
-      joinerConfirmed,
-    }));
+    hostMesh.pending
+      .list()
+      .map(shownJoin)
+      .map(({ nonce, name, hostId, noisePub, expiresAt, kind, via, joinerConfirmed, mcp }) => ({
+        nonce,
+        name,
+        hostId,
+        noisePub,
+        expiresAt: new Date(expiresAt),
+        kind,
+        via,
+        joinerConfirmed,
+        mcp,
+      }));
   const hooks = options.hooks ?? syncHooks(sync, monotonicClock, pending);
   hostMesh.sweepRoster();
   const restore = new RestoreService({ stateDir, identity, mesh, sessions, sync });

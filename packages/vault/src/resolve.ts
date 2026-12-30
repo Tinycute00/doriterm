@@ -1,17 +1,20 @@
 import { fromBase64, type PublicKey } from "typevault/core";
+import type { Generation } from "./carried.ts";
 import type { VaultContext } from "./context.ts";
 import type { VaultDoc } from "./doc.ts";
 import { TIER, type TierHandle } from "./keyholder.ts";
-import { type DeviceBody, readDevice, readTier, readWrap, recordId, type TierBody, type WrapBody } from "./records.ts";
+import { type DeviceBody, readDevice, readTier, readWrap, recordId, type WrapBody } from "./records.ts";
 
 export const TIER_MARK = `tier:${TIER}`;
 
-export interface ResolvedTier {
-  readonly id: string;
-  readonly gen: number;
-  readonly by: string;
+export interface ResolvedTier extends Generation {
   readonly publicKey: PublicKey;
 }
+
+export const asResolved = (tier: Generation): ResolvedTier => ({
+  ...tier,
+  publicKey: { recipient: tier.recipient, signPublic: tier.signPublic },
+});
 
 export interface ResolvedVault {
   /** Announced vault keys of current members only. */
@@ -38,7 +41,7 @@ export function resolveVault(doc: VaultDoc, ctx: VaultContext): ResolvedVault {
     ctx.pins.propose(signPub, body.recipient);
     devices.set(signPub, recipient === body.recipient ? body : { ...body, recipient });
   }
-  let tier: (TierBody & { readonly id: string }) | undefined;
+  let tier: Generation | undefined;
   let highestGen = 0;
   let stale = false;
   for (const record of Object.values(doc.tiers)) {
@@ -56,15 +59,7 @@ export function resolveVault(doc: VaultDoc, ctx: VaultContext): ResolvedVault {
     devices,
     highestGen,
     stale: stale && tier === undefined,
-    tier:
-      tier === undefined
-        ? undefined
-        : {
-            id: tier.id,
-            gen: tier.gen,
-            by: tier.by,
-            publicKey: { recipient: tier.recipient, signPublic: tier.signPublic },
-          },
+    tier: tier === undefined ? undefined : asResolved(tier),
   };
 }
 
@@ -90,6 +85,19 @@ export function memberWraps(
   return out;
 }
 
+/** The first byte of each wrap format this build opens: age's header starts with the letter "a". */
+const READABLE_FORMATS: ReadonlySet<number | undefined> = new Set([0x61]);
+
+/**
+ * Whether a current member sealed the tier key in a format this build does not know (#3404): then no other device can
+ * hand this one the key, and only updating the app opens the vault.
+ */
+export function sealedByNewer(doc: VaultDoc, ctx: VaultContext, tier: ResolvedTier): boolean {
+  return [...memberWraps(doc, ctx, tier.id).values()]
+    .flat()
+    .some(({ wrap }) => !READABLE_FORMATS.has(fromBase64(wrap)[0]));
+}
+
 /** Members whose announced key has a wrap of the current tier signed by a current member: the devices that can open it. */
 export function openersOf(doc: VaultDoc, ctx: VaultContext, resolved: ResolvedVault): ReadonlySet<string> {
   if (resolved.tier === undefined) return new Set();
@@ -101,19 +109,23 @@ export function openersOf(doc: VaultDoc, ctx: VaultContext, resolved: ResolvedVa
   );
 }
 
-/** Opens this device's wrap of the current tier inside the keyholder: undefined when none is the signed tier key. */
+/** Opens this device's wrap of `tier` inside the keyholder: undefined when none is the signed tier key. */
+export async function openTier(doc: VaultDoc, ctx: VaultContext, tier: ResolvedTier): Promise<TierHandle | undefined> {
+  for (const { wrap } of memberWraps(doc, ctx, tier.id).get(ctx.self.signPub) ?? []) {
+    // oxlint-disable-next-line no-await-in-loop -- tried in turn: the first wrap that opens is enough
+    const handle = await ctx.key.unwrap(fromBase64(wrap), tier.gen, tier.publicKey);
+    if (handle !== undefined) return handle;
+  }
+  return undefined;
+}
+
+/** `openTier` for the current generation: from then on this device takes no lower one. */
 export async function unlockTier(
   doc: VaultDoc,
   ctx: VaultContext,
   tier: ResolvedTier,
 ): Promise<TierHandle | undefined> {
-  for (const { wrap } of memberWraps(doc, ctx, tier.id).get(ctx.self.signPub) ?? []) {
-    // oxlint-disable-next-line no-await-in-loop -- tried in turn: the first wrap that opens is enough
-    const handle = await ctx.key.unwrap(fromBase64(wrap), tier.gen, tier.publicKey);
-    if (handle !== undefined) {
-      ctx.ledger.accept(TIER_MARK, tier.gen);
-      return handle;
-    }
-  }
-  return undefined;
+  const handle = await openTier(doc, ctx, tier);
+  if (handle !== undefined) ctx.ledger.accept(TIER_MARK, tier.gen);
+  return handle;
 }

@@ -16,11 +16,10 @@ describe("epochs (design note D3)", () => {
     h.predictor.typed("a", "key");
     h.predictor.typed("b", "key");
     expect(texts(h)).toEqual([]);
-    expect(h.predictor.visibleCursor()).toBeNull();
     expect([h.screen.cell(0, 0), h.screen.cell(0, 1)]).toEqual([{ char: 0 }, { char: 0 }]);
     h.hostEchoes("a");
     expect(texts(h)).toEqual(["b"]);
-    expect(h.predictor.visibleCursor()).toEqual({ row: 0, col: 2 });
+    expect(h.predictor.visible().at(-1)).toMatchObject({ row: 0, col: 1 });
     h.hostEchoes("b");
     expect(texts(h)).toEqual([]);
     h.predictor.typed("c", "key");
@@ -78,7 +77,6 @@ describe("an unpredicted key starts a new epoch (P9, mosh become_tentative)", ()
     h.hostEchoes("ab");
     h.predictor.typed("d", "key");
     expect(texts(h)).toEqual([]);
-    expect(h.predictor.visibleCursor()).toBeNull();
     // The host's answer to Left then d: the cursor went back to col 2 and d was inserted there.
     h.screen.at = { row: 0, col: 2 };
     h.screen.echo("db");
@@ -144,6 +142,22 @@ describe("a submitted line starts a new epoch (mosh become_tentative on CR)", ()
     expect(texts(h)).toEqual([]);
   });
 
+  test("a line that clears the screen leaves no prediction when the next prompt stands on the same row (#3294)", () => {
+    const h = harness();
+    h.screen.at = { row: 1, col: 0 };
+    h.screen.echo("$ ");
+    h.predictor.reset();
+    confirmed(h, "c");
+    for (const key of "lear;x") h.predictor.typed(key, "key");
+    h.predictor.typed("\r", "key");
+    expect(texts(h)).toEqual([..."lear;x"]);
+
+    // One write: the rest of the echo, the cleared screen, a line of output, and the prompt back on row 1.
+    h.screen.at = { row: 1, col: 2 };
+    h.predictor.wrote();
+    expect(texts(h)).toEqual([]);
+  });
+
   test("the host leaving the input row retires drawn cells without waiting for expiry", () => {
     const h = harness();
     confirmed(h);
@@ -152,7 +166,6 @@ describe("a submitted line starts a new epoch (mosh become_tentative on CR)", ()
     expect(texts(h)).toEqual(["a"]);
     nextRow(h);
     expect(texts(h)).toEqual([]);
-    expect(h.predictor.visibleCursor()).toBeNull();
   });
 
   test("a key typed after Enter is not drawn before its echo; the same key typed without Enter is", () => {
@@ -182,7 +195,7 @@ describe("a submitted line starts a new epoch (mosh become_tentative on CR)", ()
       h.clock.now += 100;
       h.predictor.typed(key, "key");
       h.predictor.tick(h.clock.now);
-      expect([key, texts(h), h.predictor.visibleCursor()]).toEqual([key, [], null]);
+      expect([key, texts(h)]).toEqual([key, []]);
     }
   });
 
@@ -210,7 +223,7 @@ describe("a submitted line starts a new epoch (mosh become_tentative on CR)", ()
     h.predictor.typed("b", "key");
     h.predictor.typed("\r", "key");
     expect(texts(h)).toEqual(["a", "b"]);
-    expect(h.predictor.visibleCursor()).toEqual({ row: 0, col: 3 });
+    expect(h.predictor.visible().at(-1)).toMatchObject({ row: 0, col: 2 });
     h.hostEchoes("ab");
     expect(texts(h)).toEqual([]);
     nextRow(h);

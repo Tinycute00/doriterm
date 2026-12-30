@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useSyncExternalStore } from "react";
 import { ScreenAwake, type ScreenWakeLock } from "./wake-lock.ts";
 import { guardedLocalStorage } from "../storage/guarded.ts";
+import { Listeners } from "../storage/listeners.ts";
 
 const KEY = "doriface.device.keep-awake";
 
@@ -21,18 +22,15 @@ function storedKeepAwake(): boolean {
 
 class KeepAwakeStore {
   #value = storedKeepAwake();
-  #listeners = new Set<() => void>();
+  readonly #listeners = new Listeners();
   get value(): boolean {
     return this.#value;
   }
-  subscribe = (listener: () => void): (() => void) => {
-    this.#listeners.add(listener);
-    return () => this.#listeners.delete(listener);
-  };
+  readonly subscribe = this.#listeners.subscribe;
   set(value: boolean): void {
     this.#value = value;
     guardedLocalStorage().setItem(KEY, String(value));
-    for (const listener of this.#listeners) listener();
+    this.#listeners.notify();
   }
 }
 
@@ -45,7 +43,8 @@ export function useKeepAwake(): boolean {
 const lock = screenWakeLock();
 const awake = lock === null ? null : new ScreenAwake(lock, document);
 let screens = 0;
-const sync = (): void => void awake?.want(keepAwakeStore.value && screens > 0);
+let holds = 0;
+const sync = (): void => void awake?.want(holds > 0 || (keepAwakeStore.value && screens > 0));
 keepAwakeStore.subscribe(sync);
 
 /**
@@ -54,6 +53,16 @@ keepAwakeStore.subscribe(sync);
  * the workspace shows again.
  */
 export const TerminalsOnScreen = createContext(true);
+
+/** Keeps the screen awake whatever the setting says, for a wait that a locked screen would end; returns the release. */
+export function holdScreenAwake(): () => void {
+  holds += 1;
+  sync();
+  return () => {
+    holds -= 1;
+    sync();
+  };
+}
 
 /** Marks a terminal as on screen while it is mounted in a shown workspace, so the screen stays awake. */
 export function useScreenAwake(): void {

@@ -2,6 +2,32 @@
   "version": 1,
   "models": [
     {
+      "id": "hc-shape-gzip",
+      "spec": "specs/tla/hc-shape-gzip.tla.ts",
+      "watch": [
+        "packages/crypto/src/payloads.ts",
+        "packages/crypto/src/client-flight.ts",
+        "packages/crypto/src/host-flight.ts",
+        "packages/crypto/src/secure-link.ts",
+        "packages/crypto/src/transport.ts",
+        "packages/crypto/src/shape-gzip.ts",
+        "packages/crypto/src/session-resume.ts"
+      ],
+      "description": "Only mutually capable HC peers use gzip, retaining it on resume but not on a fresh dial"
+    },
+    {
+      "id": "mesh-traffic",
+      "spec": "specs/tla/mesh-traffic.tla.ts",
+      "watch": [
+        "apps/host/src/mesh/status-publisher.ts",
+        "apps/host/src/mesh/doc-parts.ts",
+        "apps/host/src/mesh/doc-leases.ts",
+        "apps/web/src/mesh/mesh-reader.ts",
+        "apps/web/src/mesh/use-mesh.ts"
+      ],
+      "description": "Unchanged shared status stays quiet and each viewer reads only invalidated peers without losing the final change"
+    },
+    {
       "id": "file-pieces",
       "spec": "specs/tla/file-pieces.tla.ts",
       "watch": ["apps/web/src/terminal/file-pieces.ts", "apps/web/src/terminal/file-send.ts"],
@@ -20,6 +46,12 @@
       "description": "A layout edit whose answer was lost is never applied twice, also with another device writing"
     },
     {
+      "id": "layout-reload",
+      "spec": "specs/tla/layout-reload.tla.ts",
+      "watch": ["packages/protocol/src/layout/sync.ts", "apps/web/src/roster/docs.ts"],
+      "description": "Layout edits waiting when a page goes away are saved by the next page, never over another device's"
+    },
+    {
       "id": "usage-day",
       "spec": "specs/tla/usage-day.tla.ts",
       "watch": ["apps/web/src/telemetry/usage-day.ts"],
@@ -30,6 +62,17 @@
       "spec": "specs/tla/paste-completion.tla.ts",
       "watch": ["apps/web/perf/typing.ts"],
       "description": "The paste probe accepts a printed marker across rows, never the command echo, and settles once"
+    },
+    {
+      "id": "layout-first-view",
+      "spec": "specs/tla/layout-first-view.tla.ts",
+      "watch": [
+        "apps/web/src/workspace/use-machine-runs.ts",
+        "apps/web/src/panels/use-panels.ts",
+        "apps/web/src/workspace/use-tab-opening.ts",
+        "apps/web/src/workspace/use-type-ahead.ts"
+      ],
+      "description": "A view opened before the first terminal's run answers shares its space and stays in view, and of two starts the newest stays in front"
     },
     {
       "id": "skill-undo-pane-move",
@@ -92,6 +135,12 @@
       "spec": "specs/tla/skill-window-turns.tla.ts",
       "watch": ["skills/doriterm/scripts/src/commit.ts"],
       "description": "Window writes one client makes at once never refuse each other"
+    },
+    {
+      "id": "mesh-ask-in-turn",
+      "spec": "specs/tla/mesh-ask-in-turn.tla.ts",
+      "watch": ["apps/host/src/mesh/round.ts", "apps/host/src/mesh/gossip.ts"],
+      "description": "Machines that return together ask each other in turn, two questions at a time"
     },
     {
       "id": "mesh-round",
@@ -169,10 +218,15 @@
       "description": "Sends with one key type at most once, and a send the core refused leaves the key free for the next"
     },
     {
-      "id": "mesh-forward",
-      "spec": "specs/tla/mesh-forward.tla.ts",
-      "watch": ["apps/host/src/forward-manager.ts", "apps/web/src/browser/browser-route.ts"],
-      "description": "Consent-gated bounded loopback forwarding lifecycle"
+      "id": "skill-send-conversation",
+      "spec": "specs/tla/skill-send-conversation.tla.ts",
+      "watch": [
+        "skills/doriterm/scripts/src/conversation.ts",
+        "skills/doriterm/scripts/src/conversation-evidence.ts",
+        "skills/doriterm/scripts/src/send-guard.ts",
+        "skills/doriterm/scripts/src/terminal-handle.ts"
+      ],
+      "description": "A send that expects a conversation is not typed into another one the agent's record already shows, whether it switched inside one process or was relaunched"
     },
     {
       "id": "skill-terminal-end",
@@ -184,19 +238,30 @@
       "id": "desktop-update",
       "spec": "specs/tla/desktop-update.tla.ts",
       "watch": ["apps/desktop/src/main/updater.ts"],
-      "description": "A verified release is staged once and installs at most once; one verification runs at a time, and no check or download starts while it is pending"
+      "description": "A verified release is staged once and stays offered; one install runs at a time, and a refused one can be asked for again; one verification runs at a time, and no check or download starts while it is pending; a check or a download of a channel left since counts for nothing"
+    },
+    {
+      "id": "mac-app-keeper",
+      "spec": "specs/tla/mac-app-keeper.tla.ts",
+      "watch": [
+        "apps/desktop/src/main/mac-app-keeper.ts",
+        "apps/desktop/src/main/mac-installer-job.ts",
+        "apps/desktop/src/main/mac-previous-app.ts",
+        "apps/desktop/src/main/mac-started-versions.ts"
+      ],
+      "description": "However a Mac update is stopped after an orderly end of the app, a version that has started before is on the disk; the kept version never replaces a newer one by itself, a person never goes back from one that has started, the kept one goes once another has started, and no installer comes back to take the app it put there while that runs"
     },
     {
       "id": "update-watch-real",
       "spec": "specs/tla/update-watch-real.tla.ts",
       "watch": ["apps/desktop/src/main/updater.ts"],
-      "description": "The real UpdateWatch offers only a release whose file is on disk and passed its check, installs it at most once, verifies one file at a time, arms the stall timer only while downloading, and downloads nothing below the feed's floor"
+      "description": "The real UpdateWatch offers only a release whose file is on disk and passed its check, installs it at most once, offers nothing of a channel left since, verifies one file at a time, arms the stall timer only while downloading, shows a stalled download again once it moves, and downloads nothing below the feed's floor"
     },
     {
       "id": "auto-install",
       "spec": "specs/tla/auto-install.tla.ts",
       "watch": ["apps/desktop/src/main/auto-install.ts", "apps/desktop/src/main/main.ts"],
-      "description": "An automatic install keeps one timer, restarts only while on and unused, and never for a release that failed before"
+      "description": "An automatic install keeps one timer, restarts only while on and unused, and never for a release that failed or was refused before, even when that happens while it waits"
     },
     {
       "id": "push-presence",
@@ -215,6 +280,18 @@
       "spec": "specs/tla/skill-agent-answer.tla.ts",
       "watch": ["skills/doriterm/scripts/src/agents-answer.ts"],
       "description": "The SDK's answer to a blocked terminal is taken, only for the words that were listed, and never reported closed while its question is open"
+    },
+    {
+      "id": "skill-ask-person",
+      "spec": "specs/tla/skill-ask-person.tla.ts",
+      "watch": ["skills/doriterm/scripts/src/ask-person.ts", "skills/doriterm/scripts/src/ask-person-doc.ts"],
+      "description": "A question to the person takes one answer whichever device presses, none after its withdrawal and none meant for an earlier round, and one wait is told it was first"
+    },
+    {
+      "id": "skill-child-news",
+      "spec": "specs/tla/skill-child-news.tla.ts",
+      "watch": ["skills/doriterm/scripts/src/child-wait.ts", "skills/doriterm/scripts/src/child-facts.ts"],
+      "description": "The SDK's wait on children, cut off or with its answer lost and run again with the last cursor, leaves no news out and repeats no handled row"
     },
     {
       "id": "skill-stream",
@@ -254,6 +331,18 @@
       "spec": "specs/tla/skill-restore-claim.tla.ts",
       "watch": ["skills/doriterm/scripts/src/session-claim.ts", "skills/doriterm/scripts/src/sessions.ts"],
       "description": "Callers that restore one stopped terminal at once start its program once"
+    },
+    {
+      "id": "skill-task-report",
+      "spec": "specs/tla/skill-task-report.tla.ts",
+      "watch": [
+        "skills/doriterm/scripts/src/task-report.ts",
+        "skills/doriterm/scripts/src/task-report-doc.ts",
+        "skills/doriterm/scripts/src/task-report-send.ts",
+        "skills/doriterm/scripts/src/task-seal.ts",
+        "skills/doriterm/scripts/src/task-ticket.ts"
+      ],
+      "description": "Whatever is written into the document, no result is told that the task's ticket did not make or whose time is over, and nothing keeps a worker's report out"
     },
     {
       "id": "skill-show-once",
@@ -393,6 +482,19 @@
       "description": "An agent gets a browser pane once the person left it, and not when they left and came back"
     },
     {
+      "id": "skill-page-handover",
+      "spec": "specs/tla/skill-page-handover.tla.ts",
+      "watch": [
+        "skills/doriterm/scripts/src/browser-handover.ts",
+        "skills/doriterm/scripts/src/browser-pane.ts",
+        "skills/doriterm/scripts/src/handed-pages.ts",
+        "skills/doriterm/scripts/src/pane-hold.ts",
+        "apps/desktop/src/main/handed-turns.ts",
+        "apps/web/src/workspace/use-late-returns.ts"
+      ],
+      "description": "No agent's connection to a page is served while the person has it, only their press ends that, and its return is never missed"
+    },
+    {
       "id": "skill-recorded-output",
       "spec": "specs/tla/skill-recorded-output.tla.ts",
       "watch": [
@@ -412,6 +514,12 @@
       "spec": "specs/tla/skill-surface-cancel.tla.ts",
       "watch": ["skills/doriterm/scripts/vendor/surface/mcp.ts", "skills/doriterm/scripts/vendor/surface/stdio.ts"],
       "description": "A cancelled MCP call gets no reply, every other call gets one, and closing stdin drops none"
+    },
+    {
+      "id": "relay-outage-dials",
+      "spec": "specs/tla/relay-outage-dials.tla.ts",
+      "watch": ["apps/web/src/connection/relay-dial-budget.ts", "apps/web/src/connection/connect.ts"],
+      "description": "While no dial reaches the relay, the machine in view keeps dialing, one other asks per turn, and nobody waits beside an open connection"
     },
     {
       "id": "relay-credit-window",
@@ -434,6 +542,17 @@
         "apps/web/vite.config.ts"
       ],
       "description": "A page the edge or the worker hands out during a deploy finds its lazy files, so a deploy never ends in the crash screen"
+    },
+    {
+      "id": "skill-core-restart",
+      "spec": "specs/tla/skill-core-restart.tla.ts",
+      "watch": [
+        "skills/doriterm/scripts/src/hc-retry.ts",
+        "skills/doriterm/scripts/src/rpc.ts",
+        "skills/doriterm/scripts/src/doc-write.ts",
+        "skills/doriterm/scripts/src/terminal-handle.ts"
+      ],
+      "description": "A core that restarts between connect, write and reply never makes a single write, or one window change, happen twice"
     }
   ]
 }
